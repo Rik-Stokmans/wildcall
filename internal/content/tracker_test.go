@@ -101,7 +101,7 @@ func TestTutorialIsOrderedAndIgnoresOutOfOrderEvents(t *testing.T) {
 		obj string
 		ev  Event
 	}{
-		{"hear", Heard(wren, false, noPlace)},
+		{"hear", Heard(wren, false, noPlace).Within(20)},
 		{"investigate", Observed(wren, "perched", noPlace)},
 		{"record", Recorded(wren, 1, noPlace)},
 		{"identify", Identified(wren, "sound", core.Common, noPlace)},
@@ -165,7 +165,7 @@ func TestTurnInPaysOnceAndOnlyWhenComplete(t *testing.T) {
 		t.Fatalf("turn-in of an unfinished quest: %v", err)
 	}
 	for _, ev := range []Event{
-		Heard(tutorialSpecies, false, noPlace), Observed(tutorialSpecies, "perched", noPlace),
+		Heard(tutorialSpecies, false, noPlace).Within(30), Observed(tutorialSpecies, "perched", noPlace),
 		Recorded(tutorialSpecies, 2, noPlace), Identified(tutorialSpecies, "sound", core.Common, noPlace),
 		Photographed(tutorialSpecies, "perched", 2, noPlace),
 	} {
@@ -378,9 +378,25 @@ func TestAvailabilityHonoursRequiresRankAndHidden(t *testing.T) {
 
 	setStatus(p, StatusTurnedIn, TutorialQuest)
 	a = avail()
-	for _, id := range []string{"familiar_voice", "golden_hour", "contract_census", "contract_drummer", "contract_night_shift", "contract_feathers"} {
+	for _, id := range []string{"familiar_voice", "golden_hour"} {
 		if !a[id] {
 			t.Errorf("%s should open after the tutorial", id)
+		}
+	}
+	// The board's contracts wait for the first look in at the cabin after the
+	// tutorial: the hand-in opens people's errands, not a wall of contracts.
+	for _, id := range []string{"contract_census", "contract_drummer", "contract_night_shift", "contract_feathers"} {
+		if a[id] {
+			t.Errorf("%s opened before the cabin visit", id)
+		}
+	}
+	if !OpenBoard(p) || OpenBoard(p) {
+		t.Fatal("OpenBoard: true once, then false")
+	}
+	a = avail()
+	for _, id := range []string{"contract_census", "contract_drummer", "contract_night_shift", "contract_feathers"} {
+		if !a[id] {
+			t.Errorf("%s should open after the tutorial and the cabin visit", id)
 		}
 	}
 	// Rank gates.
@@ -570,5 +586,50 @@ func TestRegionQuestEventsNeedTheRegion(t *testing.T) {
 	}
 	if Status(p, "reedbed_voices") != StatusComplete {
 		t.Errorf("status %s, progress %v", Status(p, "reedbed_voices"), p.Quests["reedbed_voices"].Progress)
+	}
+}
+
+// The tutorial's first step happens on the trail: a wren heard from the porch, 100 m
+// off, does not tick "Hear the unknown singer"; one within NearHearM does.
+func TestTutorialHearNeedsTheSingerNearby(t *testing.T) {
+	tr := NewTracker()
+	p := newProfile()
+	mustAccept(t, tr, p, TutorialQuest)
+	if ps := tr.OnEvent(p, Heard(tutorialSpecies, false, noPlace).Within(100)); len(ps) != 0 {
+		t.Fatalf("a far voice ticked the step: %+v", ps)
+	}
+	if ps := tr.OnEvent(p, Heard(tutorialSpecies, false, noPlace)); len(ps) != 0 {
+		t.Fatalf("a hear without distance ticked the step: %+v", ps)
+	}
+	ps := tr.OnEvent(p, Heard(tutorialSpecies, false, noPlace).Within(NearHearM))
+	if len(ps) != 1 || ps[0].Objective != "hear" || !ps[0].Done {
+		t.Fatalf("a near voice: %+v", ps)
+	}
+	// Other hear objectives ignore the distance (the dawn count, the owl).
+	if ev := Heard("tawny_owl", false, noPlace).Within(200); ev.Params[ParamNear] != "" {
+		t.Errorf("far voice marked near: %v", ev.Params)
+	}
+	if !matches(&proto.ObjectiveDef{Kind: KindHear, Target: "tawny_owl"}, Heard("tawny_owl", false, noPlace).Within(200)) {
+		t.Error("a plain hear objective refused a far voice")
+	}
+}
+
+// A cabin visit before the tutorial is handed in does not open the board; a save from
+// before the flag, with a contract already listed, keeps its board.
+func TestBoardOpensOnlyAfterTheTutorial(t *testing.T) {
+	p := newProfile()
+	if OpenBoard(p) || p.Flags[FlagBoardOpen] {
+		t.Fatal("the board opened before the tutorial was handed in")
+	}
+	old := newProfile()
+	setStatus(old, StatusTurnedIn, TutorialQuest)
+	setStatus(old, StatusAvailable, "contract_census")
+	tr := NewTracker()
+	got := map[string]bool{}
+	for _, id := range tr.Available(old) {
+		got[id] = true
+	}
+	if !got["contract_drummer"] {
+		t.Error("an older save with a listed contract lost its board")
 	}
 }

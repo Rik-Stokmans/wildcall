@@ -5,7 +5,8 @@
 // state in hand:
 //  - binoculars / camera: RMB held raises (stepRaise); the wheel zooms only once the
 //    optic is at least partly raised; binocular LMB held while raised = held breath
-//    (breathFactor); camera LMB while raised shoots, held = burst at camBurst.
+//    (breathFactor); camera LMB while raised shoots one frame; held = burst at camBurst,
+//    only on a motor-drive body (camBurst >= 2).
 //  - recorder: LMB toggles recording (refused without an audio device).
 //  - a tool key pressed again, or 4 / `, puts the tool away.
 import { KEYMAP } from '../../core/input.js';
@@ -81,6 +82,7 @@ export function legendInput(s = {}) {
       recorder: !!equipped.audio,
     },
     seed: !!s.seed,
+    burst: !!s.burst,
     filmLeft: film ? Math.max(0, (Number(film.cap) || 0) - (Number(film.used) || 0)) : null,
     filmCap: film ? Math.max(0, Number(film.cap) || 0) : 0,
   };
@@ -94,7 +96,8 @@ function filmNote(i) {
 
 /**
  * The legend for the equipment in hand.
- * @param {object} s {tool, raised, recording, equipped: profile.equipped, seed: carries seed_mix, film: profile.film}
+ * @param {object} s {tool, raised, recording, equipped: profile.equipped, seed: carries seed_mix,
+ *   film: profile.film, burst: stats.camBurst >= 2}
  * @returns {{tool, state, title, note, empty, rows, quiet, layout}}
  *   state  'free' | 'lowered' | 'raised' | 'idle' | 'recording' | 'empty'
  *   layout 'grid' (two columns) | 'list'
@@ -112,8 +115,9 @@ export function legendFor(s, km = KEYMAP) {
         : { keys: [key(action, km)], verb: EMPTY_TEXT[tool], short: EMPTY_TEXT[tool], dim: true });
     }
     out.rows.push({ keys: [key('focus', km)], verb: 'Listen closely', short: 'Listen', hold: true });
-    // minor rows fold away in the resting state (the tool keys and F stay).
-    out.rows.push({ keys: [key('interact', km)], verb: 'Interact', short: 'Interact', minor: true });
+    out.rows.push({ keys: [key('follow', km)], verb: 'Follow a voice', short: 'Follow' });
+    // minor rows fold away in the resting state (the tool keys, F and Q stay).
+    out.rows.push({ keys: [key('interact', km)], verb: 'Interact · pack', short: 'Interact · pack', minor: true });
     out.rows.push({ keys: [key('crouch', km)], verb: 'Crouch', short: 'Crouch', minor: true });
     out.rows.push({ keys: [key('prone', km)], verb: 'Lie down', short: 'Lie down', minor: true });
     out.rows.push({ keys: [key('sit', km)], verb: 'Sit and wait', short: 'Sit', minor: true });
@@ -143,7 +147,9 @@ export function legendFor(s, km = KEYMAP) {
       out.state = 'raised';
       out.rows.push(i.filmLeft === 0
         ? { keys: [mouse('left')], verb: 'Out of film: load a roll or develop at the cabin', short: 'Out of film', dim: true }
-        : { keys: [mouse('left')], verb: 'Take a photo · hold for a burst', short: 'Photo · hold for burst' });
+        : i.burst
+          ? { keys: [mouse('left')], verb: 'Take a photo · hold for a burst', short: 'Photo · hold for burst' }
+          : { keys: [mouse('left')], verb: 'Take a photo', short: 'Photo' });
       out.rows.push({ keys: [mouse('wheel')], verb: 'Zoom', short: 'Zoom' });
       out.rows.push({ keys: [mouse('right')], verb: 'Lower', short: 'Lower', release: true });
     }
@@ -218,7 +224,7 @@ export function referenceGroups(km = KEYMAP) {
       id: 'camera', title: 'Camera', icon: 'camera', rows: [
         { keys: one('tool-camera'), verb: 'Take out / put away' },
         { keys: [mouse('right')], verb: 'Raise to aim', hold: true },
-        { keys: [mouse('left')], verb: 'Take a photo · hold for a burst' },
+        { keys: [mouse('left')], verb: 'Take a photo · hold for a burst on a motor-drive camera' },
         { keys: [mouse('wheel')], verb: 'Zoom (while raised)' },
       ],
     },
@@ -231,7 +237,7 @@ export function referenceGroups(km = KEYMAP) {
     },
     {
       id: 'field', title: 'Field actions', icon: 'leaf', rows: [
-        { keys: one('interact'), verb: 'Interact' },
+        { keys: one('interact'), verb: 'Interact · with nothing in front of you it opens your pack' },
         { keys: one('seed'), verb: 'Scatter seed mix' },
         { keys: one('note'), verb: 'Jot a field note' },
         { keys: keys('tool-none'), verb: 'Put the tool away', alt: true },

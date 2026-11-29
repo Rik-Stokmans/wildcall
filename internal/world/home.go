@@ -2,6 +2,7 @@ package world
 
 import (
 	"math"
+	"strconv"
 
 	"github.com/Rik-Stokmans/wildcall/internal/core"
 	"github.com/Rik-Stokmans/wildcall/internal/noise"
@@ -278,7 +279,8 @@ func newHomeLayout(g *gen) *homeLayout {
 	// --- hidden places --------------------------------------------------------
 	pondS := hb.find(s*120, -110, 30, 24, hiddenScore(s*120, -110, -170, -45, func(h float64) float64 { return h * 0.3 }))
 	hb.take(pondS, 50)
-	lookS := hb.find(cabin.a-s*40, cabin.b+140, 36, 24, hiddenScore(cabin.a-s*40, cabin.b+140, 120, 400, func(h float64) float64 { return -h * 1.5 }))
+	// [P7] Lookout Rock takes the highest knoll of a wide search, so it really looks out.
+	lookS := hb.find(cabin.a-s*40, cabin.b+150, 110, 48, hiddenScore(cabin.a-s*40, cabin.b+150, 110, 420, func(h float64) float64 { return -h * 4 }))
 	hb.take(lookS, 50)
 	hcab := hb.find(-s*140, -150, 34, 24, hiddenScore(-s*140, -150, -260, -70, none))
 	hb.take(hcab, 50)
@@ -311,6 +313,14 @@ func newHomeLayout(g *gen) *homeLayout {
 	hideY := addPad(hide.x, hide.z, 3.5, 4)
 	rangerY := addPad(ranger.x, ranger.z, 9, 9)
 	towerY := addPad(tower.x, tower.z, 5, 5)
+	// [integration] The stair runs down the tower's back (client towerLayout: local +Z,
+	// its foot 10-13.5 m out). The tower stands on a rise, so that ground falls away
+	// and the bottom step was left hanging in the air. A second pad at the tower's
+	// base height under the stair lets every stair meet the ground.
+	{
+		fx, fz := headingDir(float64(float32(heading(cabin.x-tower.x, cabin.z-tower.z)))) // = the POI yaw below
+		hl.ov.pads = append(hl.ov.pads, pad{tower.x - fx*towerStairPad, tower.z - fz*towerStairPad, 5.5, 6, towerY})
+	}
 	hcabY := addPad(hcab.x, hcab.z, 6, 6)
 	campY := addPad(camp.x, camp.z, 5, 5)
 	hl.ov.ponds = append(hl.ov.ponds, pond{x: pondS.x, z: pondS.z, rWater: 10, rRim: 25, depth: 1.15})
@@ -400,7 +410,7 @@ func newHomeLayout(g *gen) *homeLayout {
 	add("hidden_pond", "pond", "Hidden Pond", pondS.x, -1.15, pondS.z, 0, true, nil)
 	hcx, hcz := hb.c.at(hide.a, 0)
 	add("hide_creek", "hide", "Creek Hide", hide.x, hideY, hide.z, yawTo(hide.x, hide.z, hcx, hcz), false, nil)
-	add("viewpoint_lookout", "viewpoint", "Lookout Rock", lookS.x, 0, lookS.z, yawTo(lookS.x, lookS.z, cabin.x, cabin.z)+math.Pi, true, nil)
+	add("viewpoint_lookout", "viewpoint", "Lookout Rock", lookS.x, 0, lookS.z, float32(hb.viewYaw(lookS.x, lookS.z)), true, nil)
 	add("hidden_cabin", "hidden_cabin", "Trapper's Cabin", hcab.x, hcabY, hcab.z, yawTo(hcab.x, hcab.z, pondS.x, pondS.z), true, nil)
 	add("camp_survey", "camp", "Old Survey Camp", camp.x, campY, camp.z, yawTo(camp.x, camp.z, meadow.x, meadow.z), true, nil)
 	tfx, tfz := headingDir(float64(yawTo(tower.x, tower.z, cabin.x, cabin.z)))
@@ -408,6 +418,16 @@ func newHomeLayout(g *gen) *homeLayout {
 	hfx, hfz := headingDir(float64(yawTo(hcab.x, hcab.z, pondS.x, pondS.z)))
 	add("cache_hidden_cabin", "cache", "Dusty Leather Case", hcab.x-hfz*3.2, hcabY, hcab.z+hfx*3.2, 0, false, map[string]string{"item": "historical_binoculars"})
 	add("cache_camp", "cache", "Oilcloth Bundle", camp.x+2.4, campY, camp.z+1.2, 0, false, map[string]string{"item": "vintage_recorder"})
+	// [P7] Signposts at the three junctions of the Greenhollow Trail, with painted
+	// arrows (data "arrows": name@heading;…) and the text E reads out.
+	hb.addSigns(add, mainPts, spurPts, bi, []signDest{
+		{"Meadow Clearing", meadow.x, meadow.z},
+	}, []signDest{
+		{"Finn's Field Supply", shopX, shopZ},
+	}, []signDest{
+		{"Creekside Field Lab", research.x, research.z},
+	}, we, creekside)
+
 	// The torn page lies up on the tower's platform, out of the rain (the quest says
 	// to climb): its height is lifted by oldTowerPlatform once the home POIs are
 	// settled onto the final terrain (world.go).
@@ -418,10 +438,123 @@ func newHomeLayout(g *gen) *homeLayout {
 	return hl
 }
 
+// viewYaw is the heading of the widest view from a knoll: towards the lowest ground
+// 80-160 m away ([P7]: the Lookout Rock bench faces the view, not a tree line).
+func (hb *homeBuilder) viewYaw(x, z float64) float64 {
+	best, bestH := 0.0, math.Inf(1)
+	for i := 0; i < 24; i++ {
+		a := float64(i) * 2 * math.Pi / 24
+		dx, dz := headingDir(a)
+		h := hb.g.height(x+dx*80, z+dz*80) + hb.g.height(x+dx*160, z+dz*160)
+		if h < bestH {
+			best, bestH = a, h
+		}
+	}
+	return best
+}
+
+// signDest is a place a signpost arm points to.
+type signDest struct {
+	name string
+	x, z float64
+}
+
+// signArm is one painted arm of a signpost: a place name and a compass heading.
+type signArm struct {
+	name string
+	yaw  float64
+}
+
+// addSigns puts a signpost beside each of the Greenhollow Trail's three junctions:
+// the meadow spur, the Woodland Entrance (Finn's stall) and Creekside (the Field Lab
+// and the ford to the Ranger Station). Each arm points along the trail towards its
+// place, so the sign reads true on the ground.
+func (hb *homeBuilder) addSigns(add func(id, kind, name string, x, y, z float64, yaw float32, hidden bool, data map[string]string),
+	mainPts, spurPts [][2]float64, spurAt int, meadowArm, shopArm, labArm []signDest, we, creekside site) {
+	n := len(mainPts)
+	along := func(i, k int) [2]float64 { return mainPts[min(max(i+k, 0), n-1)] }
+	type junction struct {
+		id, title string
+		at        int
+		side      [2]float64 // a point the sign keeps away from (the branch)
+		arms      []signDest
+	}
+	weAt := nearestIndex(mainPts, we.x, we.z)
+	csAt := max(nearestIndex(mainPts, creekside.x, creekside.z)-2, 1)
+	sp := spurPts[min(3, len(spurPts)-1)]
+	back := func(i int) signDest { p := along(i, -3); return signDest{"Naturalist Cabin", p[0], p[1]} }
+	on := func(i int, name string) signDest { p := along(i, 3); return signDest{name, p[0], p[1]} }
+	js := []junction{
+		{"sign_meadow", "Greenhollow Trail", spurAt, sp, []signDest{{meadowArm[0].name, sp[0], sp[1]}, on(spurAt, "Old Oak · Creekside"), back(spurAt)}},
+		{"sign_entrance", "Woodland Entrance", weAt, [2]float64{shopArm[0].x, shopArm[0].z}, []signDest{shopArm[0], on(weAt, "Old Oak · Meadow"), back(weAt)}},
+		{"sign_creekside", "Creekside", csAt, [2]float64{labArm[0].x, labArm[0].z}, []signDest{labArm[0], on(csAt+2, "Ranger Station"), back(csAt)}},
+	}
+	for _, j := range js {
+		p := mainPts[j.at]
+		a, b := along(j.at, -1), along(j.at, 1)
+		tx, tz := b[0]-a[0], b[1]-a[1]
+		l := math.Max(hypot(tx, tz), 1e-6)
+		nx, nz := -tz/l, tx/l
+		if (j.side[0]-p[0])*nx+(j.side[1]-p[1])*nz > 0 {
+			nx, nz = -nx, -nz // stand on the far side from the branch
+		}
+		x, z := p[0]+nx*3.2, p[1]+nz*3.2
+		if hb.g.height(x, z) < 1.0 { // never in the creek: try the other side
+			x, z = p[0]-nx*3.2, p[1]-nz*3.2
+		}
+		var arms []signArm
+		for _, d := range j.arms {
+			arms = append(arms, signArm{d.name, heading(d.x-x, d.z-z)})
+		}
+		hb.hl.ov.glades = append(hb.hl.ov.glades, circle{x, z, 2.2}) // no bush grows through the sign
+		add(j.id, "sign", j.title, x, 0, z, float32(heading(-nx, -nz)), false,
+			map[string]string{"text": signText(j.title, arms), "arrows": signArrows(arms)})
+	}
+}
+
+// signArrows encodes a signpost's arms for the client: "name@heading;…".
+func signArrows(arms []signArm) string {
+	out := ""
+	for i, a := range arms {
+		if i > 0 {
+			out += ";"
+		}
+		out += a.name + "@" + strconv.FormatFloat(a.yaw, 'f', 3, 64)
+	}
+	return out
+}
+
+// signText is what reading the signpost says: each arm with its compass point.
+func signText(title string, arms []signArm) string {
+	out := "The signpost reads: "
+	for i, a := range arms {
+		if i > 0 {
+			out += " · "
+		}
+		out += a.name + " (" + compassWord(a.yaw) + ")"
+	}
+	return out
+}
+
+// compassWord names a compass heading ("north-east").
+func compassWord(yaw float64) string {
+	words := [8]string{"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"}
+	i := int(math.Floor(yaw/(math.Pi/4)+0.5)) % 8
+	if i < 0 {
+		i += 8
+	}
+	return words[i]
+}
+
 // oldTowerPlatform is the platform height of the Old Watchtower above the tower's
 // base as the client builds it (web/js/props/logic.js towerLayout("old_watchtower")
 // .height = 7.931 m). The torn page (page_0) lies on those boards.
 const oldTowerPlatform = 7.93
+
+// towerStairPad is how far behind the Old Watchtower (along its stair) the stair pad
+// is centred: with its 5.5 m radius the ground is level with the tower's base from
+// 3.5 to 14.5 m out, which covers every stair foot towerLayout can build.
+const towerStairPad = 9.0
 
 // splineValley interpolates control points (valley coordinates) with a centripetal-
 // ish Catmull-Rom spline, maps to the world and resamples every ~6 m.

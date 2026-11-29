@@ -113,7 +113,8 @@
 .menu-credits { display: flex; align-items: center; gap: 12px; color: var(--amber-deep); }
 .menu-credits-num { font: 700 26px/1.1 var(--font-journal); color: var(--ink); font-variant-numeric: tabular-nums; }
 .menu-rep { display: flex; flex-direction: column; gap: 8px; }
-.menu-rep-row { display: grid; grid-template-columns: 96px 1fr 34px; gap: 10px; align-items: center; font-size: 14px; }
+.menu-rep-row { display: grid; grid-template-columns: 128px 1fr 34px; gap: 10px; align-items: center; font-size: 14px; }
+.menu-rep-next { margin: 2px 0 0 138px; font-size: 12px; line-height: 1.3; color: var(--ink-soft); font-style: italic; }
 .menu-rep-row b { text-align: right; font-variant-numeric: tabular-nums; }
 .menu-unlock-rank { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(85, 69, 55, .3); }
 .menu-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
@@ -135,7 +136,10 @@
 .menu-disc-icon.big { width: 52px; height: 52px; }
 .menu-disc-titles { flex: 1; min-width: 0; line-height: 1.2; }
 .menu-disc-name { font: 700 13.5px/1.2 var(--font-journal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu-disc-title { font-size: 12px; color: var(--ink-soft); font-style: italic; }
+/* one line: the title gives way (ellipsis) so the points always show */
+.menu-disc-title { display: flex; min-width: 0; font-size: 12px; color: var(--ink-soft); font-style: italic; white-space: nowrap; }
+.menu-disc-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menu-disc-title .menu-disc-points { flex: none; white-space: pre; }
 .menu-disc-points { font-style: normal; font-weight: 700; color: var(--disc); white-space: nowrap; }
 .menu-disc-tiers { position: relative; padding: 0 7px 8px; }
 .menu-disc-tiers::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 8px; width: 2px; margin-left: -1px; background: rgba(85, 69, 55, .14); }
@@ -155,8 +159,12 @@
 .menu-node:hover { transform: translateY(-1px); box-shadow: var(--shadow-soft); border-color: var(--disc); }
 .menu-node:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .menu-node-icon { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: rgba(85, 69, 55, .1); color: var(--bark-soft); }
-.menu-node-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
-.menu-node .menu-pips { flex: none; gap: 3px; }
+/* [P5] Names never break inside a word: the title gets the full width at 12px and the
+   rank pips sit on a second row under it. */
+.menu-node { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 7px; row-gap: 2px; }
+.menu-node-icon { grid-row: 1 / span 2; align-self: center; }
+.menu-node-name { grid-column: 2; min-width: 0; font-size: 12px; font-weight: 600; line-height: 1.2; overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.menu-node .menu-pips { grid-column: 2; gap: 3px; }
 .menu-node .menu-pips i { width: 7px; height: 7px; }
 .menu-node.available .menu-node-icon { background: color-mix(in srgb, var(--disc) 22%, transparent); color: var(--disc); }
 .menu-node.available { border-style: dashed; border-color: var(--disc); }
@@ -541,3 +549,20 @@
   .pg-item.landed, .pg-item.refused, .inv-slot.landed, .inv-slot.refused { animation: none; }
   .pg-ghost { transition: none; }
 }
+
+/* [P8 hook] title screen: save notice, About panel, Continue's seed line, menu footer (mainmenu.js, gamemenu.js) */
+.menu-save-notice { margin: 14px 0 0; padding: 10px 14px; max-width: 340px; border-left: 3px solid var(--amber); border-radius: 0 var(--r-md) var(--r-md) 0; background: rgba(18, 30, 23, .55); font: italic 14px/1.45 var(--font-journal); color: var(--paper-light); overflow-wrap: anywhere; }
+.menu-save-notice[hidden], .menu-about[hidden] { display: none; }
+.menu-continue-row { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.menu-continue-row span + span::before { content: '·'; margin-right: 12px; opacity: .6; }
+.menu-continue-sub { flex-direction: column; }
+.menu-continue-sub > .menu-continue-seed::before { content: none; }
+.menu-newgame-field-gap { margin-top: 10px; }
+.menu-about { width: 460px; max-height: min(78vh, 680px); overflow: auto; overscroll-behavior: contain; top: 50%; transform: translateY(-50%); }
+.menu-about-version { margin: -6px 0 6px; font: 600 13px/1.4 var(--font-ui); letter-spacing: .06em; color: var(--ink-soft); }
+.menu-about-head { margin: 16px 0 4px; font: 600 15px/1.3 var(--font-journal); color: var(--ink); }
+.menu-about-small, .menu-about-species p { margin: 0 0 4px; font-size: 12.5px; line-height: 1.45; color: var(--ink-soft); }
+.menu-about-species h4 { margin: 10px 0 2px; font: 600 13px/1.3 var(--font-ui); color: var(--bark); }
+.menu-about-licence { margin: 0; padding: 8px 10px; white-space: pre-wrap; font: 11px/1.4 ui-monospace, monospace; color: var(--ink-soft); background: rgba(85, 69, 55, .07); border-radius: var(--r-sm); }
+.menu-footer-leave { display: flex; gap: 8px; }
+@media (max-width: 1100px) { .menu-about { top: calc(100% + 12px); transform: none; width: min(460px, 80vw); max-height: 60vh; } }

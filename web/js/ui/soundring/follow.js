@@ -152,3 +152,15 @@ export function silentText(seconds) {
   const r = s < 20 ? Math.round(s) : Math.round(s / 5) * 5;
   return `silent for ${r} s`;
 }
+
+/**
+ * Phase 3 (stale pinned direction): a followed voice whose bird sounded again
+ * (`calledAt`) more than its clue's ttl + `grace` seconds after its last clue
+ * (`clueAt`) has lost its place among the voices the player can pick apart: the engine
+ * sends no fresh direction for it, so the card and arc would show an old one. The pin
+ * lets go then.
+ */
+export function pinStale({ clueAt, calledAt, ttl, grace = 3 }) {
+  if (!Number.isFinite(clueAt) || !Number.isFinite(calledAt)) return false;
+  return calledAt - clueAt > (Number(ttl) || 0) + grace;
+}

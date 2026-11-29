@@ -47,7 +47,10 @@ export default {
   init(ctx) {
     const { bus, state } = ctx;
     let storage = null;
-    try { storage = window.localStorage; } catch { /* blocked: waypoints live for this session only */ }
+    // [foundation hook] per-adventure ctx.store (survives the desktop app's random port);
+    // localStorage only when there is no store.
+    if (ctx.store?.adventure?.storage) storage = ctx.store.adventure.storage;
+    else try { storage = window.localStorage; } catch { /* blocked: waypoints live for this session only */ }
 
     /* ------------------------------------------------------------ waypoints */
     const store = createWaypointStore({
@@ -334,9 +337,13 @@ export default {
             g.fillStyle = 'rgba(240,195,142,0.16)'; g.fill();
             g.setLineDash([4, 3]); g.lineWidth = 1.4; g.strokeStyle = 'rgba(169,109,56,0.85)'; g.stroke(); g.restore();
           }
+          if (p.m.turnIn) { // [P7] where to hand a finished quest in: a cream ring, kept on the rim when far
+            g.beginPath(); g.arc(p.x, p.y, 9.5, 0, Math.PI * 2); g.fillStyle = 'rgba(242,235,221,0.92)'; g.fill();
+          }
           badge(g, p.x, p.y, 6.5, '#C98A50', '#A96D38', 'quest', '#24402F');
         }
         else if (t === 'npc') badge(g, p.x, p.y, 6, '#F2EBDD', '#627F9A', 'npc', '#627F9A');
+        else if (p.m.unvisited) { g.save(); g.globalAlpha = 0.6; badge(g, p.x, p.y, 5.5, 'rgba(242,235,221,0.8)', '#6E8A74', p.m.icon || 'landmark', '#355C43'); g.restore(); }
         else badge(g, p.x, p.y, 6, 'rgba(242,235,221,0.95)', '#355C43', p.m.icon || 'landmark', '#355C43');
       }
 

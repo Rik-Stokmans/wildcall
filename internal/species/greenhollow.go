@@ -1030,7 +1030,11 @@ func ghTawnyOwl() core.Species {
 			Feeding:   "hunt",
 			Activity:  [6]float32{0.5, 0.02, 0, 0.02, 0.7, 1}, // strictly nocturnal: roosts all day
 			Sociality: "pair", FlockMin: 1, FlockMax: 2,
-			Territory: 220, Shyness: 18, Vocal: 1.5, Density: 0.1,
+			// Phase 3 (P4): the voice of the wood at night. Vocal enough (2.5 phrases a
+			// minute at its peak, was 1.5) that there is always a hoot to follow after
+			// dark; eco keeps more night birds in the home valley and a pair at the Old
+			// Oak (cells.go homeNightBirds).
+			Territory: 220, Shyness: 18, Vocal: 2.5, Density: 0.1,
 			Camo: 0.9, Skulking: 0.85, Habituate: 0.35,
 			Specials: []string{"preening", "social"}, // a pair calling to each other at dusk
 		},

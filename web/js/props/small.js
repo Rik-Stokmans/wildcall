@@ -2,18 +2,42 @@
 // and glint (feather, journal page, relic), seed lures and the garden feeder.
 // Same BuildSpec as structures.js; collectibles put their model in `item` (a Shape
 // drawn around the origin) so the module can bob it without rebuilding.
-import { shadeHex, mixHex, hashString } from './logic.js';
+import { shadeHex, mixHex, hashString, signArms } from './logic.js';
 import { signpost, crate, IRON, ROPE, SNOW, LEAF } from './parts.js';
 
 export function buildSign(b) {
   const { solid: s, rand, pal } = b;
-  signpost(s, 0, 0, 0, pal.dark, pal.trim, rand, { boards: 2 + Math.floor(rand() * 2), angle: rand() * 6.28 });
-  s.stone(0.3, pal.stone, { x: 0.25, y: 0.05, z: 0.2 });
-  if (pal.snow) s.ball(0.16, SNOW, { x: 0, y: 2.0, z: 0, sy: 0.5, detail: 0 });
+  const arms = signArms(b.poi?.data?.arrows, +b.poi?.yaw || 0);
+  if (!arms.length) {
+    signpost(s, 0, 0, 0, pal.dark, pal.trim, rand, { boards: 2 + Math.floor(rand() * 2), angle: rand() * 6.28 });
+    s.stone(0.3, pal.stone, { x: 0.25, y: 0.05, z: 0.2 });
+    if (pal.snow) s.ball(0.16, SNOW, { x: 0, y: 2.0, z: 0, sy: 0.5, detail: 0 });
+    return { blockers: [{ lx: 0, lz: 0, r: 0.2 }], interact: { lx: 0, ly: 1.4, lz: 0 }, reach: 2 };
+  }
+  // [P7] a trail signpost: one painted arm per place, pointing at it, lettered both sides
+  const post = shadeHex(pal.dark, 1.05), board = pal.trim, paint = 0x4a3424;
+  s.block(0.15, 2.5, 0.15, post, { x: 0, y: -0.4, z: 0 });
+  s.cone(0.15, 0.2, shadeHex(post, 0.85), { x: 0, y: 2.19, z: 0, seg: 4, ry: Math.PI / 4 });
+  s.stone(0.32, pal.stone, { x: 0.28, y: 0.05, z: 0.22 });
+  s.stone(0.24, pal.stone, { x: -0.25, y: 0.03, z: -0.18 });
+  const planes = [];
+  arms.forEach((arm, i) => {
+    const y = 1.86 - i * 0.34;
+    const L = Math.min(1.7, 0.75 + arm.name.length * 0.052);
+    const c = Math.cos(arm.a), sn = Math.sin(arm.a);
+    const mid = L * 0.5 + 0.06;
+    s.box(L, 0.26, 0.05, i % 2 ? board : shadeHex(board, 1.05), { x: c * mid, y, z: -sn * mid, ry: arm.a });
+    // the arrow point, painted on the board's end
+    s.cone(0.15, 0.24, board, { x: c * (L + 0.13), y, z: -sn * (L + 0.13), rz: -Math.PI / 2, ry: arm.a, seg: 3, sz: 0.25 });
+    s.box(0.05, 0.27, 0.055, paint, { x: c * 0.08, y, z: -sn * 0.08, ry: arm.a }); // a dark iron band at the post
+    planes.push({ a: arm.a, mid, y, w: L - 0.12, h: 0.2, name: arm.name });
+  });
+  if (pal.snow) s.ball(0.16, SNOW, { x: 0, y: 2.32, z: 0, sy: 0.5, detail: 0 });
   return {
-    blockers: [{ lx: 0, lz: 0, r: 0.2 }],
-    interact: { lx: 0, ly: 1.4, lz: 0 },
-    reach: 2,
+    blockers: [{ lx: 0, lz: 0, r: 0.22 }],
+    interact: { lx: 0, ly: 1.5, lz: 0 },
+    reach: 2.2,
+    letters: { planes, ink: paint }, // drawn by signtext.js (three.js stays out of the builders)
   };
 }
 

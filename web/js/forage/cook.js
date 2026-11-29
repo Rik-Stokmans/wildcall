@@ -6,7 +6,7 @@
 // make, and Cook. Re-renders from ctx.state on open and on every profile while open.
 import { el, fill, icon, button, panel, statLabel, formatMod, statIsGood } from '../ui/kit.js';
 import { drawItemArt } from './art.js';
-import { cookModel, recipeNeeds, stationAllows, learnHint, missingText, countItem, eatVerb, SLOT_LABELS } from './logic.js';
+import { cookModel, recipeNeeds, stationAllows, learnHint, missingText, countItem, eatVerb, buffDuration, SLOT_LABELS } from './logic.js';
 
 const PLACE_TEXT = {
   cabin: ['Cabin Kitchen', 'The kettle and the old stove'],
@@ -75,7 +75,7 @@ export function createCookScreen(ctx) {
     if (!b) return null;
     const mods = Object.entries(b.mods || {}).filter(([, v]) => v);
     return el('div', { class: 'frg-effect' },
-      el('div', { class: 'frg-effect-head' }, el('span', { class: 'frg-slot frg-slot-' + b.slot }, SLOT_LABELS[b.slot] || b.slot), el('span', { class: 'frg-faint' }, `${b.hours} in-game hours`)),
+      el('div', { class: 'frg-effect-head' }, el('span', { class: 'frg-slot frg-slot-' + b.slot }, SLOT_LABELS[b.slot] || b.slot), el('span', { class: 'frg-faint' }, buffDuration(b) && !String(b.text || '').includes('minute') ? `Lasts ${buffDuration(b)}` : '')),
       el('div', { class: 'frg-effect-text' }, b.text),
       mods.length ? el('ul', { class: 'frg-mods' }, mods.map(([k, v]) => el('li', { class: statIsGood(k, v) ? 'good' : 'bad' }, el('b', formatMod(k, v)), ' ', statLabel(k)))) : null,
       el('div', { class: 'frg-faint frg-effect-note' }, 'One drink, one meal and one snack can work at once; a new one replaces the last of its kind.'));

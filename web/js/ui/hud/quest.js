@@ -1,4 +1,5 @@
 // Pure quest-tracker derivation from profile.quests (QuestState) + welcome quests (QuestDef).
+import { turnInLine, startLine, suggestedQuest } from '../journal/quest-logic.js';
 
 /** "Photograph a bird (2/5)"; objectives with count <= 1 show no counter. */
 export function objectiveProgressText(def, progress) {
@@ -13,18 +14,46 @@ export function objectiveDone(def, progress) {
   return ((progress && progress[def.id]) | 0) >= need;
 }
 
+// The giver table and POIs for the start lines ("Talk to June at the Ranger Station,
+// south-west of the cabin"). The HUD binds the live state once (bindQuestWorld); tests
+// pass their own `world`.
+let questWorld = () => ({});
+/** Bind where trackedQuest() reads the NPC table and POIs from: a state with {npcs, pois}. */
+export function bindQuestWorld(state) { questWorld = () => ({ npcs: state?.npcs, pois: state?.pois }); }
+
+const oneLine = (id, text) => ({ id, text, done: false, have: 0, need: 1 });
+
 /**
- * The quest to show: the first quest that is both tracked and active (status 'active';
- * 'complete' means ready to turn in and needs no objective line).
- * Returns null or { id, name, objectives: [{id, text, done, have, need}] }.
- * Ordered quests show just the next open objective; others list up to `max` open ones.
+ * The guidance spine: the one quest line the HUD tracker shows. In order:
+ *   1. the tracked quest: under way → its next objective(s) (stage 'active');
+ *      finished → "Return to Mara to hand it in" (stage 'handin');
+ *   2. nothing tracked: a finished quest → its hand-in line;
+ *   3. an AutoStart quest not yet taken (the tutorial) → "Talk to Mara on the cabin porch"
+ *      (stage 'start');
+ *   4. nothing under way at all: the suggested next quest (quest-logic suggestedQuest)
+ *      → "Talk to Finn at his stall…" (stage 'start', suggested: true).
+ * Returns null or { id, name, stage, objectives: [{id, text, done, have, need}], remaining,
+ * total, quarry[, suggested] }. Ordered quests show just the next open objective; others
+ * list up to `max` open ones.
  */
-export function trackedQuest(profile, questDefs, max = 3) {
+export function trackedQuest(profile, questDefs, max = 3, world = questWorld()) {
   const quests = profile?.quests || {};
-  for (const [id, qs] of Object.entries(quests)) {
-    if (!qs || !qs.tracked || qs.status !== 'active') continue;
-    const def = questDefs?.[id];
-    if (!def) continue;
+  const entries = Object.entries(quests).filter(([id, qs]) => qs && questDefs?.[id]);
+  const tracked = entries.find(([, qs]) => qs.tracked && (qs.status === 'active' || qs.status === 'complete'));
+  const handIn = ([id, qs]) => {
+    const def = questDefs[id];
+    const n = (def.objectives || []).length;
+    return { id, name: def.name, stage: 'handin', objectives: [oneLine('handin', turnInLine(def, world.npcs))], remaining: 0, total: n, quarry: '' };
+  };
+  if (tracked && tracked[1].status === 'complete') return handIn(tracked);
+  // [integration] A quest finished in passing (the tower's satchel opened while A Perfect
+  // Moment is tracked) points to its hand-in before the tracked quest's next step:
+  // after every finished quest the tracker says where to hand it in (friend checklist 4).
+  const complete = entries.find(([, qs]) => qs.status === 'complete');
+  if (complete) return handIn(complete);
+  if (tracked) {
+    const [id, qs] = tracked;
+    const def = questDefs[id];
     const progress = qs.progress || {};
     const rows = (def.objectives || []).map((o) => ({
       id: o.id, text: objectiveProgressText(o, progress), done: objectiveDone(o, progress),
@@ -32,9 +61,17 @@ export function trackedQuest(profile, questDefs, max = 3) {
     }));
     const open = rows.filter((r) => !r.done);
     const shown = def.ordered ? open.slice(0, 1) : open.slice(0, max);
-    return { id, name: def.name, objectives: shown, remaining: open.length, total: rows.length, quarry: quarryLabel(profile, id) };
+    return { id, name: def.name, stage: 'active', objectives: shown, remaining: open.length, total: rows.length, quarry: quarryLabel(profile, id) };
   }
-  return null;
+  const start = (id, suggested) => {
+    const def = questDefs[id];
+    return { id, name: def.name, stage: 'start', suggested, objectives: [oneLine('start', startLine(def, world))], remaining: 1, total: (def.objectives || []).length, quarry: '' };
+  };
+  const auto = entries.find(([id, qs]) => qs.status === 'available' && questDefs[id].autoStart);
+  if (auto) return start(auto[0], false);
+  if (entries.some(([, qs]) => qs.status === 'active')) return null; // the player put the tracker away
+  const next = suggestedQuest(quests);
+  return next && questDefs[next] ? start(next, true) : null;
 }
 
 /**

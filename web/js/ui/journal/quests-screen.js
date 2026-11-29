@@ -4,7 +4,7 @@
 import { el, fill, icon, button, progressBar, itemCard, confirmDialog } from '../kit.js';
 import {
   questTabs, groupByCategory, objectiveRows, questProgress, giverName, turnInText, availableText, rewardLines, readyToTurnIn, categoryInfo,
-  objectiveConditions, requirementRows, lockedQuests,
+  objectiveConditions, requirementRows, lockedQuests, suggestedQuest,
 } from './quest-logic.js';
 import { formatDay, plural } from './format.js';
 import { screenRoot, sheet, emptyNote, chip, sectionTitle, keepScroll, uiSound } from './widgets.js';
@@ -31,7 +31,9 @@ export function createQuestScreen(ctx) {
     // Quests in sight but still gated by rank or reputation (shown under Available).
     const locked = st.tab === 'available' ? lockedQuests(Object.values(ctx.state.quests), profile, { ranks: ctx.state.ranks, quests: ctx.state.quests }) : [];
     const all = [...list, ...locked];
-    if (!all.some((e) => e.def.id === st.sel)) st.sel = all[0]?.def.id || null;
+    // One quest is marked "Suggested": the next step when the player wonders what now.
+    st.suggested = suggestedQuest(profile.quests);
+    if (!all.some((e) => e.def.id === st.sel)) st.sel = (all.some((e) => e.def.id === st.suggested) ? st.suggested : all[0]?.def.id) || null;
     const entry = all.find((e) => e.def.id === st.sel);
     const ready = readyToTurnIn(profile.quests);
     frame.setSubtitle(ready ? `${plural(ready, 'quest')} ready to turn in` : '');
@@ -69,8 +71,9 @@ export function createQuestScreen(ctx) {
       onclick: () => { st.sel = def.id; uiSound(ctx, 'click'); render(); },
     },
     el('span', { class: 'jr-qrow-main' }, el('b', def.name), el('small', readyNow ? 'Ready to turn in' : state.status === 'turned_in' ? `Completed ${formatDay(state.day)}`
-      : state.status === 'available' ? giverName(def.giver, ctx.state.npcs)
+      : state.status === 'available' ? (def.id === st.suggested ? `Suggested · ${giverName(def.giver, ctx.state.npcs)}` : giverName(def.giver, ctx.state.npcs))
         : state.status === 'locked' ? lockedSummary(def) : `${prog.done} of ${prog.total} steps`)),
+    def.id === st.suggested && state.status === 'available' ? el('span', { class: 'jr-qrow-pin amber', title: 'Suggested next' }, icon('star', 14)) : null,
     state.tracked ? el('span', { class: 'jr-qrow-pin', title: 'Tracked' }, icon('pin', 14)) : null,
     readyNow ? el('span', { class: 'jr-qrow-pin amber', title: 'Ready to turn in' }, icon('check', 14)) : null);
   }
@@ -109,11 +112,12 @@ export function createQuestScreen(ctx) {
       el('div', { class: 'jr-qd-top' },
         el('div', { class: 'jr-sp-chips' }, chip(cat.label, { ico: cat.icon }),
           state.tracked ? chip('Tracked', { tone: 'good', ico: 'pin' }) : null,
+          def.id === st.suggested && state.status === 'available' ? chip('Suggested', { tone: 'amber', ico: 'star' }) : null,
           def.giver === 'board' ? chip('Research contract', { tone: 'amber' }) : null),
         el('h2', def.name),
         el('div', { class: 'jr-muted' }, `From ${giverName(def.giver, npcs)}`)),
       state.status === 'complete' ? el('div', { class: 'jr-banner' }, icon('check', 18), el('span', turnInText(def, npcs))) : null,
-      state.status === 'available' ? el('div', { class: 'jr-banner soft' }, icon('info', 18), el('span', availableText(def, npcs))) : null,
+      state.status === 'available' ? el('div', { class: 'jr-banner soft' }, icon('info', 18), el('span', availableText(def, npcs, { pois: ctx.state.pois }))) : null,
       state.status === 'locked' ? el('div', { class: 'jr-banner soft locked' }, icon('lock', 18), el('span', `Not yet open. ${giverName(def.giver, npcs)} will offer it once you meet the requirements below.`)) : null,
       def.summary ? el('p', { class: 'jr-qsummary' }, def.summary) : null,
       def.story ? el('p', { class: 'jr-qstory' }, def.story) : null,

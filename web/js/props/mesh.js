@@ -23,6 +23,7 @@ const T = {
   ico0: new THREE.IcosahedronGeometry(1, 0),
   ico1: new THREE.IcosahedronGeometry(1, 1),
   dodec: new THREE.DodecahedronGeometry(1, 0),
+  ico3: new THREE.IcosahedronGeometry(1, 3), // [P7] round, for smooth-shaded faces
 };
 const cylCache = new Map();
 function cylTemplate(rTop, seg, open) {
@@ -138,9 +139,9 @@ export class Shape {
     return this.cyl(0.0001, r, h, hex, o);
   }
 
-  /** Low-poly ball / puff of radius r (ellipsoid via sx, sy, sz). o.detail 0|1. */
+  /** Low-poly ball / puff of radius r (ellipsoid via sx, sy, sz). o.detail 0|1; o.round: a fine sphere. */
   ball(r, hex, o = {}) {
-    const tpl = o.detail === 0 ? T.ico0 : o.dodec ? T.dodec : T.ico1;
+    const tpl = o.round ? T.ico3 : o.detail === 0 ? T.ico0 : o.dodec ? T.dodec : T.ico1;
     return this.addGeometry(tpl, this._matrix(o, r, r, r), hex, o.shade);
   }
 
@@ -186,17 +187,45 @@ export class Shape {
     return this;
   }
 
-  /** Builds the merged geometry (null when empty). */
-  build() {
+  /**
+   * Builds the merged geometry (null when empty). Flat facets by default (the stylised
+   * look of buildings); `{smooth: true}` averages the normals of coincident vertices so
+   * round parts shade softly ([P7]: NPC faces are never faceted).
+   */
+  build(opts = {}) {
     if (this.count === 0) return null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     g.computeVertexNormals(); // non-indexed → flat facets, the stylised look
+    if (opts.smooth) smoothNormals(g);
     g.computeBoundingSphere();
     this.pos = this.nor = this.col = null;
     return g;
   }
+}
+
+/**
+ * Replaces the flat normals of a non-indexed geometry by the (area-weighted) average
+ * over every vertex at the same position, i.e. smooth shading within each part.
+ */
+export function smoothNormals(g) {
+  const p = g.attributes.position.array, n = g.attributes.normal.array;
+  const acc = new Map();
+  const key = (i) => `${Math.round(p[i] * 1e4)},${Math.round(p[i + 1] * 1e4)},${Math.round(p[i + 2] * 1e4)}`;
+  for (let i = 0; i < p.length; i += 3) {
+    const k = key(i);
+    let a = acc.get(k);
+    if (!a) acc.set(k, (a = [0, 0, 0]));
+    a[0] += n[i]; a[1] += n[i + 1]; a[2] += n[i + 2];
+  }
+  for (let i = 0; i < p.length; i += 3) {
+    const a = acc.get(key(i));
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    n[i] = a[0] / l; n[i + 1] = a[1] / l; n[i + 2] = a[2] / l;
+  }
+  g.attributes.normal.needsUpdate = true;
+  return g;
 }
 
 // ---------------------------------------------------------------------------

@@ -89,5 +89,12 @@ test('instruments need their equipment slot', () => {
   assert.equal(toolSlot('binoculars'), 'optics');
   assert.equal(toolSlot('recorder'), 'audio');
   assert.equal(toolSlot('none'), '');
-  assert.match(missingToolText('camera'), /No camera equipped/);
+  assert.match(missingToolText('camera'), /Equip a camera from your pack \(E\)/);
+  const items = { rec: { slot: 'audio' }, cam: { slot: 'camera' } };
+  // A fresh profile: the recorder comes from Mara, not from an empty Equipment screen.
+  assert.equal(missingToolText('recorder', { inventory: [], storage: [] }, items), 'You do not have a recorder yet: Mara has one for you.');
+  assert.equal(missingToolText('recorder', { inventory: [{ item: 'rec', qty: 1 }] }, items), 'Equip a recorder from your pack (E).');
+  assert.equal(missingToolText('recorder', { inventory: [], storage: [{ item: 'rec', qty: 1 }] }, items), 'Your recorder is in the cabin storage.');
+  assert.equal(missingToolText('binoculars', { inventory: [], storage: [] }, items), 'You have no binoculars: Finn sells them.');
+  for (const n of ['binoculars', 'camera', 'recorder']) assert.doesNotMatch(missingToolText(n, null, items), /Tab|\(I\)/);
 });

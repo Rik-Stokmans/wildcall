@@ -66,6 +66,9 @@ func (w *World) buildCellPOIs(cx, cz int) []core.POI {
 		if !c.onPad[i] {
 			p.Pos.Y = float32(w.finalHeight(float64(p.Pos.X), float64(p.Pos.Z)))
 		}
+		if i == c.main {
+			p.Name = w.uniqueName(cx, cz, p) // [P7] no two places nearby share a name
+		}
 		out = append(out, p)
 	}
 	r := noise.NewRNG(noise.Hash2(uint64(w.seed)^0xfea7e5, int64(cx), int64(cz)))
@@ -100,7 +103,7 @@ func (w *World) buildCellPOIs(cx, cz int) []core.POI {
 			x, z = cd.x, cd.z
 		}
 		h := w.finalHeight(x, z)
-		if h < 0.8 {
+		if h < 0.8 || !w.dryAround(x, z, 3, 0.8) {
 			continue
 		}
 		id := genID("feather", cx, cz)
@@ -110,6 +113,19 @@ func (w *World) buildCellPOIs(cx, cz int) []core.POI {
 		break
 	}
 	return out
+}
+
+// dryAround reports whether the ground r metres around (x, z) stays at least minH
+// high ([P7]: a feather never lies on the lip of a bank the ground grid smooths into
+// the water).
+func (w *World) dryAround(x, z, r, minH float64) bool {
+	for i := 0; i < 4; i++ {
+		dx, dz := headingDir(float64(i) * math.Pi / 2)
+		if w.finalHeight(x+dx*r, z+dz*r) < minH {
+			return false
+		}
+	}
+	return true
 }
 
 // trailDist is the distance to the nearest trail segment (visible or hidden).

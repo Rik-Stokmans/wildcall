@@ -24,6 +24,7 @@ func maraSpeaker() *speaker {
 			thanks:   "Well done. Truly.",
 			busy:     "Not that one, not just yet.",
 			nothing:  "Nothing outstanding. That is the nicest sort of afternoon.",
+			topics:   "Ask away. I have opinions about most things.",
 			bye:      "I'll see you later.",
 		},
 		entry: maraEntry,
@@ -36,8 +37,9 @@ func maraSpeaker() *speaker {
 			{id: "t_why", title: "Why won't you just tell me the answer?", lines: maraWhy},
 			{id: "t_seed", title: "Can I coax birds closer?", lines: maraSeed, acts: maraSeedGift},
 			{id: "t_forage", title: "Is it all right to eat what grows out here?", lines: maraForage, follow: maraForageFollow},
-			{id: "t_kettle", title: "What do I do with the kettle?", lines: maraKettle},
-			{id: "t_elder", title: "What do I do with elderberries?", lines: maraElder, acts: teachRecipe("elderberry_syrup")},
+			// The kitchen topics wait until the player has picked something.
+			{id: "t_kettle", title: "What do I do with the kettle?", lines: maraKettle, when: hasForaged},
+			{id: "t_elder", title: "What do I do with elderberries?", lines: maraElder, acts: teachRecipe("elderberry_syrup"), when: hasForaged},
 			// Stories the naturalists' standing unlocks (spec §16.2).
 			{id: "m_edith", title: "Tell me about Edith Harrow.", lines: maraEdith, minRep: 40},
 			{id: "m_margins", title: "What did Edith write in her margins?", lines: maraMargins, minRep: 100},
@@ -49,29 +51,40 @@ func maraSpeaker() *speaker {
 			{id: "t_progress", hidden: true, lines: maraProgress, follow: tutFollow("t_move", "Remind me how things work.")},
 		},
 		report: map[string][]string{
-			TutorialQuest:  {"There you are. Your journal has the look of a page that has had a day. Come on, then: show me what you found."},
-			"golden_flute": {"You were gone a while. Tell me you heard it."},
+			TutorialQuest:          {"There you are. Your journal has the look of a page that has had a day. Come on, then: show me what you found."},
+			"golden_flute":         {"You were gone a while. Tell me you heard it."},
+			"tea_at_the_cabin":     {"You smell of the kettle. Good. Sit down a moment and tell me what went in it."},
+			"a_meal_from_the_wood": {"Three pots and a full stomach, by the look of you. Come on, then."},
 		},
 		taken: map[string][]string{
 			TutorialQuest: {
 				"Good. Here, take my recorder. It is older than you are and still works. Press 3 to bring it out, point it at the singer, click to start and click again to stop.",
-				"I shall not tell you what it is; that would spoil it. I hear it from the old woodland trail past the Woodland Entrance, low in the tangle beside the path. Go slowly, stop often, hold F. Come back when you know.",
+				"I shall not tell you what it is; that would spoil it. I hear it along the old woodland trail between here and the Woodland Entrance, low in the tangle beside the path. Go slowly, stop often, hold F, and press Q when its mark is on the ring to keep with that one voice. Come back when you know.",
 			},
 		},
 		done: map[string][]string{
 			TutorialQuest: {
 				"A wren! Of course it was. Ten grams of bird and a song like a handful of gravel thrown at a tin roof. This valley is full of people who have walked past that bird a thousand times, and you went and found it with your ears. That is exactly how it begins.",
-				"You have earned a little something, and a skill point. Press K and spend it: Keen Ears if you want to hear more, Sharp Eyes if you want to see more. Finn's stall at the Woodland Entrance has better binoculars than those, and I would say you can afford a pair now.",
-				"Level three and five species will make you an Observer, and then the marsh and Amberwood open up. June at the ranger station signs the permits. And do not neglect the places that are on no trail. Those are the best of it.",
+				"You have earned a little something, and a skill point. Press K and spend it, and any others levelling up has given you: Keen Ears if you want to hear more, Sharp Eyes if you want to see more.",
+				"Now, your next step: go and see Finn at his stall by the Woodland Entrance. He has better binoculars than those, and I would say you can afford a pair now. Then find June at the Ranger Station; she has work for you, and she signs the permits for the country beyond the valley. Both are on your map.",
+				"Level three and five species will make you an Observer, and then the marsh and Amberwood open up. And do not neglect the places that are on no trail. Those are the best of it.",
 			},
-			"familiar_voice": {"Three voices and no faces. You see? Once the ear is trained, half of the wood introduces itself."},
-			"golden_hour":    {"There it is: the light does half the work, you only have to be standing in the right place. Keep that one."},
-			"harrows_places": {"The pond, the rock, the cabin and the camp. Edith Harrow would have been very pleased. So am I, rather more than I expected to be."},
-			"amber_passage":  {"Autumn light on a wing. I could look at those all evening, and I think I shall."},
-			"golden_flute":   {"The Golden Oriole. In Greenhollow. After forty years of my saying they had never really gone. Thank you. Truly, thank you."},
+			"familiar_voice": {"Three voices and no faces. You see? Once the ear is trained, half of the wood introduces itself. And a voice you have named stays a familiar voice: you will know it again before you see it."},
+			"tea_at_the_cabin": {
+				"There. Now you have been in the wood properly. Something hot in the hand does more for patience than any amount of good advice, and patience is the whole of this job.",
+				"Pick something new and you will usually learn a new thing to do with it. Ask me about the kettle whenever you like.",
+			},
+			"a_meal_from_the_wood": {"That is a proper meal, from a proper wood. Here: the old keepers' stew, from my own notes. It wants chestnuts and a penny bun, so it is an autumn pot, and the best of them."},
+			"golden_hour":          {"There it is: the light does half the work, you only have to be standing in the right place. Keep that one."},
+			"harrows_places":       {"The pond, the rock, the cabin and the camp. Edith Harrow would have been very pleased. So am I, rather more than I expected to be."},
+			"amber_passage":        {"Autumn light on a wing. I could look at those all evening, and I think I shall."},
+			"golden_flute":         {"The Golden Oriole. In Greenhollow. After forty years of my saying they had never really gone. Thank you. Truly, thank you."},
 		},
 	}
 }
+
+// hasForaged reports whether the player has picked from a wild plant yet.
+func hasForaged(c *dctx) bool { return len(c.p.Journal.Plants) > 0 }
 
 func setFlags(flags ...string) func(*dctx) []Action {
 	return func(*dctx) []Action {
@@ -157,7 +170,7 @@ func capitalFirst(s string) string {
 
 func tutWelcome(*dctx) []string {
 	return []string{
-		"Ah, the new naturalist. Come in out of the damp. I am Mara. I have walked this wood a good deal longer than you have been alive, and I do not intend to stop.",
+		"Ah, the new naturalist. Come and stand on the porch with me a moment. I am Mara. I have walked this wood a good deal longer than you have been alive, and I do not intend to stop.",
 		"This is your cabin and the valley is yours to wander. Nobody will mark the birds on a map for you, and nothing here is a test. You cannot fail it. You can only learn it.",
 		"Let me give you the basics before you go out.",
 	}
@@ -165,14 +178,15 @@ func tutWelcome(*dctx) []string {
 
 func tutMove(*dctx) []string {
 	return []string{
-		"Walk with W, A, S and D and look about with the mouse. Hold Shift to run, though birds notice quick movement, so mostly you will want to walk. C crouches and X sits you down to wait, and both make you far less worrying to a bird.",
-		"Press E when something invites you: a signpost, a satchel, me. The cabin door too. Anything you can use shows a small prompt when you are close enough.",
+		"Walk with W, A, S and D and look about with the mouse. Hold Shift to run, or tap it twice and hold for a short sprint, though birds notice quick movement, so mostly you will want to walk. C crouches, Z lies you down flat, and X sits you down to wait, and all of them make you far less worrying to a bird.",
+		"Press E when something invites you: a signpost, a satchel, me. The cabin door too. Anything you can use shows a small prompt when you are close enough. With nothing in front of you, E opens your pack.",
 	}
 }
 
 func tutListen(*dctx) []string {
 	return []string{
-		"Now the important part: listen first, look second. When a bird sings, a soft tick appears along your compass and a card at the edge of the screen tells you roughly which way, how far, and what the voice is like: high or low, a trill or a phrase.",
+		"Now the important part: listen first, look second. When a bird sings, a mark appears on the ring around the middle of your view, on the side the sound came from, and a card at the edge of the screen tells you roughly how far and what the voice is like: high or low, a trill or a phrase.",
+		"Press Q to follow that voice: the ring keeps its mark and the card stays with it, even while it is quiet. Press Q again to let it go. Then turn until the mark is straight ahead and walk that way.",
 		"Hold F to listen properly. The wood goes quiet around you and your hearing sharpens, though you walk slowly while you do it. Rain and wind take sound away, and so do your own footsteps, so stand still and you will catch more.",
 		"And a voice never gives you a name. Not at first. A name is something you earn.",
 	}
@@ -189,7 +203,8 @@ func tutBino(*dctx) []string {
 func tutJournal(c *dctx) []string {
 	l := []string{
 		"Everything lands in your journal. Press J. A voice you cannot put a name to still gets a page, labelled as an unknown bird, with whatever evidence you gathered, and you can come back and name it whenever you like.",
-		"L opens your quests and M the map. The map fills in as you walk, and it never marks a bird. That is not a limitation. That is the whole art of it.",
+		"L opens your quests and M the map. The map fills in as you walk, and it never marks a bird. That is not a limitation. That is the whole art of it. Click a place on the big map to drop a waypoint, and it shows on your compass.",
+		"The little map in the corner turns with you, so what is ahead of you is always up. People are on it, and so is anything you have found.",
 	}
 	if !started(c.status(TutorialQuest)) {
 		l = append(l, "There is something I would like you to look into, if you have a mind to.")
@@ -230,8 +245,8 @@ func maraStealth(*dctx) []string {
 
 func maraTime(*dctx) []string {
 	return []string{
-		"Dawn is when the wood is loudest. Between about half past four and seven everything sings at once. By midday most birds go quiet and sit still; the evening brings a second, smaller chorus, and after dark the owls take over.",
-		"Rain and wind quiet the birds and muffle what is left. Mist is lovely, but it hides them. Seasons turn every four days, so some visitors are only here for a spell. A day takes about twenty-four minutes, an hour of ours is about a minute of yours.",
+		"Dawn is when the wood is loudest. Between about half past four and seven everything sings at once. By midday most birds go quiet and sit still; the evening brings a second, smaller chorus, and after dark the owls take over. You cannot see marks in the dark, but you can still name a bird by its voice.",
+		"Rain and wind quiet the birds and muffle what is left. Mist is lovely, but it hides them. Seasons turn every four days, so some visitors are only here for a spell. A day takes about forty minutes; an hour of ours is under two minutes of yours.",
 		"If you want the dawn chorus, rest at the cabin until dawn. It is much easier than waiting.",
 	}
 }
@@ -296,8 +311,8 @@ func maraForageFollow(c *dctx) []proto.DialogChoice {
 func maraKettle(*dctx) []string {
 	return []string{
 		"The kettle at the cabin is yours, and so is every camp's fire in the wild: stand near either, press E, and see what you know how to make. The stove is at the cabin only, and some things need its oven.",
-		"You already know pine-tip tea, mint tea and oat bars. Pick a new plant for the first time and you will usually learn something to do with it. And a hot drink in the field does more for the hands than you would think.",
-		"Food and drink give you a little help for a few hours, one of each sort at a time: a drink, a snack and a meal. A new cup of something replaces the last one, so there is no use in drinking two. Do not expect miracles. It is tea.",
+		"You already know pine-tip tea, mint tea and nettle tea, and all three grow in spring. Pick a new plant for the first time and you will usually learn something to do with it. And a hot drink in the field does more for the hands than you would think.",
+		"Food and drink give you a little help for a while, one of each sort at a time: a snack for a few minutes, a hot drink for a good stretch of a walk, a meal for most of an outing. Your pack tells you the minutes. A new cup of something replaces the last one, so there is no use in drinking two. Do not expect miracles. It is tea.",
 	}
 }
 

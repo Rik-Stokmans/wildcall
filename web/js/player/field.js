@@ -14,12 +14,33 @@ export const TOOLS = Object.freeze(['none', 'binoculars', 'camera', 'recorder'])
 export const TOOL_SLOTS = Object.freeze({ binoculars: 'optics', camera: 'camera', recorder: 'audio' });
 export function toolSlot(name) { return TOOL_SLOTS[name] || ''; }
 
-/** The kind word shown when an instrument's slot is empty. */
-export function missingToolText(name) {
-  if (name === 'binoculars') return 'No binoculars equipped. Choose a pair in Equipment (Tab).';
-  if (name === 'camera') return 'No camera equipped. Choose one in Equipment (Tab).';
-  if (name === 'recorder') return 'No recorder equipped. Choose one in Equipment (Tab).';
-  return '';
+const TOOL_WORDS = Object.freeze({ binoculars: 'binoculars', camera: 'a camera', recorder: 'a recorder' });
+
+/** Where the player keeps an item for this instrument's slot: 'pack' | 'storage' | ''. */
+export function ownsFor(name, profile, items = {}) {
+  const slot = toolSlot(name);
+  if (!slot || !profile) return '';
+  const fits = (id) => !!id && items?.[id]?.slot === slot;
+  const any = (list) => Array.isArray(list) && list.some((s) => s && fits(s.item));
+  return any(profile.inventory) ? 'pack' : any(profile.storage) ? 'storage' : '';
+}
+
+/**
+ * The kind word shown when an instrument's slot is empty: where to get one when the
+ * player has none (the recorder comes from Mara), else how to put it in hand.
+ * @param {string} name binoculars|camera|recorder
+ * @param {object} [profile] state.profile  @param {object} [items] state.items
+ */
+export function missingToolText(name, profile = null, items = null) {
+  if (!TOOL_WORDS[name]) return '';
+  const where = profile && items ? ownsFor(name, profile, items) : 'pack';
+  if (where === 'storage') return `Your ${name} ${name === 'binoculars' ? 'are' : 'is'} in the cabin storage.`;
+  if (!where) {
+    if (name === 'recorder') return 'You do not have a recorder yet: Mara has one for you.';
+    if (name === 'binoculars') return 'You have no binoculars: Finn sells them.';
+    return 'You have no camera: Finn sells them.';
+  }
+  return `Equip ${TOOL_WORDS[name]} from your pack (E).`;
 }
 export const MOVES = Object.freeze(['still', 'crouch', 'crawl', 'walk', 'run', 'sprint']);
 
@@ -57,10 +78,14 @@ export function buildPose(p) {
 
 /**
  * Build a proto.Photo payload (shutter press).
- * @param {object} p {eye, yaw, pitch, fov, aspect, sharp, shake, img}
+ * @param {object} p {eye, yaw, pitch, fov, aspect, sharp, shake, img, apparentScale}
+ *   fov / aspect are the viewfinder frame's (optics.js frameFov), not the screen's;
+ *   apparentScale is how much larger than life the subject was drawn (0 = no bird).
  */
 export function buildPhoto(p) {
+  const scale = Number(p.apparentScale) || 0;
   return {
+    ...(scale > 0 ? { apparentScale: r3(clamp(scale, 1, 3)) } : {}),
     x: r3(p.eye.x),
     y: r3(p.eye.y),
     z: r3(p.eye.z),
@@ -184,7 +209,7 @@ export function filmLeft(film, pending = 0) {
 /** What to do about an empty camera: load a spare roll, or go home to develop this one. */
 export function outOfFilmText(profile) {
   return carries(profile, 'film_roll')
-    ? 'Out of film. Load a spare roll from your pack (I).'
+    ? 'Out of film. Load a spare roll from your pack (E).'
     : 'Out of film. The cabin develops the roll and loads a fresh one.';
 }
 
@@ -324,6 +349,46 @@ export function focusTarget(eye, yaw, pitch, terrainDist, birds, maxAngle = FOCU
     const len = Math.hypot(vx, vy, vz);
     if (len < 0.3 || len >= best) continue;
     if ((d.x * vx + d.y * vy + d.z * vz) / len >= cosMax) best = len;
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// The photo's subject as the player saw it
+
+/**
+ * How much larger than life the bird nearest the middle of the frame was drawn
+ * (web/js/birds/visibility.js exaggeration), for proto.Photo.apparentScale: the
+ * engine grades the size the player saw. 0 when no bird is inside the frame.
+ * @param {{x,y,z}} eye @param {number} yaw @param {number} pitch
+ * @param {number} fovDeg  vertical fov of the frame  @param {number} aspect
+ * @param {Iterable<{pos:{x,y,z}, sp:number}>} birds
+ * @param {(sp:number, dist:number) => number} scaleOf  drawn enlargement of a bird
+ */
+export function apparentScaleFor(eye, yaw, pitch, fovDeg, aspect, birds, scaleOf) {
+  if (!birds || !(fovDeg > 0)) return 0;
+  const f = lookDir(yaw, pitch);
+  // Camera basis: right = f × up, up' = right × f.
+  let rx = -f.z, rz = f.x;
+  const rl = Math.hypot(rx, rz) || 1;
+  rx /= rl; rz /= rl;
+  const ux = -rz * f.y, uy = rz * f.x - rx * f.z, uz = rx * f.y;
+  const tanV = Math.tan((fovDeg * Math.PI) / 360), tanH = tanV * (aspect > 0 ? aspect : 16 / 9);
+  let best = 0, bestOff = Infinity;
+  for (const b of birds) {
+    const p = b && b.pos;
+    if (!p) continue;
+    const vx = p.x - eye.x, vy = p.y - eye.y, vz = p.z - eye.z;
+    const depth = vx * f.x + vy * f.y + vz * f.z;
+    if (!(depth > 0.3)) continue;
+    const x = (vx * rx + vz * rz) / (depth * tanH);
+    const y = (vx * ux + vy * uy + vz * uz) / (depth * tanV);
+    if (Math.abs(x) > 1 || Math.abs(y) > 1) continue;
+    const off = x * x + y * y;
+    if (off < bestOff) {
+      const s = Number(scaleOf(b.sp, Math.hypot(vx, vy, vz))) || 0;
+      if (s > 0) { bestOff = off; best = s; }
+    }
   }
   return best;
 }

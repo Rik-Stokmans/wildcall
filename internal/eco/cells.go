@@ -325,6 +325,44 @@ func (s *Sim) buildCell(c *cell) {
 			s.addGroup(c, i, size)
 		}
 	}
+	s.homeNightBirds(c, cx, cz)
+}
+
+// homeNightBirds adds the home valley's extra night birds to a cell's roster (see
+// homeNight). It runs after the ordinary roster and draws from the roster stream
+// only for the night birds, so every other species' population is the same as
+// without it.
+func (s *Sim) homeNightBirds(c *cell, cx, cz float32) {
+	if !homeNight(cx, cz) {
+		return
+	}
+	for i := range s.prof {
+		p := &s.prof[i]
+		if !p.nocturnal || p.gated {
+			continue
+		}
+		var suit float32
+		for _, sm := range c.samples {
+			if sm.hab < core.HabCount && regionOK(p, sm.reg) {
+				suit += p.habW[sm.hab] / 16
+			}
+		}
+		if suit <= 0 {
+			continue
+		}
+		exp := suit * p.density * baseDensity * (homeNightBoost - 1)
+		group := 1
+		if p.pair {
+			group = 2
+		}
+		groups := int(exp/float32(group) + s.lr.Float32())
+		if groups == 0 && s.nightAnchor(c.key) {
+			groups = 1 // the Old Oak always has its owls
+		}
+		for g := 0; g < groups && len(c.roster) < maxRoster; g++ {
+			s.addGroup(c, i, group)
+		}
+	}
 }
 
 // addGroup adds a flock (or pair, or single bird) of one species sharing a home.
@@ -629,4 +667,31 @@ func (s *Sim) guaranteeVagrant() {
 			}
 		}
 	}
+}
+
+// The home valley's night birds (Phase 3, P4): the woods within homeNightR of the
+// home centre hold homeNightBoost times the usual number of night birds, so an owl
+// hoots within earshot of the Old Oak every night and the evening always has a
+// voice to follow. Elsewhere night birds keep their catalog density.
+const (
+	homeNightR     = 380
+	homeNightBoost = 3.5
+)
+
+func homeNight(x, z float32) bool {
+	dx, dz := x-homeCentre.X, z-homeCentre.Z
+	return dx*dx+dz*dz <= homeNightR*homeNightR
+}
+
+// nightAnchor reports whether k is the population cell of the Old Oak (the home
+// valley's landmark tree): there the night birds are guaranteed, so there is always
+// an owl to listen for by the oak after dark.
+func (s *Sim) nightAnchor(k cellKey) bool {
+	if !s.nightKeySet {
+		s.nightKeySet = true
+		if oak, ok := s.t.POI("old_oak"); ok {
+			s.nightKey, s.nightKeyOK = keyAt(oak.Pos.X, oak.Pos.Z), true
+		}
+	}
+	return s.nightKeyOK && k == s.nightKey
 }

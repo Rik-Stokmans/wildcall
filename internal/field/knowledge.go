@@ -18,6 +18,10 @@ type Knowledge interface {
 	// Evidence returns the evidence gathered so far for the species: its mystery's
 	// while unidentified, its journal entry's afterwards. May be nil. Read-only.
 	Evidence(speciesID string) map[string]string
+	// IDMethod is how the species was identified ("sound" | "sight" | "mixed", see
+	// IDMethod in evidence.go), "" if it is not identified. A species named by ear
+	// alone is known by its voice from then on. [P2]
+	IDMethod(speciesID string) string
 }
 
 // noKnowledge is the Knowledge of a player who knows nothing (nil Context.Know).
@@ -27,6 +31,7 @@ func (noKnowledge) Identified(string) bool            { return false }
 func (noKnowledge) Recorded(string) bool              { return false }
 func (noKnowledge) Mystery(string) *proto.Mystery     { return nil }
 func (noKnowledge) Evidence(string) map[string]string { return nil }
+func (noKnowledge) IDMethod(string) string            { return "" }
 
 // ProfileKnowledge reads Knowledge straight from a player profile's journal. It
 // relies on proto.Mystery.Species holding the true species id server-side (it is
@@ -44,6 +49,16 @@ func (k ProfileKnowledge) entry(id string) *proto.SpeciesEntry {
 }
 
 func (k ProfileKnowledge) Identified(id string) bool { return k.entry(id) != nil }
+
+func (k ProfileKnowledge) IDMethod(id string) string {
+	if e := k.entry(id); e != nil {
+		if e.Method == "" {
+			return "sight"
+		}
+		return e.Method
+	}
+	return ""
+}
 
 func (k ProfileKnowledge) Recorded(id string) bool {
 	if k.P == nil || id == "" {
@@ -99,10 +114,21 @@ type Memory struct {
 	Recs      map[string]bool              // species ids the player holds a recording of
 	Mysteries map[string]*proto.Mystery    // open mysteries by true species id
 	Evid      map[string]map[string]string // evidence of identified species by species id
+	Methods   map[string]string            // how an identified species was named ("" = "sight")
 }
 
 func (m *Memory) Identified(id string) bool { return m != nil && m.Known[id] }
 func (m *Memory) Recorded(id string) bool   { return m != nil && m.Recs[id] }
+
+func (m *Memory) IDMethod(id string) string {
+	if m == nil || !m.Known[id] {
+		return ""
+	}
+	if v := m.Methods[id]; v != "" {
+		return v
+	}
+	return "sight"
+}
 
 func (m *Memory) Mystery(id string) *proto.Mystery {
 	if m == nil || m.Known[id] {

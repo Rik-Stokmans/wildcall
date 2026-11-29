@@ -1,11 +1,13 @@
-// Settings tab: every key in state.settings, the controls reference, desktop options.
+// Settings tab: every key in state.settings, the one controls reference, desktop options.
 // Unlike the other tabs this one does NOT re-render on profile events (a refresh would drop
 // a slider mid-drag); each control writes through state.setSetting and updates itself.
-import { el, button } from '../kit.js';
+import { el, fill, button } from '../kit.js';
 import { KEYMAP } from '../../core/input.js';
-import { controlsReference } from './controls.js';
+import { controlsReference, uncoveredControls, actionsInGroups } from './controls.js';
+import { referenceGroups } from '../toolkeys/legend.js';
 import { section, sfx } from './common.js';
 import { narratorVoiceLabel } from '../journal/sky-logic.js';
+import { probeNote, fullscreenKeys } from './shell-logic.js';
 
 const pct = (v) => Math.round(v * 100) + '%';
 const SLIDERS = [
@@ -43,56 +45,47 @@ export function renderSettings(ctx, st) {
       } }, el('i'));
     return el('div', { class: 'menu-setting' }, el('span', { class: 'menu-setting-name' }, name, hint ? el('small', hint) : null), b);
   };
-  const segmented = (key, name, options) => {
+  const segmented = (key, name, options, after = null, hint = null) => {
     const wrap = el('div', { class: 'menu-seg', role: 'group', 'aria-label': name });
     const mark = () => wrap.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === state.settings[key]));
     for (const [v, text] of options) {
-      wrap.appendChild(el('button', { type: 'button', dataset: { v }, onclick: () => { state.setSetting(key, v); mark(); sfx(ctx, 'click'); } }, text));
+      wrap.appendChild(el('button', { type: 'button', dataset: { v }, onclick: () => { state.setSetting(key, v); mark(); sfx(ctx, 'click'); after?.(); } }, text));
     }
     mark();
-    return el('div', { class: 'menu-setting' }, el('span', { class: 'menu-setting-name' }, name), wrap);
+    return el('div', { class: 'menu-setting' }, el('span', { class: 'menu-setting-name' }, name, hint ? el('small', hint) : null), wrap);
   };
 
-  // The narrator (docs/contract.md §8): how often he speaks, how loud, which system voice.
-  const voiceSelect = () => {
-    let voices = [];
-    try { voices = ctx.narrator?.voices?.() || []; } catch { voices = []; }
-    if (!voices.length) return null; // recorded voice only: nothing to choose
-    const cur = state.settings.narratorVoice || '';
-    const opts = [el('option', { value: '' }, 'Automatic (best British voice)')];
-    for (const v of voices) opts.push(el('option', { value: v.name }, `${v.name} (${v.lang})`));
-    if (cur && !voices.some((v) => v.name === cur)) opts.push(el('option', { value: cur }, `${cur} (not installed)`));
-    const sel = el('select', { 'aria-label': 'Narrator voice', class: 'menu-select',
-      onchange: (e) => { state.setSetting('narratorVoice', e.target.value); sfx(ctx, 'click'); } }, opts);
-    sel.value = cur;
-    return el('label', { class: 'menu-setting' },
-      el('span', { class: 'menu-setting-name' }, 'Voice', voices.length ? null : el('small', 'Captions only: no system voice found')), sel);
+  // The inner voice (docs/contract.md §8) is optional and off by default: while it is
+  // off the card is one line; switched on, its volume and the recorded-voice state show.
+  const narratorBody = el('div', { class: 'menu-card menu-settings-card' });
+  const drawNarrator = () => {
+    const on = state.settings.narrator && state.settings.narrator !== 'off';
+    fill(narratorBody,
+      segmented('narrator', 'Inner voice', [['off', 'Off'], ['sparse', 'Sparse'], ['normal', 'Normal'], ['chatty', 'Chatty']], drawNarrator,
+        on ? null : 'Spoken thoughts of the naturalist; optional'),
+      on ? slider(['volNarrator', 'Inner voice volume', 0, 1, 0.01, pct]) : null,
+      on ? voiceInUse() : null);
   };
-  // Which voice is actually speaking: the pregenerated recorded voice pack (contract §13)
-  // when it loaded, otherwise the system's speech synthesis.
   const voiceInUse = () => {
     const recorded = narratorVoiceLabel(ctx.narrator) === 'Recorded voice';
-    const pack = ctx.narrator?.voicePack;
-    return el('div', { class: 'menu-setting menu-voice-in-use' },
-      el('span', { class: 'menu-setting-name' }, 'Voice in use',
-        el('small', recorded ? 'The narrator\'s recorded lines' : 'No recorded voice loaded: captions only')),
-      el('span', { class: 'menu-pill' + (recorded ? '' : ' amber'), title: recorded && pack?.voice ? `${pack.voice}${pack.lines ? `, ${pack.lines} lines` : ''}` : '' },
-        recorded ? 'Recorded voice' : 'Captions only'));
+    return recorded ? null : el('div', { class: 'menu-setting menu-voice-in-use' },
+      el('span', { class: 'menu-setting-name' }, 'Voice', el('small', 'The recorded voice did not load: its lines show as captions')),
+      el('span', { class: 'menu-pill amber' }, 'Captions only'));
   };
-  const narratorCard = section('Narrator', el('div', { class: 'menu-card menu-settings-card' },
-    segmented('narrator', 'Inner voice (spoken thoughts)', [['off', 'Off'], ['sparse', 'Sparse'], ['normal', 'Normal'], ['chatty', 'Chatty']]),
-    slider(['volNarrator', 'Narrator volume', 0, 1, 0.01, pct]),
-    voiceInUse(),
-    voiceSelect()));
+  drawNarrator();
+
+  // The first-launch frame-rate check (core/quality-probe.js) may have chosen Low.
+  let probeRecord = null;
+  try { probeRecord = ctx.store?.machine?.get('qualityProbe', null); } catch { probeRecord = null; }
+  const probeText = probeNote(probeRecord, state.settings.quality);
 
   const left = el('div', { class: 'menu-col', 'data-scroll': 'set-l' },
     SLIDERS.map(([title, rows]) => section(title, el('div', { class: 'menu-card menu-settings-card' }, rows.map(slider)))),
-    narratorCard,
+    section('Narrator', narratorBody),
     section('Comfort', el('div', { class: 'menu-card menu-settings-card' },
       toggle('invertY', 'Invert vertical look'),
-      segmented('quality', 'Graphics quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]),
-      toggle('hints', 'Tutorial hints', 'Gentle first-time tips'),
-      toggle('subtitles', 'Sound captions', 'Describe sounds in the clue panel'))),
+      segmented('quality', 'Graphics quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], null, probeText || null),
+      toggle('hints', 'Tutorial hints', 'Gentle first-time tips'))),
     // [birds module hook] spotting aids (docs: web/js/birds/visibility.js).
     section('Spotting', el('div', { class: 'menu-card menu-settings-card' },
       toggle('birdOutline', 'Bird outline', 'A soft light edge on birds in clear sight'),
@@ -110,16 +103,25 @@ export function renderSettings(ctx, st) {
       toggle('minimap', 'Minimap', 'A small map in the top-left corner'),
       toggle('minimapRotate', 'Turns with you', 'Off: north stays up'),
       ctx.minimap ? minimapRange(ctx) : null)),
-    section('Game', el('div', { class: 'menu-card menu-settings-card menu-system' },
-      fullscreenButton(ctx, desktop),
-      st.fromMain ? null : button('Return to main menu', { icon: 'home', onClick: () => { sfx(ctx, 'click'); location.assign(location.pathname); } }),
-      desktop ? button('Quit to desktop', { icon: 'close', variant: 'danger', onClick: () => desktop.quit?.() }) : null)));
+    // Leaving the game lives in the menu's footer (Main menu, Quit to desktop).
+    section('Game', el('div', { class: 'menu-card menu-settings-card' },
+      el('div', { class: 'menu-setting' },
+        el('span', { class: 'menu-setting-name' }, 'Fullscreen', el('small', `Or press ${fullscreenKeys(desktop?.platform)}`)),
+        fullscreenButton(ctx, desktop)),
+      desktop?.openLogs ? el('div', { class: 'menu-setting' },
+        el('span', { class: 'menu-setting-name' }, 'Something odd?', el('small', 'Send the files in the log folder with a note of what happened')),
+        logButton(ctx, desktop)) : null)));
 
+  // [P8] ONE controls reference: the equipment card (every key and mouse button, grouped
+  // by what you are doing), plus any key it does not mention yet.
+  const extra = uncoveredControls(KEYMAP, actionsInGroups(referenceGroups(KEYMAP)));
+  const keyRows = (rows) => el('div', { class: 'menu-card menu-keys' }, rows.map((r) =>
+    el('div', { class: 'menu-keyrow' }, el('span', r.text), el('span', { class: 'menu-keycaps' }, r.keys.map((k) => el('kbd', k))))));
   const right = el('div', { class: 'menu-col', 'data-scroll': 'set-r' },
     // [toolkeys module hook] what each piece of equipment does, with its keys and mouse buttons
-    ctx.toolkeys?.referenceCard ? section('Equipment', ctx.toolkeys.referenceCard({ plain: true, title: false })) : null,
-    controlsReference(KEYMAP).map((sec) => section(sec.title, el('div', { class: 'menu-card menu-keys' }, sec.rows.map((r) =>
-      el('div', { class: 'menu-keyrow' }, el('span', r.text), el('span', { class: 'menu-keycaps' }, r.keys.map((k) => el('kbd', k)))))))));
+    ctx.toolkeys?.referenceCard
+      ? [section('Controls', ctx.toolkeys.referenceCard({ plain: true, title: false })), extra.length ? section('More keys', keyRows(extra)) : null]
+      : controlsReference(KEYMAP).map((sec) => section(sec.title, keyRows(sec.rows))));
 
   return el('div', { class: 'menu-cols menu-settings' }, left, right);
 }
@@ -141,6 +143,15 @@ function paint(input) {
   input.style.setProperty('--fill', ((Number(input.value) - min) / (max - min) * 100) + '%');
 }
 
+/** [P8] Opens <userData>/logs (engine.log and its older copies) in the file browser. */
+function logButton(ctx, desktop) {
+  const b = button('Open log folder', { icon: 'note', onClick: async () => {
+    sfx(ctx, 'click');
+    try { await desktop.openLogs(); } catch { /* the folder could not be opened; nothing else to do */ }
+  } });
+  return b;
+}
+
 function fullscreenButton(ctx, desktop) {
   const toggle = async () => {
     sfx(ctx, 'click');
@@ -150,7 +161,7 @@ function fullscreenButton(ctx, desktop) {
       else await document.documentElement.requestFullscreen();
     } catch { /* fullscreen can be refused; nothing to do */ }
   };
-  return button('Toggle fullscreen', { icon: 'eye', onClick: toggle });
+  return button('Toggle', { icon: 'eye', onClick: toggle });
 }
 
 /** [soundring hook] Small / normal / large sound ring (settings.soundRingSize, default normal). */

@@ -35,7 +35,7 @@ var (
 
 var knownParams = []string{
 	ParamBehavior, ParamMinStars, ParamMethod, ParamRegion, ParamHabitat, ParamRarity,
-	ParamPhase, ParamDistinct, ParamSpecies, ParamWhat, ParamSlot,
+	ParamPhase, ParamDistinct, ParamSpecies, ParamWhat, ParamSlot, ParamNear,
 }
 
 var slotKeys = []string{"drink", "meal", "snack"}
@@ -317,6 +317,13 @@ func validateObjective(ob proto.ObjectiveDef, species, pois, collectibles, npcs,
 			add("unknown item %q", ob.Target)
 		}
 	}
+	// An observe objective that names a behaviour must filter on it, or the first
+	// bird watched at all would tick it (The Long Watch's bathing step once did).
+	if ob.Kind == KindObserve && ob.Params[ParamBehavior] == "" {
+		if w := behaviourWord(ob.Text); w != "" {
+			add("text names a behaviour (%q) but the objective has no behavior parameter", w)
+		}
+	}
 	if ob.Kind != KindCook && ob.Kind != KindEat && ob.Params[ParamSlot] != "" {
 		add("slot applies only to cook and eat objectives")
 	}
@@ -371,10 +378,31 @@ func validateObjective(ob proto.ObjectiveDef, species, pois, collectibles, npcs,
 				if one != "true" {
 					add("distinct must be \"true\"")
 				}
+			case ParamNear:
+				if one != "true" || ob.Kind != KindHear {
+					add("near must be \"true\" on a hear objective")
+				}
 			}
 		}
 	}
 	return out
+}
+
+// behaviourWords are the words an objective text uses for a bird's behaviour.
+var behaviourWords = []string{
+	"bathing", "preening", "feeding", "foraging", "diving", "hovering", "soaring", "swimming",
+	"wading", "climbing", "roosting", "courtship", "interacting", "nest-building", "nesting",
+}
+
+// behaviourWord returns the first behaviour word in an objective text, or "".
+func behaviourWord(text string) string {
+	t := strings.ToLower(text)
+	for _, w := range behaviourWords {
+		if strings.Contains(t, w) {
+			return w
+		}
+	}
+	return ""
 }
 
 func validBehavior(key string) bool {

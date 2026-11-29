@@ -12,7 +12,7 @@ recRange recQuality recFocus spectrogram audioAssist binoZoom binoFov binoStabil
 camZoom camStability camFocus camQuality camBurst camNoise camReady filmCap composition longLens momentBonus
 observeSpeed nakedEye moveSense peripheral settle perchHint trackSigns instinct idAssist recognise journalInfo habitatKnow seasonKnow
 behaviorInsight ecoKnow rareId stealth crouchBonus moveSpeed stamina terrain forecast trailSense camp familiarity rainProof
-capacity compass mapDetail lensInspect xpMult creditMult discount`.split(/\s+/);
+capacity packW packH compass mapDetail lensInspect xpMult creditMult discount`.split(/\s+/);
 
 test('STAT_INFO covers every core.Stats field', () => {
   for (const k of CORE_STATS) {
@@ -20,7 +20,7 @@ test('STAT_INFO covers every core.Stats field', () => {
     assert.ok(i, `missing STAT_INFO.${k}`);
     assert.ok(i.label && i.group in STAT_GROUPS, `${k} needs a label and known group`);
     assert.ok(['high', 'low'].includes(i.better), `${k} better`);
-    assert.ok(['×', '%', 'm', 's', 'kg', '', '/s', '°', 'h', 'flag', 'lvl'].includes(i.unit), `${k} unit ${i.unit}`);
+    assert.ok(['×', '%', 'm', 's', 'kg', '', '/s', '°', 'h', 'flag', 'lvl', 'pts'].includes(i.unit), `${k} unit ${i.unit}`);
   }
   for (const k of Object.keys(STAT_INFO)) assert.ok(CORE_STATS.includes(k), `STAT_INFO.${k} is not a core.Stats field`);
 });
@@ -59,6 +59,19 @@ test('formatMod is sign aware', () => {
   assert.equal(formatMod('pitchInfo', 1), 'Unlocks');
   assert.equal(formatMod('pitchInfo', -1), 'Removes');
   assert.equal(formatMod('x', Infinity), '–');
+});
+
+// [P5] Fractional tiers and partial flags say what they are, never "0" or "Unlocks".
+test('fractional lvl stats, partial flags and composition points', () => {
+  assert.equal(formatMod('idAssist', 0.4), '+0.4', 'the pocket guide is not "Identification help 0"');
+  assert.equal(formatMod('idAssist', 1), '+1');
+  assert.equal(formatMod('idAssist', 2), '+2');
+  assert.equal(formatStat('idAssist', 1.4), '1.4');
+  assert.equal(formatStat('idAssist', 2), '2');
+  assert.equal(formatMod('patternInfo', 0.5), 'Toward', 'half a flag does not unlock it');
+  assert.equal(formatMod('patternInfo', 1), 'Unlocks');
+  assert.equal(formatMod('composition', 0.15), '+15 pts');
+  assert.equal(formatStat('composition', 0.27), '27 pts');
 });
 
 test('statIsGood honours the direction of each stat', () => {

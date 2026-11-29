@@ -154,17 +154,18 @@ func (s *Session) msgForage(d []byte) {
 	first, xp, _ := progress.RecordForage(s.p, plant.ID, int(region), env.Day)
 	res := proto.ForagedMsg{ID: id, OK: true, Plant: plant.ID, Got: got, First: first, Learned: []string{}}
 	if first {
-		s.toast("journal", "Herbarium", plant.Name+" pressed into your herbarium.", xp, "herbarium")
+		// Phase 3: the client's herbarium card says it all (the plant, what was
+		// picked, the XP, the recipe it brings to mind, a Natural History entry), so
+		// no separate Herbarium / Recipe learned / Natural History toasts.
+		res.XP = xp
 		for _, r := range content.RecipesLearnedBy(content.LearnPlant + plant.ID) {
-			if s.learnRecipe(r) {
+			if progress.LearnRecipe(s.p, r) {
 				res.Learned = append(res.Learned, r)
 			}
 		}
 		for _, l := range content.LoreFor("forage:" + plant.ID) {
 			if s.addLore(l) {
-				if def, ok := content.LoreByID(l); ok {
-					s.toast("journal", "Natural History", def.Title, 0, "journal")
-				}
+				res.Lore = append(res.Lore, l)
 			}
 		}
 	}
@@ -242,7 +243,7 @@ func (s *Session) msgCook(d []byte) {
 
 // eat eats or drinks one unit of a food or edible ingredient for its buff.
 func (s *Session) eat(item string) error {
-	b, err := progress.Eat(s.p, item, s.gameHours())
+	b, err := progress.EatFor(s.p, item, s.gameHours(), s.clock.DayLen())
 	if err != nil {
 		return err
 	}

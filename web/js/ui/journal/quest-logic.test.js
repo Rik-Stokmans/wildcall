@@ -70,7 +70,7 @@ test('giver names and reminders', () => {
 test('reward lines', () => {
   const lines = rewardLines({ xp: 300, credits: 40, rep: { research: 10 }, skillPoints: 2, unlock: ['region:murmur_marsh'], lore: ['l1'], badge: 'b' },
     { regions: [{ key: 'murmur_marsh', name: 'Murmur Marsh' }], lore: { l1: { title: 'Wrens' } } });
-  assert.deepEqual(lines.map((l) => l.text), ['300 XP', '40 Field Credits', '+10 Research reputation', '2 skill points', 'Natural history: Wrens', 'Opens Murmur Marsh', 'A badge for your collection']);
+  assert.deepEqual(lines.map((l) => l.text), ['300 XP', '40 Field Credits', '+10 Research Society reputation', '2 skill points', 'Natural history: Wrens', 'Opens Murmur Marsh', 'A badge for your collection']);
   assert.deepEqual(rewardLines({}), []);
   assert.equal(unlockLine('feature:map_room'), 'Unlocks Map room');
 });

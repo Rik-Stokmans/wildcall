@@ -3,7 +3,48 @@
 // position of anything on ground the player has not explored (except the cabin).
 
 import { poiIcon, poiKindLabel } from './journal-logic.js';
-import { objectiveRows } from './quest-logic.js';
+// Namespace import: turnInTarget is P1's (quest-logic.js); a local fallback covers builds
+// where it is not there yet.
+import * as questLogic from './quest-logic.js';
+
+const { objectiveRows } = questLogic;
+
+/** Metres around the cabin that count as the home valley (core.HomeRadius). */
+export const HOME_RADIUS = 450;
+/** Place kinds the starting Trail Map already shows in the home valley ("the main landmarks"). */
+const HOME_PLACE_KINDS = new Set(['shop', 'ranger_station', 'research_site', 'watchtower', 'landmark', 'viewpoint', 'hide', 'camp', 'pond']);
+
+/**
+ * Where a finished quest is handed in: {npc} for an NPC giver, {poi: 'cabin'} for the
+ * research board. Uses P1's quest-logic turnInTarget() when it exists.
+ */
+export function turnInFor(def, npcs) {
+  if (!def) return null;
+  try {
+    const t = typeof questLogic.turnInTarget === 'function' ? questLogic.turnInTarget(def, npcs) : null;
+    if (t && (t.npc || t.poi)) return t;
+  } catch { /* fall back below */ }
+  if (!def.giver) return null;
+  if (def.giver === 'board') return { poi: 'cabin', text: 'Hand it in at the Research Desk' };
+  return { npc: def.giver };
+}
+
+/**
+ * True for a POI the starting Trail Map shows before it is visited: the valley's own
+ * (authored, non-hidden) places. Generated places (ids with '@') are found by walking.
+ */
+export function isHomePlace(poi, home) {
+  if (!poi || poi.hidden || !HOME_PLACE_KINDS.has(poi.kind) || !poi.pos || String(poi.id).includes('@')) return false;
+  const hx = home?.x ?? 0, hz = home?.z ?? 0;
+  return Math.hypot(poi.pos.x - hx, poi.pos.z - hz) <= HOME_RADIUS;
+}
+
+/** NPC ids that give at least one quest (people, not birds: always on the map). */
+export function questGivers(quests) {
+  const out = new Set();
+  for (const def of Object.values(quests || {})) if (def?.giver && def.giver !== 'board') out.add(def.giver);
+  return out;
+}
 
 /**
  * Trails to draw. stats.mapDetail 0 = landmarks only (no trails), >= 1 = trails.
@@ -16,35 +57,72 @@ export function visibleTrails(trails, mapDetail, revealedIds) {
 }
 
 /**
- * Marker descriptors {key, type, x, z, icon, label, sub}.
+ * Marker descriptors {key, type, x, z, icon, label, sub[, unvisited][, turnIn][, rim]}.
  *   home    the cabin, always
- *   place   every entry of Journal.locations
- *   npc     NPCs the player has met (flag met:<id>)
+ *   place   every entry of Journal.locations; plus the non-hidden home-valley places the
+ *           starting Trail Map shows, as `unvisited` until discovered (no XP: client only)
+ *   npc     every quest giver from the start (people, not birds) and anyone met (met:<id>)
  *   quest   objective markers of tracked quests: discover / talk targets that are known
- *           (a discovered place, a met NPC, or a visible POI on explored ground)
+ *           (a discovered place, a marked NPC or home place, or a visible POI on explored
+ *           ground); and a turn-in marker (`turnIn`, `rim`) for every complete quest
  * `pois` is a Map or object of id -> core.POI the client has received.
  */
 export function buildMarkers({ locations, pois, npcs, flags, quests, questStates, home, isExplored }) {
   const out = [];
   const poiList = pois instanceof Map ? pois : new Map(Object.entries(pois || {}));
   const discovered = locations || {};
-  out.push({ key: 'home', type: 'home', x: home.x, z: home.z, icon: 'cabin', label: 'Naturalist Cabin', sub: 'Home' });
+  const homeMarker = { key: 'home', type: 'home', x: home.x, z: home.z, icon: 'cabin', label: 'Naturalist Cabin', sub: 'Home' };
+  out.push(homeMarker);
 
   for (const [id, loc] of Object.entries(discovered)) {
     if (!loc?.pos) continue;
     out.push({ key: 'loc:' + id, type: 'place', x: loc.pos.x, z: loc.pos.z, icon: poiIcon(loc.kind), label: loc.name, sub: poiKindLabel(loc.kind) });
   }
+  // [P7] the Trail Map's "main landmarks": known home places, faint until visited
+  const homePlaces = new Set();
+  for (const poi of poiList.values()) {
+    if (!isHomePlace(poi, home)) continue;
+    homePlaces.add(poi.id);
+    if (discovered[poi.id]) continue;
+    out.push({ key: 'loc:' + poi.id, type: 'place', unvisited: true, x: poi.pos.x, z: poi.pos.z, icon: poiIcon(poi.kind), label: poi.name, sub: 'Not yet visited' });
+  }
 
+  const givers = questGivers(quests);
   const npcPos = new Map();
+  const marked = new Set();
   for (const npc of Object.values(npcs || {})) {
     const poi = poiList.get(npc.poi);
     if (!poi) continue;
     npcPos.set(npc.id, poi.pos);
-    if (flags?.['met:' + npc.id]) out.push({ key: 'npc:' + npc.id, type: 'npc', x: poi.pos.x, z: poi.pos.z, icon: 'npc', label: npc.name, sub: npc.role });
+    if (flags?.['met:' + npc.id] || givers.has(npc.id)) {
+      marked.add(npc.id);
+      // someone on the cabin porch shares the cabin's label ("Naturalist Cabin · Mara")
+      if (Math.hypot(poi.pos.x - home.x, poi.pos.z - home.z) < 15) homeMarker.label += ' · ' + npc.name;
+      out.push({ key: 'npc:' + npc.id, type: 'npc', x: poi.pos.x, z: poi.pos.z, icon: 'npc', label: npc.name, sub: npc.role });
+    }
   }
 
+  const turnIns = new Map(); // "x,z" -> marker (several quests to one giver share a pin)
   for (const def of Object.values(quests || {})) {
     const state = questStates?.[def.id];
+    if (state?.status === 'complete') {
+      const t = turnInFor(def, npcs);
+      let pos = null, who = '';
+      if (t?.npc) { pos = npcPos.get(t.npc); who = npcs?.[t.npc]?.name || ''; }
+      else if (t?.poi === 'cabin' || t?.poi === 'home') { pos = home; who = 'the cabin'; }
+      else if (t?.poi) { const loc = discovered[t.poi]; const poi = poiList.get(t.poi); pos = loc?.pos || poi?.pos || null; who = loc?.name || poi?.name || ''; }
+      if (pos) {
+        const k = `${Math.round(pos.x)},${Math.round(pos.z)}`;
+        const prev = turnIns.get(k);
+        if (prev) { prev.count++; prev.label = `Hand in ${prev.count} quests`; prev.sub = who ? `Return to ${who}` : prev.sub; }
+        else {
+          const label = t.text || (t.npc ? `Return to ${who || 'the giver'}` : 'Hand it in at the Research Desk');
+          const m = { key: 'turnin:' + def.id, type: 'quest', turnIn: true, rim: true, x: pos.x, z: pos.z, icon: 'quest', label, sub: def.name, count: 1 };
+          turnIns.set(k, m);
+          out.push(m);
+        }
+      }
+    }
     if (!state?.tracked || (state.status !== 'active' && state.status !== 'complete')) continue;
     for (const row of objectiveRows(def, state)) {
       if (row.done) continue;
@@ -55,10 +133,10 @@ export function buildMarkers({ locations, pois, npcs, flags, quests, questStates
         const loc = discovered[obj.target];
         const poi = poiList.get(obj.target);
         if (loc?.pos) pos = loc.pos;
-        else if (poi && !poi.hidden && isExplored?.(poi.pos.x, poi.pos.z)) pos = poi.pos;
+        else if (poi && !poi.hidden && (homePlaces.has(poi.id) || isExplored?.(poi.pos.x, poi.pos.z))) pos = poi.pos;
       } else {
         const p = npcPos.get(obj.target);
-        if (p && (flags?.['met:' + obj.target] || isExplored?.(p.x, p.z))) pos = p;
+        if (p && (marked.has(obj.target) || isExplored?.(p.x, p.z))) pos = p;
       }
       if (pos) out.push({ key: `quest:${def.id}:${obj.id}`, type: 'quest', x: pos.x, z: pos.z, icon: 'quest', label: obj.text, sub: def.name });
     }
@@ -86,20 +164,28 @@ export function trailSegments(trail, isExplored, step = 1) {
   return segs.filter((s) => s.length >= 2);
 }
 
-const LABEL_PRIORITY = { home: 0, quest: 1, place: 2, npc: 3 };
+// [P7] people come before places: they are who the player is looking for
+const LABEL_PRIORITY = { quest: 0, home: 1, npc: 2, place: 3, unvisited: 4 }; // where to go next first
 
 /**
  * Which marker labels to hide so that none overlap: greedy by priority (home, quest
- * markers, places, then people), labels drawn to the right of their icon.
+ * markers, places, then people), labels drawn to the right of their icon. [P7] A label
+ * also gives way to any other marker's icon, so no label runs under a pin.
  * items: [{key, type, x, y, label}] in screen px. Returns a Set of keys to quieten.
  */
-export function quietLabels(items, { charW = 6.6, pad = 26, h = 18 } = {}) {
-  const sorted = [...items].sort((a, b) => (LABEL_PRIORITY[a.type] ?? 9) - (LABEL_PRIORITY[b.type] ?? 9));
+export function quietLabels(items, { charW = 6.8, pad = 30, h = 18, icon = 13 } = {}) {
+  const rank = (it) => LABEL_PRIORITY[it.unvisited ? 'unvisited' : it.type] ?? 9;
+  const sorted = [...items].sort((a, b) => rank(a) - rank(b));
+  const icons = items.map((it) => ({ key: it.key, x0: it.x - icon, x1: it.x + icon, y0: it.y - icon, y1: it.y + icon }));
   const boxes = [], quiet = new Set();
+  const hit = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
   for (const it of sorted) {
     const w = pad + String(it.label || '').length * charW;
-    const box = { x0: it.x - 12, x1: it.x + w, y0: it.y - h / 2, y1: it.y + h / 2 };
-    if (boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) { quiet.add(it.key); continue; }
+    const box = { x0: it.x + icon - 2, x1: it.x + w, y0: it.y - h / 2, y1: it.y + h / 2 };
+    // icons sharing this marker's spot (Mara on the cabin porch) do not block its label
+    const blocks = (b) => b.key !== it.key && Math.abs(b.x0 + icon - it.x) + Math.abs(b.y0 + icon - it.y) > icon && hit(box, b);
+    // a quest label (where to go next) is placed first and only ever yields to another label
+    if (boxes.some((b) => hit(box, b)) || (it.type !== 'quest' && icons.some(blocks))) { quiet.add(it.key); continue; }
     boxes.push(box);
   }
   return quiet;

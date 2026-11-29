@@ -118,3 +118,25 @@ func (s *Sim) releaseLure(b *bird) {
 	b.lure = 0
 	b.lureCD = s.rnd(25, 70)
 }
+
+// LureTakers counts the birds within radius of pos that would come to seed (ground
+// and seed feeders not already leaving), so the player can be told whether scattering
+// seed here will bring anyone (phase 3: "nothing visible, nothing came"). radius <= 0
+// means the default lure radius.
+func (s *Sim) LureTakers(pos core.Vec3, radius float32) int {
+	if !(radius > 0) {
+		radius = lureDefaultR
+	}
+	r2 := radius * radius
+	n := 0
+	for i := range s.birds {
+		b := &s.birds[i]
+		if !b.alive || b.mode == mLeave || !s.prof[b.sp].lureEater {
+			continue
+		}
+		if distXZ2(b.pos, pos) <= r2 {
+			n++
+		}
+	}
+	return n
+}

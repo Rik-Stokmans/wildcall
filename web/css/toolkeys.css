@@ -1,6 +1,8 @@
 /* toolkeys.css - owned by the toolkeys module. Class prefix: tk-. Uses only base.css tokens.
    The equipment key legend (beside the HUD tool slots) and the Field controls card.
-   Subtle by default (spec §29.1): full strength only right after the tool changes. */
+   Subtle by default (spec §29.1): full strength only the first time a tool state is
+   seen, hidden while idling hands free. Phase 3: the cream-paper HUD material
+   (base.css --hud-* tokens), like the tracker, cards and toasts. */
 
 /* ------------------------------------------------------------------ legend root */
 .tk-root {
@@ -9,7 +11,7 @@
   z-index: var(--z-hud);
   pointer-events: none;
   font-family: var(--font-ui);
-  color: var(--cream);
+  color: var(--hud-ink);
 }
 
 /* ------------------------------------------------------------------ keycaps */
@@ -19,9 +21,9 @@
   place-items: center;
   height: 20px;
   border-radius: 5px;
-  background: var(--cream);
+  background: #fbf7ee;
   color: var(--bark);
-  box-shadow: 0 2px 0 var(--paper-deep), 0 0 0 1px rgba(58, 48, 39, .18);
+  box-shadow: 0 2px 0 var(--paper-deep), 0 0 0 1px var(--hud-edge);
 }
 .tk-key { min-width: 20px; padding: 0 5px; font: 700 11px/1 var(--font-ui); letter-spacing: .02em; }
 .tk-key-wide { padding: 0 6px; font-size: 10px; letter-spacing: .04em; }
@@ -40,7 +42,7 @@
   font: 700 9px/1 var(--font-ui);
   letter-spacing: .1em;
   text-transform: uppercase;
-  color: var(--amber-soft);
+  color: var(--amber-deep);
   vertical-align: 1px;
 }
 
@@ -52,9 +54,10 @@
   max-width: 318px;
   padding: 9px 12px 10px;
   border-radius: var(--r-md);
-  background: linear-gradient(rgba(40, 33, 26, .52), rgba(40, 33, 26, .42));
-  box-shadow: var(--shadow-soft), inset 0 0 0 1px rgba(242, 235, 221, .10);
-  text-shadow: 0 1px 2px rgba(20, 15, 10, .55);
+  background: var(--hud-paper);
+  box-shadow: var(--hud-shadow), inset 0 0 0 1px var(--hud-edge);
+  -webkit-backdrop-filter: blur(var(--hud-blur));
+  backdrop-filter: blur(var(--hud-blur));
   transform-origin: 100% 100%;
   opacity: 0;
   transform: translateY(8px) scale(.96);
@@ -65,8 +68,7 @@
 .tk-root[data-show="panel"][data-strength="rest"] .tk-panel {
   opacity: .82;
   transform: scale(.84);
-  background: rgba(40, 33, 26, .46);
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--hud-edge);
   transition-duration: 1.4s;
 }
 .tk-root[data-strength="rest"] .tk-quiet,
@@ -82,28 +84,28 @@
   font: 700 10.5px/1 var(--font-ui);
   letter-spacing: .13em;
   text-transform: uppercase;
-  color: var(--moss-soft);
+  color: var(--forest);
 }
-.tk-head-icon { display: inline-flex; color: var(--moss-soft); }
+.tk-head-icon { display: inline-flex; color: var(--moss); }
 .tk-state {
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(124, 154, 112, .28);
-  color: var(--cream);
+  background: rgba(124, 154, 112, .22);
+  color: var(--forest-deep);
   font-size: 9px;
   letter-spacing: .1em;
 }
-.tk-state-rec { background: rgba(168, 85, 63, .55); }
+.tk-state-rec { background: rgba(168, 85, 63, .85); color: var(--cream); }
 .tk-note {
   margin-left: auto;
   padding-left: 12px;
   font: 600 11px/1 var(--font-ui);
   letter-spacing: .02em;
   text-transform: none;
-  color: var(--amber-soft);
+  color: var(--amber-deep);
   font-variant-numeric: tabular-nums;
 }
-.tk-note-warn { color: #eba590; }
+.tk-note-warn { color: #a8553f; }
 
 .tk-rows { display: grid; gap: 6px; }
 .tk-rows-grid { grid-template-columns: auto auto; column-gap: 16px; }
@@ -112,10 +114,10 @@
 .tk-verb { font: 500 12.5px/1.25 var(--font-ui); letter-spacing: .01em; white-space: nowrap; }
 .tk-dim { opacity: .7; }
 .tk-dim .tk-verb { font-style: italic; font-size: 11.5px; }
-.tk-dim .tk-cap { background: rgba(242, 235, 221, .55); }
+.tk-dim .tk-cap { opacity: .6; }
 
 .tk-empty { display: grid; gap: 2px; font-size: 12.5px; }
-.tk-empty b { font-weight: 600; color: var(--amber-soft); }
+.tk-empty b { font-weight: 600; color: var(--amber-deep); }
 .tk-empty span { opacity: .8; font-size: 11.5px; }
 
 .tk-quiet {
@@ -124,11 +126,11 @@
   gap: 5px 8px;
   margin-top: 9px;
   padding-top: 8px;
-  border-top: 1px solid rgba(242, 235, 221, .14);
-  opacity: .78;
+  border-top: 1px solid var(--hud-edge);
+  opacity: .8;
 }
 .tk-q { display: inline-flex; align-items: center; gap: 4px; }
-.tk-quiet .tk-cap { height: 16px; border-radius: 4px; background: rgba(242, 235, 221, .82); box-shadow: 0 1.5px 0 var(--paper-deep); }
+.tk-quiet .tk-cap { height: 16px; border-radius: 4px; box-shadow: 0 1.5px 0 var(--paper-deep), 0 0 0 1px var(--hud-edge); }
 .tk-quiet .tk-key { min-width: 16px; padding: 0 4px; font-size: 9.5px; }
 .tk-qverb { font: 500 11px/1 var(--font-ui); white-space: nowrap; }
 
@@ -154,15 +156,15 @@
   gap: 10px;
   padding: 4px 14px;
   border-radius: 999px;
-  background: rgba(10, 13, 11, .50);
+  background: var(--hud-paper);
+  box-shadow: var(--hud-shadow), inset 0 0 0 1px var(--hud-edge);
   white-space: nowrap;
   opacity: 0;
   transform: translate(-50%, 6px);
   transition: opacity .45s var(--ease), transform .45s var(--ease);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
 }
 .tk-root[data-show="line"] .tk-line { opacity: .95; transform: translate(-50%, 0); }
-.tk-root[data-show="line"][data-strength="rest"] .tk-line { opacity: .6; transition-duration: 1.4s; }
+.tk-root[data-show="line"][data-strength="rest"] .tk-line { opacity: .72; transition-duration: 1.4s; }
 .tk-lp { display: inline-flex; align-items: center; gap: 6px; }
 .tk-line .tk-cap { height: 17px; }
 .tk-line .tk-key { min-width: 17px; font-size: 10px; }
@@ -170,8 +172,8 @@
 .tk-line .tk-mouse svg { height: 15px; width: auto; }
 .tk-line .tk-verb { font-size: 11.5px; }
 .tk-line .tk-mod { font-size: 8.5px; margin-right: 4px; }
-.tk-dot { width: 3px; height: 3px; border-radius: 50%; background: rgba(242, 235, 221, .4); }
-.tk-lnote { font: 600 11px/1 var(--font-ui); color: var(--amber-soft); font-variant-numeric: tabular-nums; }
+.tk-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--hud-ink-soft); opacity: .5; }
+.tk-lnote { font: 600 11px/1 var(--font-ui); color: var(--amber-deep); font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ Field controls reference card */
 .tk-card {

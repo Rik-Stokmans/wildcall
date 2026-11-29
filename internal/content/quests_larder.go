@@ -18,9 +18,9 @@ func larderQuests() []proto.QuestDef {
 					"Press E close to a plant that has something to give. Brambles, hazel, nettle, mint by the creek and pine tips all grow in the valley; what is ready depends on the season. Check your Herbarium page first if you are unsure.",
 					ParamDistinct, "true"),
 				o("cook", KindCook, TargetAny, 1, "Cook something at the cabin kettle",
-					"Go back to the cabin and press E at the kitchen. You know pine-tip tea, mint tea and oat bars already; the oat bars need honey and oats from Finn."),
+					"Go back to the cabin and press E at the kitchen. You know pine-tip tea, mint tea and nettle tea already, and each needs only what you picked."),
 				o("eat", KindEat, TargetAny, 1, "Eat or drink it",
-					"Open your pack and use it. A drink lasts a few hours, and a new drink replaces the last.",
+					"Open your pack and use it. A drink helps for a good stretch of a walk (your pack shows the minutes), and a new drink replaces the last.",
 					ParamSlot, "drink|snack|meal"),
 			},
 			Rewards: proto.Reward{
@@ -55,11 +55,11 @@ func larderQuests() []proto.QuestDef {
 			Requires: []string{TutorialQuest},
 			Objectives: []proto.ObjectiveDef{
 				o("plants", KindForage, TargetAny, 5, "Pick from five different plants in Greenhollow",
-					"Hedgerows and clearings first: bramble, strawberry, hazel, elder, rose. Wet ground for nettle and mint. A plant gives a few things at a time, and rests for days after.",
+					"What bears depends on the season. In spring: nettle and wild garlic on damp ground, water mint at the creek, pine tips on young pines and elderflower in the hedges. Summer adds berries and chamomile, autumn hazelnuts, rosehips and mushrooms. A plant gives a few things at a time, and rests for days after.",
 					ParamDistinct, "true", ParamRegion, "greenhollow"),
-				o("snack", KindEat, TargetAny, 1, "Eat something you picked yourself",
-					"Raw berries and nuts are good as they are. Press E on the item in your pack.",
-					ParamSlot, "snack"),
+				o("snack", KindEat, TargetAny, 1, "Eat or drink something made from what you picked",
+					"Raw berries and nuts are good as they are; leaves and flowers want the kettle first (mint tea from water mint, nettle tea from nettles). Open your pack and use it.",
+					ParamSlot, "drink|snack|meal"),
 			},
 			Rewards: proto.Reward{
 				XP: 160, Credits: 80,

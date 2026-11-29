@@ -12,6 +12,15 @@ const CHAR_MS = 16;
 const PENDING_TIMEOUT_MS = 4000;
 const SHOP_SUPPRESS_MS = 5000; // a slow server echo must not pull the conversation back over the shop
 
+/** The number key label of choice i (0-based): 1-9, then 0 for the tenth, none after. */
+export function choiceKey(i) { return i < 9 ? String(i + 1) : i === 9 ? '0' : ''; }
+/** The choice index a key code picks (Digit1 → 0 … Digit9 → 8, Digit0 → 9), or -1. */
+export function choiceIndex(code) {
+  const m = /^(?:Digit|Numpad)([0-9])$/.exec(code || '');
+  if (!m) return -1;
+  return m[1] === '0' ? 9 : Number(m[1]) - 1;
+}
+
 export function createDialog(ctx) {
   const { state, net, bus, ui } = ctx;
   const S = { node: null, view: null, cursor: new LineCursor([]), shown: 0, typing: false, pending: false, shopAt: 0, npc: '' };
@@ -132,7 +141,10 @@ export function createDialog(ctx) {
       const variant = c.kind === 'accept' || c.kind === 'turnin' ? 'primary' : c.kind === 'decline' || c.kind === 'bye' ? 'ghost' : 'secondary';
       const b = button(c.text, { variant, icon: c.kind === 'shop' ? 'shop' : c.kind === 'turnin' ? 'check' : c.kind === 'accept' ? 'quest' : undefined, disabled: S.pending, onClick: () => choose(c) });
       b.classList.add('enc-choice', 'kind-' + c.kind);
-      b.prepend(el('span', { class: 'enc-choice-key' }, String(i + 1)));
+      const key = choiceKey(i);
+      if (key) b.prepend(el('span', { class: 'enc-choice-key' }, key));
+      // The way out stays in view at the bottom of the card, however long the list.
+      if (c.kind === 'bye') Object.assign(b.style, { position: 'sticky', bottom: '0', zIndex: '1', backgroundColor: 'var(--paper-light)', boxShadow: '0 -8px 12px -4px var(--paper-light)' });
       return b;
     }));
   }
@@ -164,15 +176,15 @@ export function createDialog(ctx) {
     renderChoices();
   }
 
-  // Space / Enter advance the conversation; 1-9 pick a choice.
+  // Space / Enter advance the conversation; 1-9 and 0 (the tenth) pick a choice.
   window.addEventListener('keydown', (e) => {
     if (ui.top !== 'dialog' || e.repeat) return;
     if (e.target instanceof HTMLElement && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     if (e.code === 'Space' || e.code === 'Enter') {
       if (e.target instanceof HTMLElement && e.target.tagName === 'BUTTON') return; // let the focused button click itself
       e.preventDefault(); e.stopPropagation(); advance();
-    } else if (/^Digit[1-9]$/.test(e.code) && S.view && S.cursor.atEnd && !S.typing) {
-      const c = S.view.choices[Number(e.code.slice(5)) - 1];
+    } else if (choiceIndex(e.code) >= 0 && S.view && S.cursor.atEnd && !S.typing) {
+      const c = S.view.choices[choiceIndex(e.code)];
       if (c) { e.preventDefault(); e.stopPropagation(); choose(c); }
     }
   }, true);

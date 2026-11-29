@@ -1,5 +1,9 @@
 name: build
 
+# Every push and pull request: tests, then the Mac and Windows apps (smoke-tested).
+# A pushed tag v<version> (for example v0.1.0) also publishes a GitHub release with one
+# file per platform. Nothing is published without such a tag.
+
 on:
   push:
     branches: [main]
@@ -20,6 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: go build ./...
       - run: go vet ./...
       - run: go test ./...
       - name: Client unit tests
@@ -27,6 +32,8 @@ jobs:
         run: |
           files=$(find web/js -name '*.test.js' -o -name '*.test.mjs' | sort)
           if [ -n "$files" ]; then node --test $files; else echo "no client tests found"; fi
+      - name: Desktop shell unit tests (no Electron needed)
+        run: node --test desktop/test/store.test.mjs desktop/test/shell-files.test.mjs
 
   mac:
     needs: test
@@ -43,10 +50,22 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
         working-directory: desktop
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
       - run: npm run dist:mac
         working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          WILDCALL_BUILD: ${{ github.sha }}
+      - name: The signature is valid (ad hoc), so a download is never called "damaged"
+        working-directory: desktop
+        run: |
+          for app in dist/mac*/Wildcall.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -dv "$app" 2>&1 | grep -E 'Signature=adhoc|Sealed Resources'
+          done
       - name: Launch the packaged app (smoke test)
         working-directory: desktop
         env:
@@ -57,12 +76,11 @@ jobs:
           export WILDCALL_USER_DATA="$RUNNER_TEMP/wildcall-smoke"
           "$APP/Contents/MacOS/Wildcall" | tee smoke.txt
           grep -q SMOKE_OK smoke.txt
+          test -s "$WILDCALL_USER_DATA/logs/engine.log"
       - uses: actions/upload-artifact@v4
         with:
           name: wildcall-mac
-          path: |
-            desktop/dist/*.dmg
-            desktop/dist/*.zip
+          path: desktop/dist/*.dmg
           if-no-files-found: error
 
   windows:
@@ -80,8 +98,15 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
         working-directory: desktop
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop
+        shell: bash
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
       - run: npm run dist:win
         working-directory: desktop
+        env:
+          WILDCALL_BUILD: ${{ github.sha }}
       - name: Engine tests on Windows
         run: go test ./internal/game/ ./internal/save/ ./internal/server/ ./internal/world/
       - name: Launch the packaged app (smoke test)
@@ -100,12 +125,11 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Wildcall.exe exited with $($p.ExitCode)" }
           if (-not (Select-String -Path smoke.txt -Pattern 'SMOKE_OK' -Quiet)) { throw 'no SMOKE_OK in output' }
           if (Get-Process -Name wildcall -ErrorAction SilentlyContinue) { throw 'engine process left running' }
+          if (-not (Test-Path (Join-Path $env:WILDCALL_USER_DATA 'logs\engine.log'))) { throw 'no engine.log' }
       - uses: actions/upload-artifact@v4
         with:
           name: wildcall-windows
-          path: |
-            desktop/dist/*.exe
-            desktop/dist/*.zip
+          path: desktop/dist/*.zip
           if-no-files-found: error
 
   release:
@@ -119,6 +143,22 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - name: Checksums and release notes
+        shell: bash
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat > ../notes.md <<EOF
+          A test build of Wildcall ${GITHUB_REF_NAME}. Pick one file:
+
+          - Mac with an Apple chip (M1 or newer): \`Wildcall-${GITHUB_REF_NAME#v}-mac-arm64.dmg\`
+          - Mac with an Intel chip: \`Wildcall-${GITHUB_REF_NAME#v}-mac-x64.dmg\`
+          - Windows 10 or 11: \`Wildcall-${GITHUB_REF_NAME#v}-win-x64.zip\` (unzip it, then open Wildcall.exe)
+
+          First launch, saves, logs and how to send feedback: see "For testers" in the README.
+          EOF
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
+          body_path: notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}

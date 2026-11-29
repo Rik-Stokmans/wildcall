@@ -252,7 +252,8 @@
 .base-rewards { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--amber-deep); }
 
 /* ---------------------------------------------------------------- equipment */
-.base-slots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; flex: none; }
+/* [P5] two rows of three, so names like "Basic Binoculars" have room and labels never collide */
+.base-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; flex: none; }
 .base-slot {
   display: flex; flex-direction: column; gap: 4px; padding: 7px 9px; text-align: left; cursor: pointer;
   border-radius: var(--r-md); background: rgba(255, 255, 255, .5); border: 1px solid var(--paper);
@@ -328,10 +329,12 @@
 .base-price.short { color: var(--danger); }
 
 /* ---------------------------------------------------------------- journal display */
-.base-hero { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: var(--r-md); background: linear-gradient(120deg, rgba(53, 92, 67, .14), rgba(227, 182, 133, .22)); border: 1px solid var(--paper); }
+/* [P5] rank and button share the first row; the sentence gets a row of its own */
+.base-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 16px; padding: 12px 16px; border-radius: var(--r-md); background: linear-gradient(120deg, rgba(53, 92, 67, .14), rgba(227, 182, 133, .22)); border: 1px solid var(--paper); }
 .base-hero-rank { display: flex; align-items: center; gap: 10px; color: var(--amber-deep); }
 .base-hero-title { font-family: var(--font-journal); font-size: 19px; font-weight: 700; color: var(--forest-deep); }
-.base-hero-text { flex: 1; font-size: 13.5px; color: var(--ink-soft); }
+.base-hero-text { grid-column: 1 / -1; order: 2; font-size: 13.5px; line-height: 1.45; color: var(--ink-soft); }
+.base-hero-rank { min-width: 0; }
 .base-meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 8px 0 4px; }
 .base-meter { display: flex; flex-direction: column; gap: 5px; }
 .base-meter-head { display: flex; justify-content: space-between; font-size: 13.5px; }
@@ -387,6 +390,7 @@
 .base-rest-opt.active { border-color: var(--amber); background: var(--cream); box-shadow: inset 0 -3px 0 var(--amber); }
 .base-rest-label { font-family: var(--font-journal); font-size: 16px; font-weight: 700; color: var(--forest-deep); }
 .base-rest-hours { font-size: 12px; color: var(--amber-deep); font-weight: 600; }
+.base-rest-phase { font-size: 12.5px; color: var(--ink-soft); }
 .base-rest-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px 18px; border-radius: var(--r-md); background: var(--paper-light); border: 1px solid var(--paper); box-shadow: inset 0 0 24px rgba(201, 138, 80, .12); }
 .base-rest-facts { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--ink-soft); }
 .base-rest-facts span { display: inline-flex; align-items: center; gap: 6px; }
@@ -423,7 +427,6 @@
 @media (max-width: 1100px) {
   .base-layout { grid-template-columns: minmax(300px, 40%) minmax(0, 1fr); }
   .base-tabbar .kit-tab span:not(.kit-tab-badge) { font-size: 12px; }
-  .base-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .base-screen, .base-frame, .base-film-note { animation: none; }
@@ -490,6 +493,13 @@
 .base-fp { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .base-shop-card > .base-fp { position: absolute; top: 7px; left: 8px; pointer-events: none; padding: 1px 6px 1px 4px; border-radius: 999px; background: rgba(242, 235, 221, .85); }
 .base-fp.long { font-weight: 500; font-size: 13px; }
-.base-ribbon.room { background: var(--danger); }
+/* [P5] A full pack is said once in the footer; each card only carries a small grey mark. */
+.base-ribbon.room { padding: 3px; color: var(--ink-soft); background: rgba(242, 235, 221, .92); box-shadow: none; border: 1px solid var(--paper); }
+.base-room-note { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+.base-room-note[hidden] { display: none; }
+.base-qty { display: inline-flex; align-items: center; gap: 6px; }
+.base-qty-n { min-width: 2ch; text-align: center; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--ink); }
 .base-shop-card.noroom .kit-item { border-style: dashed; }
 .base-room-hint { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px; color: var(--ink-soft); }
+.base-room-hint > svg { flex: none; }
+.base-room-hint > span { flex: 1 1 260px; min-width: 0; }

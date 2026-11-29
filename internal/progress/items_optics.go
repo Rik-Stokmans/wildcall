@@ -83,8 +83,8 @@ func opticsItems() []proto.ItemDef {
 			Price: 680, ReqRank: 4, Source: "shop", Icon: "binoculars",
 			Mods: mods{"binoZoom": 16, "binoClarity": 0.3, "binoStability": 0.3, "lowLight": 0.15,
 				"binoFov": -14, "binoWeight": 1.8, "binoFocus": -0.5, "moveSpeed": -0.04},
-			Pros: []string{"22× magnification: identify birds far out of reach", "Tripod-steady image", "Excellent clarity"},
-			Cons: []string{"Tunnel-narrow view: hopeless for close or moving birds", "Slow to set up and slow to focus", "Heavy: it slows your walking"},
+			Pros: []string{"22× magnification: identify birds far out of reach", "Tripod-steady once planted: stand still a moment, sit or lie down", "Excellent clarity"},
+			Cons: []string{"Tunnel-narrow view: hopeless for close or moving birds", "Shaky in the hand until it is planted, and slow to focus", "Heavy: it slows your walking"},
 			Upgrades: []proto.UpgradeDef{
 				up("spotting_scope_carbon", "Carbon Tripod Legs",
 					"Half the weight on your shoulder, and quicker to plant.", 200,

@@ -24,3 +24,18 @@ test('ledger: newest first, totals earned and spent, empty when absent', () => {
   const g = ledgerByDay(s.rows);
   assert.deepEqual(g.map((d) => [d.day, d.total]), [[3, 30], [2, -45], [1, 120]]);
 });
+
+// [P5] Several units bought in one go read as one ledger line with a count.
+test('repeated purchases fold into one row per run', () => {
+  const s = ledgerSummary([
+    { day: 1, amount: 300, reason: 'Quest: X' },
+    { day: 1, amount: -14, reason: 'Bought Film Roll' },
+    { day: 1, amount: -14, reason: 'Bought Film Roll' },
+    { day: 1, amount: -14, reason: 'Bought Film Roll' },
+    { day: 1, amount: -11, reason: 'Bought Seed Mix' },
+  ]);
+  const g = ledgerByDay(s.rows);
+  assert.deepEqual(g[0].rows.map((r) => [r.reason, r.amount]), [['Bought Seed Mix', -11], ['Bought Film Roll ×3', -42], ['Quest: X', 300]]);
+  assert.equal(g[0].total, 300 - 42 - 11);
+  assert.equal(s.rows[1].reason, 'Bought Film Roll', 'the summary rows stay untouched');
+});

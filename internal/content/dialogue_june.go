@@ -22,6 +22,7 @@ func juneSpeaker() *speaker {
 			thanks:   "Thanks. It makes a difference, even when it does not feel like it.",
 			busy:     "Not that one yet.",
 			nothing:  "Nothing outstanding. A quiet day is a good day on this job.",
+			topics:   "Go on.",
 			bye:      "Mind the trail.",
 		},
 		hub: juneHub,
@@ -43,12 +44,13 @@ func juneSpeaker() *speaker {
 		},
 		done: map[string][]string{
 			"old_watchtower": {
-				"So she did leave her papers there. Edith Harrow was the last keeper, and I have wondered for years. Take this to Professor Alder at the Creekside lab; he will want to see it. And keep your eyes open. She does not seem to have kept her best places on the trails.",
+				"So she did leave her papers there. Edith Harrow was the last keeper, and I have wondered for years. Tell Professor Alder at the Creekside lab what you found; he will want to know what she wrote. And keep your eyes open. She does not seem to have kept her best places on the trails.",
 			},
 			"quiet_creek":        {"So the creek is still alive. That is a load off my mind. Thanks for walking it for me."},
 			"dawn_count":         {"Six voices at dawn and it all goes into the ledger. Next year someone will compare their count with yours."},
 			"reedbed_voices":     {"Good work. Nobody has listened to the marsh properly in years. Murmur Marsh is better for it."},
 			"above_the_treeline": {"The high ground, checked and written up. I owe you a hot drink."},
+			"a_fair_share":       {"A little from each, and something eaten on the spot. That is exactly it. If everyone picked like that I would have half the work and twice the blackberries."},
 		},
 	}
 }
@@ -136,7 +138,7 @@ func juneCare(*dctx) []string {
 
 func juneMap(*dctx) []string {
 	return []string{
-		"Press M for the map. It fills in as you walk and never shows where a bird is. Trails appear as you find them; hidden ones only show when you have found them. The compass strip at the top of your screen shows direction.",
+		"Press M for the map. It fills in as you walk and never shows where a bird is. Trails appear as you find them; hidden ones only show when you have found them. People are on it, so you can always find the four of us. The compass strip at the top of your screen shows direction, and the little map in the corner turns with you.",
 		"Climb the towers to get your bearings, and follow my signposts when you are far from home. If you are properly lost, the cabin's bearing is on the map.",
 	}
 }

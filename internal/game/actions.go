@@ -220,9 +220,18 @@ func (s *Session) msgUse(d []byte) {
 			pos = s.feet
 		}
 		s.addLure(pos, "seed", 600, false)
-		s.toast("item", "Seed scattered", "Back away and wait.", 0, "seed")
+		s.toast("item", "Seed scattered", seedToastText(s.sim.LureTakers(pos, lureRadius)), 0, "seed")
 	}
 	s.changed()
+}
+
+// seedToastText says who scattered seed will bring (phase 3): only seed-eaters within
+// the lure's reach come, so the player is told when there are none nearby.
+func seedToastText(takers int) string {
+	if takers <= 0 {
+		return "No seed-eaters close by: try where woodland meets open ground."
+	}
+	return "Finches, tits and other seed-eaters nearby will come in a minute or two. Back away and wait."
 }
 
 func (s *Session) msgSkill(d []byte) {

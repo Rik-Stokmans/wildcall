@@ -2,6 +2,7 @@ package field
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Rik-Stokmans/wildcall/internal/core"
@@ -35,8 +36,8 @@ func TestCandidatesFullEvidenceIsConfident(t *testing.T) {
 		sp := &cat[i]
 		ev := evidenceOf(sp, "size", "shape", "primary", "secondary", "marking")
 		cs := Candidates(ev, nil, greenhollow(), st, cat)
-		if s := sumConf(cs); s < 99 || s > 101 {
-			t.Errorf("%s: confidences sum to %d", sp.ID, s)
+		if s := sumConf(cs); s < 95 || s > 100 {
+			t.Errorf("%s: full evidence leaves little to others, sum %d", sp.ID, s)
 		}
 		if len(cs) == 0 || cs[0].Species != sp.ID || cs[0].Confidence < CertainConfidence {
 			t.Errorf("%s: full evidence should make it the >= 70%% favourite: %+v", sp.ID, cs)
@@ -59,8 +60,8 @@ func TestCandidatesAmbiguousWithLittleEvidence(t *testing.T) {
 		if cs[0].Confidence >= 50 {
 			t.Errorf("%v alone should stay ambiguous: %+v", keys, cs)
 		}
-		if s := sumConf(cs); s < 99 || s > 101 {
-			t.Errorf("%v: sum %d", keys, s)
+		if s := sumConf(cs); s > 100 || s < 1 {
+			t.Errorf("%v: sum %d (normalised over every species: at most 100)", keys, s)
 		}
 	}
 	// Size + shape narrows, but not to certainty.
@@ -100,7 +101,7 @@ func TestCandidatesRankingAndRules(t *testing.T) {
 			t.Errorf("ruled-out species listed: %+v", cw)
 		}
 	}
-	if s := sumConf(cw); s < 99 || s > 101 {
+	if s := sumConf(cw); s > 100 {
 		t.Errorf("sum %d", s)
 	}
 
@@ -172,5 +173,66 @@ func TestFitsAndMisfit(t *testing.T) {
 	}
 	if _, _, ok := Misfit(robin, evidenceOf(robin, "size", "shape", "marking")); ok {
 		t.Errorf("matching evidence must not produce a misfit")
+	}
+}
+
+// Phase 3 [P2]: normalising over every eligible species keeps a silhouette and a
+// habit from looking certain; a colour or marking is what makes it certain.
+func TestCandidatesSilhouetteIsNotCertain(t *testing.T) {
+	cat := testCatalog()
+	st := core.BaseStats()
+	for _, i := range []int{spChaffinch, spWren, spRobin, spGreatTit} {
+		sp := &cat[i]
+		ev := evidenceOf(sp, "size", "shape")
+		ev["habitat"] = "woodland"
+		cs := Candidates(ev, nil, greenhollow(), st, cat)
+		if len(cs) > 0 && cs[0].Confidence >= CertainConfidence && !CertainEvidence(ev) {
+			// The table may lead clearly, but the outcome rule needs colour or a mark.
+			t.Logf("%s: silhouette lead %d%% (stays probable: no colour)", sp.ID, cs[0].Confidence)
+		}
+		if CertainEvidence(ev) {
+			t.Errorf("size+shape+habitat is not certain evidence")
+		}
+		full := evidenceOf(sp, "size", "shape", "primary")
+		if !CertainEvidence(full) {
+			t.Errorf("a main colour is certain evidence")
+		}
+	}
+	// Top-n normalisation used to put the leader of {size, shape} far higher: the whole
+	// field now shares the 100 %.
+	ch := &cat[spChaffinch]
+	cs := Candidates(evidenceOf(ch, "size", "shape"), nil, greenhollow(), st, cat)
+	if s := sumConf(cs); s > 100 {
+		t.Errorf("sum %d > 100", s)
+	}
+}
+
+func TestSoaringMismatchIsNearProof(t *testing.T) {
+	cat := testCatalog()
+	st := core.BaseStats()
+	bz := &cat[spBuzzard]
+	ev := map[string]string{"flight": "soaring", "habitat": "woodland"}
+	cs := Candidates(ev, nil, greenhollow(), st, cat)
+	if len(cs) == 0 || cs[0].Species != bz.ID {
+		t.Fatalf("a soaring bird should lead with the soaring species: %+v", cs)
+	}
+	for _, c := range cs[1:] {
+		if c.Confidence >= 18 {
+			t.Errorf("a bird that never soars should be far behind: %+v", cs)
+		}
+	}
+}
+
+func TestUnnotedMarkNote(t *testing.T) {
+	cat := testCatalog()
+	robin := &cat[spRobin]
+	ev := map[string]string{"size": "small", "shape": "songbird", "primary": "brown"}
+	got := UnnotedMarkNote(robin, ev)
+	if got == "" || !strings.Contains(got, robin.Traits.Marking) {
+		t.Errorf("should name the robin's unnoted mark: %q", got)
+	}
+	ev["marking"] = robin.Traits.Marking
+	if got := UnnotedMarkNote(robin, ev); strings.Contains(got, "markings yet") {
+		t.Errorf("a noted mark is not named as missing: %q", got)
 	}
 }

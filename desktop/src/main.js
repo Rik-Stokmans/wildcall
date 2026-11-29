@@ -8,11 +8,16 @@
 //   WILDCALL_USER_DATA    override the userData (and so save) directory
 //   WILDCALL_SMOKE=1      hidden window, no dialogs, verify the page + preload bridge, then exit 0/1
 //   WILDCALL_SMOKE_DEEP=1 with SMOKE: also wait until the game reaches its title screen (needs WebGL)
+//   WILDCALL_SMOKE_JS     an async JS body evaluated in the page once it is up (with SMOKE_DEEP:
+//                         once the game is); its JSON result is printed as "SMOKE_JS <json>" (tests only)
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { Engine, tokenize } = require('./engine');
+const { KVStore } = require('./store');
+const { RotatingLog } = require('./logfile');
+const windowState = require('./window-state');
 
 const SMOKE = process.env.WILDCALL_SMOKE === '1';
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -23,8 +28,26 @@ if (process.env.WILDCALL_USER_DATA) app.setPath('userData', process.env.WILDCALL
 
 let engine = null;
 let win = null;
+let kv = null; // [foundation] <userData>/store.json behind window.wildcallDesktop.store
 let engineOrigin = '';
 let quitting = false;
+let logDir = '';
+let log = null; // <userData>/logs/engine.log: engine output, shell notes, page errors
+
+/** A note from the shell itself in the log file (and on stderr for developers). */
+function note(line) {
+  try { log?.write('shell', line); } catch { /* never block on logging */ }
+}
+
+function openLogFolder() {
+  if (!logDir) return Promise.resolve('no log folder yet');
+  fs.mkdirSync(logDir, { recursive: true });
+  if (SMOKE) {
+    note('open log folder (smoke run: not opened)'); // tests never open a visible window
+    return Promise.resolve('');
+  }
+  return shell.openPath(logDir);
+}
 
 function engineBase() {
   if (process.env.WILDCALL_ENGINE_CMD) return tokenize(process.env.WILDCALL_ENGINE_CMD);
@@ -34,13 +57,55 @@ function engineBase() {
 }
 
 function fail(title, detail) {
+  note(`fail: ${title}: ${detail}`);
   if (SMOKE) {
     process.stderr.write(`SMOKE_FAIL ${title}\n${detail}\n`);
     shutdown(1);
     return;
   }
-  dialog.showErrorBox(title, detail);
-  shutdown(1);
+  // The dialog stays short: the whole engine output is in the log file.
+  const lines = String(detail).split('\n');
+  const short = lines.length > 12 ? [...lines.slice(0, 2), '…', ...lines.slice(-8)].join('\n') : String(detail);
+  askWithLogs({ type: 'error', title: 'Wildcall', message: title, detail: short, buttons: ['Quit'] }).then(() => shutdown(1));
+}
+
+/**
+ * A short native message with an extra "Open log folder" button that opens the folder
+ * and asks again (so a tester can send the log, then choose). Resolves with the index
+ * of the chosen button in `opts.buttons`.
+ */
+async function askWithLogs(opts) {
+  const buttons = [...opts.buttons, 'Open log folder'];
+  for (;;) {
+    const parent = win && !win.isDestroyed() ? win : undefined;
+    const { response } = await (parent
+      ? dialog.showMessageBox(parent, { ...opts, buttons, defaultId: 0, cancelId: opts.buttons.length - 1, noLink: true })
+      : dialog.showMessageBox({ ...opts, buttons, defaultId: 0, cancelId: opts.buttons.length - 1, noLink: true }));
+    if (response !== buttons.length - 1) return response;
+    await openLogFolder();
+  }
+}
+
+/** The engine died while playing: say so calmly, offer a restart (the save is on disk). */
+async function engineDied(code, signal) {
+  note(`the engine stopped unexpectedly (${signal ? 'signal ' + signal : 'code ' + code})`);
+  if (SMOKE) {
+    fail('The Wildcall engine stopped unexpectedly', `It exited (${signal ? 'signal ' + signal : 'code ' + code}).\n\n${engine ? engine.output() : ''}`);
+    return;
+  }
+  const choice = await askWithLogs({
+    type: 'warning',
+    title: 'Wildcall',
+    message: 'Wildcall stopped unexpectedly.',
+    detail: 'Your adventure is saved after every identification, hand-in and purchase, and every half minute. '
+      + 'Restart to carry on. If it keeps happening, please send the files in the log folder.',
+    buttons: ['Restart', 'Quit'],
+  });
+  if (choice === 0) {
+    note('restarting after the engine stopped');
+    app.relaunch();
+  }
+  shutdown(0);
 }
 
 /** Stop the engine (letting it save), then leave. Safe to call more than once. */
@@ -49,6 +114,8 @@ function shutdown(code) {
   if (shuttingDown) return;
   shuttingDown = true;
   quitting = true;
+  try { kv?.flush(); } catch { /* never block quitting */ }
+  saveWindowState();
   const done = () => app.exit(code);
   if (engine) engine.stop().then(done, done);
   else done();
@@ -69,16 +136,28 @@ function installMenu() {
   );
 }
 
+/** Remember the window's size, place and fullscreen state (window.json). */
+function saveWindowState() {
+  if (SMOKE || !win || win.isDestroyed()) return;
+  try { windowState.save(app.getPath('userData'), windowState.snapshot(win.getNormalBounds(), win.isFullScreen())); } catch { /* ignore */ }
+}
+
 function toggleFullscreen() {
   if (win && !win.isDestroyed()) win.setFullScreen(!win.isFullScreen());
 }
 
 function createWindow(url) {
+  // Open where and how the player left it (size, position, fullscreen): window.json.
+  const userData = app.getPath('userData');
+  let displays = [];
+  try { displays = screen.getAllDisplays().map((d) => d.workArea); } catch { /* headless */ }
+  const restored = windowState.restoreBounds(windowState.load(userData), displays);
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1024,
-    minHeight: 640,
+    width: restored.width,
+    height: restored.height,
+    ...(restored.x !== undefined ? { x: restored.x, y: restored.y } : {}),
+    minWidth: windowState.MIN_SIZE.width,
+    minHeight: windowState.MIN_SIZE.height,
     backgroundColor: '#1c2a22',
     title: 'WILDCALL',
     show: false,
@@ -93,6 +172,16 @@ function createWindow(url) {
       additionalArguments: [`--wildcall-version=${app.getVersion()}`],
     },
   });
+  if (restored.fullscreen && !SMOKE) win.setFullScreen(true);
+  win.on('close', saveWindowState);
+  // Errors from the game page go to the log file as well (the packaged app has no devtools).
+  win.webContents.on('console-message', (...args) => {
+    const d = args[0] && typeof args[0] === 'object' && 'message' in args[0] ? args[0] : null;
+    const level = d ? d.level : args[1];
+    const message = d ? d.message : args[2];
+    if (level === 'error' || level === 3) log?.write('client', `console error: ${message}`);
+  });
+  win.webContents.on('render-process-gone', (_e, details) => note(`the game page stopped: ${details?.reason} (${details?.exitCode})`));
 
   win.on('page-title-updated', (e) => e.preventDefault()); // keep the title "WILDCALL"
   win.once('ready-to-show', () => {
@@ -139,14 +228,20 @@ function createWindow(url) {
                isFullscreen: typeof window.wildcallDesktop.isFullscreen,
                platform: window.wildcallDesktop.platform,
                version: window.wildcallDesktop.version,
+               store: window.wildcallDesktop.store ? typeof window.wildcallDesktop.store.get : 'none',
+               log: typeof window.wildcallDesktop.log,
+               openLogs: typeof window.wildcallDesktop.openLogs,
                node: typeof require} : null})`,
         );
         const fsState = await win.webContents.executeJavaScript('window.wildcallDesktop.isFullscreen()');
-        if (info.bridge !== 'object' || info.api.quit !== 'function' || info.api.toggleFullscreen !== 'function' ||
+        if (info.bridge !== 'object' || info.api.quit !== 'function' || info.api.toggleFullscreen !== 'function' || info.api.store !== 'function' ||
+            info.api.log !== 'function' || info.api.openLogs !== 'function' ||
             info.api.isFullscreen !== 'function' || typeof fsState !== 'boolean' || info.api.node !== 'undefined') {
           fail('Smoke: bridge wrong', JSON.stringify(info));
           return;
         }
+        // The log file exists and holds the engine's output (Settings -> Open log folder).
+        info.log = { dir: logDir, engineLog: fs.existsSync(path.join(logDir, 'engine.log')) };
         // WILDCALL_SMOKE_DEEP=1: also wait for the game itself to come up - the client
         // connected to the engine over its WebSocket, received the world and reached the
         // title screen. Needs WebGL; where there is none (some CI machines) the shallow
@@ -173,6 +268,10 @@ function createWindow(url) {
             return;
           }
         }
+        if (process.env.WILDCALL_SMOKE_JS) {
+          const res = await win.webContents.executeJavaScript(`(async () => { ${process.env.WILDCALL_SMOKE_JS}\n })()`);
+          process.stdout.write(`SMOKE_JS ${JSON.stringify(res === undefined ? null : res)}\n`);
+        }
         process.stdout.write(`SMOKE_OK ${JSON.stringify(info)}\n`);
         shutdown(0);
       } catch (err) {
@@ -187,17 +286,42 @@ function createWindow(url) {
 }
 
 ipcMain.on('wildcall:quit', () => shutdown(0));
+// [foundation] window.wildcallDesktop.store: synchronous, only for the game's own page.
+const fromGamePage = (e) => {
+  try { return !!win && e.sender === win.webContents && new URL(e.senderFrame ? e.senderFrame.url : e.sender.getURL()).origin === engineOrigin; } catch { return false; }
+};
+ipcMain.on('wildcall:store-get', (e, key) => { e.returnValue = kv && fromGamePage(e) ? kv.get(key) : null; });
+ipcMain.on('wildcall:store-set', (e, key, value) => { e.returnValue = !!(kv && fromGamePage(e) && kv.set(key, value)); });
+ipcMain.on('wildcall:store-remove', (e, key) => { e.returnValue = !!(kv && fromGamePage(e) && kv.remove(key)); });
+ipcMain.on('wildcall:store-keys', (e) => { e.returnValue = kv && fromGamePage(e) ? kv.keys() : []; });
+// [P8] window.wildcallDesktop.log / openLogs: the page's errors into engine.log, and
+// "Settings -> Open log folder".
+const LOG_LEVELS = new Set(['error', 'warn', 'info']);
+ipcMain.on('wildcall:log', (e, level, message) => {
+  if (!fromGamePage(e)) return;
+  log?.write('client', `${LOG_LEVELS.has(level) ? level : 'info'}: ${String(message).slice(0, 4000)}`);
+});
+ipcMain.handle('wildcall:open-logs', async (e) => {
+  if (!fromGamePage(e)) return false;
+  const err = await openLogFolder();
+  return !err;
+});
 ipcMain.on('wildcall:toggle-fullscreen', toggleFullscreen);
 ipcMain.handle('wildcall:is-fullscreen', () => !!(win && !win.isDestroyed() && win.isFullScreen()));
 
 async function boot() {
   const saveDir = app.getPath('userData');
   fs.mkdirSync(saveDir, { recursive: true });
+  logDir = path.join(saveDir, 'logs');
+  log = new RotatingLog({ dir: logDir, name: 'engine.log' });
+  note(`Wildcall ${app.getVersion()} starting (${process.platform}-${process.arch}, Electron ${process.versions.electron})`);
+  kv = new KVStore({ dir: saveDir, log: (m) => { process.stderr.write(m + '\n'); note(m); } });
   const usingOverride = process.env.WILDCALL_ENGINE_CMD || process.env.WILDCALL_ENGINE_PATH;
   engine = new Engine({
     base: engineBase(),
     saveDir,
     cwd: usingOverride ? process.env.WILDCALL_ENGINE_CWD || REPO_ROOT : undefined,
+    log,
   });
   let url;
   try {
@@ -209,8 +333,7 @@ async function boot() {
   engineOrigin = new URL(url).origin;
   engine.onExit = (code, signal) => {
     if (quitting) return;
-    fail('The Wildcall engine stopped unexpectedly',
-      `It exited (${signal ? 'signal ' + signal : 'code ' + code}). Your progress was saved when possible.\n\n${engine.output()}`);
+    engineDied(code, signal);
   };
   // The game needs exactly two browser permissions, and only for its own page: capturing
   // the mouse for first-person look (pointer lock) and fullscreen. Everything else is denied.

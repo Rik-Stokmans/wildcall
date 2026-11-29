@@ -238,9 +238,11 @@ func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error
 		s.narrate(narrator.Event{Kind: narrator.Identified, Outcome: res.Outcome, Subject: m.ID})
 		return res, nil
 	}
-	if !s.newEvidenceSinceGuess(m) {
-		// Design rule 1: after a wrong guess, the next one needs something new to go
-		// on, so guesses cannot simply be cycled to the answer. No other penalty.
+	if retryNeedsEvidence(len(m.Wrong)) && !s.newEvidenceSinceGuess(m) {
+		// Design rule 1: guesses cannot simply be cycled to the answer. The first retry
+		// after a wrong guess is free (a misclick on the obvious bird must not block
+		// it); from the second wrong guess on, the next one needs something new to go
+		// on. No other penalty. [P2]
 		res.Outcome = "insufficient"
 		res.Feedback = "Nothing new has turned up since your last guess. " + evidenceHint(m.Evidence)
 		s.narrate(narrator.Event{Kind: narrator.Identified, Outcome: res.Outcome, Subject: m.ID})
@@ -252,6 +254,11 @@ func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error
 		res.Outcome = "wrong"
 		res.Feedback = field.MisfitNote(gsp, m.Evidence)
 		if res.Feedback == "" {
+			// Nothing in the notes contradicts the guess: say what that bird would
+			// show that has not been noted yet, so the player knows what to look for.
+			res.Feedback = field.UnnotedMarkNote(gsp, m.Evidence)
+		}
+		if res.Feedback == "" {
 			res.Feedback = "On reflection the evidence does not quite point there. Keep looking."
 		}
 		key, _, _ := field.Misfit(gsp, m.Evidence)
@@ -261,11 +268,17 @@ func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error
 			s.changed()
 		}
 		s.markGuess(m)
+		if retryNeedsEvidence(len(m.Wrong)) {
+			// Say what unlocks the next try.
+			res.Notes = append(res.Notes, wrongRetryNote(m.Evidence))
+		}
 		s.narrate(narrator.Event{Kind: narrator.Identified, Outcome: res.Outcome, Mismatch: key, Subject: m.ID})
 		return res, nil
 	}
 	sp := gsp
-	probable := conf < field.CertainConfidence
+	// Certain needs the confidence AND one colour or marking key: a silhouette and a
+	// habit name a family, not a species. [P2]
+	probable := conf < field.CertainConfidence || !field.CertainEvidence(m.Evidence)
 	res.Outcome = "certain"
 	if probable {
 		res.Outcome = "probable"
@@ -291,6 +304,19 @@ func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error
 	}
 	s.narrate(narrator.Event{Kind: narrator.Identified, Outcome: res.Outcome, Known: sp, Subject: m.ID})
 	return res, nil
+}
+
+// retryNeedsEvidence reports whether, with this many species ruled out on a
+// mystery, the next guess needs new evidence first: the first retry is always free.
+func retryNeedsEvidence(wrongGuesses int) bool { return wrongGuesses >= 2 }
+
+// wrongRetryNote tells the player what unlocks the next guess after a second wrong
+// one: one new detail, with the easiest way to get it.
+func wrongRetryNote(ev map[string]string) string {
+	if ev["pitch"] == "" || ev["pattern"] == "" {
+		return "Before the next guess, note one new detail: hold F to hear it, then try again."
+	}
+	return "Before the next guess, note one new detail. " + evidenceHint(ev)
 }
 
 // promote turns a mystery into a species entry.
@@ -388,7 +414,7 @@ func (s *Session) maybeConfirm(e *proto.SpeciesEntry, sp *core.Species, stars in
 	}
 	ctx := s.fieldCtx()
 	ic := field.IDContext{Region: core.RegionNone, Season: ctx.Env.Season, Unlocked: s.p.Regions, Include: []string{sp.ID}}
-	if c := field.ConfidenceFor(sp.ID, e.Evidence, nil, ic, s.p.Stats, s.species); c >= field.CertainConfidence {
+	if c := field.ConfidenceFor(sp.ID, e.Evidence, nil, ic, s.p.Stats, s.species); c >= field.CertainConfidence && field.CertainEvidence(e.Evidence) {
 		e.Confidence = c
 		s.confirm(e, sp)
 	}
@@ -521,7 +547,7 @@ func (s *Session) giveItems(items []string, announce bool) []string {
 		if announce {
 			switch {
 			case unique(def):
-				s.send(proto.SRareItem, proto.RareItemMsg{Item: id})
+				s.send(proto.SRareItem, proto.RareItemMsg{Item: id, Stored: stored > 0}) // [P5 hook] the card says it went to storage
 			case stored > 0:
 				// Say where it went: a full pack sends it home, and a quest item the
 				// player expects to carry must not vanish silently.

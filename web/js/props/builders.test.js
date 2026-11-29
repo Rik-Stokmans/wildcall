@@ -203,3 +203,13 @@ test('caches show open/closed, collectibles and lures build', () => {
   checkSpec('seed', buildSeedLure(ctx(P('lure:1', 'lure'))));
   checkSpec('feeder', buildFeeder(ctx(P('garden_feeder', 'feeder'))));
 });
+
+test('[P7] a trail signpost has one lettered arm per place', () => {
+  const poi = P('sign_meadow', 'sign', { yaw: 1.2, data: { text: 'x', arrows: 'Meadow Clearing@0.5;The Old Oak · Creekside@2.0;Naturalist Cabin@4.1' } });
+  const spec = buildSign(ctx(poi));
+  checkSpec('trail sign', spec);
+  assert.equal(spec.letters.planes.length, 3);
+  assert.deepEqual(spec.letters.planes.map((p) => p.name), ['Meadow Clearing', 'The Old Oak · Creekside', 'Naturalist Cabin']);
+  for (const p of spec.letters.planes) assert.ok(p.w > 0.5 && p.y > 1 && p.y < 2.2);
+  assert.equal(buildSign(ctx(P('sign@1,1', 'sign'))).letters, undefined, 'a plain signpost has no lettering');
+});

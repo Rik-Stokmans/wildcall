@@ -1,5 +1,5 @@
 // Pure logic for the rewards, rare item, region and rank-up screens. No DOM.
-import { factionName } from './logic.js';
+import { factionName } from '../kit.js'; // one display name per faction (kit FACTIONS)
 import { unlockLine } from '../journal/quest-logic.js';
 
 /** Ease-out count-up: the integer shown `elapsed` ms into a `dur` ms animation. */
@@ -50,7 +50,7 @@ export function rewardLines(reward, items = {}, defs = {}) {
   if (reward.credits) out.push({ icon: 'credits', text: `${reward.credits} Field Credits` });
   if (reward.skillPoints) out.push({ icon: 'skillpoint', text: `${reward.skillPoints} skill point${reward.skillPoints === 1 ? '' : 's'}` });
   for (const [f, n] of Object.entries(reward.rep || {})) {
-    if (n) out.push({ icon: 'reputation', text: `${n > 0 ? '+' : ''}${n} reputation with the ${factionName(f)}` });
+    if (n) out.push({ icon: 'reputation', text: `${n > 0 ? '+' : ''}${n} reputation with ${factionName(f)}` });
   }
   for (const id of reward.items || []) out.push({ icon: items[id]?.icon || 'backpack', text: items[id]?.name || String(id).replace(/_/g, ' ') });
   for (const u of reward.unlock || []) {

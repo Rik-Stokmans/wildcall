@@ -1,4 +1,5 @@
-// Pure game-menu logic: no DOM, no three.js, no kit imports, so it runs under node --test.
+// Pure game-menu logic: no DOM, no three.js, so it runs under node --test. The only kit
+// import is the faction display table (kit.js loads in node: no DOM at import time).
 // Everything takes plain data shaped like the wire types in internal/proto (Profile,
 // SkillDef, TierReq, ItemDef, RankDef ...) and returns plain data for the views to draw.
 
@@ -7,9 +8,8 @@ export const SLOT_NAMES = {
   optics: 'Optics', camera: 'Camera', audio: 'Audio', backpack: 'Backpack',
   navigation: 'Navigation', clothing: 'Clothing',
 };
-export const FACTION_NAMES = {
-  naturalists: 'Naturalists', outfitters: 'Outfitters', research: 'Research', rangers: 'Rangers',
-};
+// One display name per faction, from the kit's table (mirrors core.FactionName).
+export { FACTIONS as FACTION_NAMES, FACTION_ORDER, factionName } from '../kit.js';
 
 /** Index a list (or already-indexed object) of defs by id. */
 export function byId(list) {
@@ -343,6 +343,46 @@ export const MAX_LEVEL = 40;
 export function rankUnlockLines(rank) {
   const lines = rank?.unlocks || [];
   return rank?.skillPoints ? lines.filter((t) => !/skill points?$/i.test(String(t).trim())) : lines;
+}
+
+/* ------------------------------------------------------------- reputation */
+
+/** Finn's discount steps (progress.RepDiscount): 5% at 25, 10% at 60, 15% at 120. */
+export const REP_DISCOUNTS = [{ rep: 25, pct: 5 }, { rep: 60, pct: 10 }, { rep: 120, pct: 15 }];
+
+/**
+ * What reputation with one faction leads to next, for the muted line under its bar.
+ * Sources (all checked by the engine against that faction's reputation alone): quests
+ * gated by QuestDef.reqRep[faction] (hidden quests are not named), and for the
+ * outfitters Finn's discounts and the gear he only sells to people he trusts
+ * (ItemDef.reqRep). → { now: string, next: {at, text}|null, line: string }
+ * `quests` and `items` are id-indexed defs (state.quests, state.items).
+ */
+export function repOutlook(faction, rep, quests = {}, items = {}) {
+  const r = Math.max(0, rep | 0);
+  const steps = [];
+  for (const q of Object.values(quests || {})) {
+    const need = q?.reqRep?.[faction] | 0;
+    if (need > r && !q.hidden) steps.push({ at: need, text: q.name || q.id });
+  }
+  let now = '';
+  if (faction === 'outfitters') {
+    const have = REP_DISCOUNTS.filter((d) => r >= d.rep).pop();
+    if (have) now = `${have.pct}% off at Finn's`;
+    for (const d of REP_DISCOUNTS) if (d.rep > r) steps.push({ at: d.rep, text: `${d.pct}% off at Finn's` });
+    for (const it of Object.values(items || {})) {
+      if ((it?.reqRep | 0) > r && it.price > 0) steps.push({ at: it.reqRep, text: `Finn sells you the ${it.name}` });
+    }
+  }
+  steps.sort((a, b) => a.at - b.at || a.text.localeCompare(b.text));
+  const next = steps[0] || null;
+  const parts = [];
+  if (now) parts.push(now);
+  if (next) {
+    const same = steps.filter((s) => s.at === next.at).map((s) => s.text);
+    parts.push(`at ${next.at}: ${same.join(', ')}`);
+  }
+  return { now, next, line: parts.join(' · ') };
 }
 
 export function nextUnlocks(profile, ranks) {

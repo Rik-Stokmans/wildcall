@@ -50,6 +50,7 @@ const (
 	nodeBye      = "bye"      // leave: Choose returns an empty node and a close action
 	nodeProgress = "progress" // how are my errands going?
 	nodeShop     = "shop"     // Finn: open the shop
+	nodeTopics   = "topics"   // "Can I ask you about…": the NPC's reference topics
 	pfxOffer     = "offer:"   // offer:<quest>    the quest pitch (Story, rewards, accept / not now)
 	pfxAccept    = "accept:"  // accept:<quest>   take it up
 	pfxDecline   = "decline:" // decline:<quest>  not now
@@ -77,11 +78,16 @@ type topic struct {
 	// its id falls back to the hub like any unknown id. Zero means no gate.
 	minRep  int // reputation with this NPC's own faction (NPCDef.Faction) of at least this
 	minRank int // naturalist rank (1..5) of at least this
+	// when, if set, is one more gate (Mara's kitchen topics wait for the first forage).
+	when func(c *dctx) bool
 }
 
 // unlocked reports whether the player meets the topic's reputation and rank gates.
 func (c *dctx) unlocked(tp *topic) bool {
 	if tp.minRep > 0 && c.rep() < tp.minRep {
+		return false
+	}
+	if tp.when != nil && !tp.when(c) {
 		return false
 	}
 	return tp.minRank <= 0 || c.rank() >= tp.minRank
@@ -100,6 +106,7 @@ type voice struct {
 	thanks   string // after the hand-in
 	busy     string // asked about a quest that cannot be taken up right now
 	nothing  string // progress when there is nothing to report
+	topics   string // the opening line of the "Can I ask you about…" submenu
 	bye      string // the choice text for leaving
 }
 
@@ -292,6 +299,11 @@ func (c *dctx) node(id string) (nodeDef, []Action) {
 		return nodeDef{}, []Action{{Kind: ActionClose}}
 	case id == nodeHub:
 		return c.hubNode(nil), nil
+	case id == nodeTopics:
+		return c.topicsNode(0), nil
+	case strings.HasPrefix(id, nodeTopics+":"):
+		page, _ := strconv.Atoi(strings.TrimPrefix(id, nodeTopics+":"))
+		return c.topicsNode(page), nil
 	case id == nodeProgress:
 		return c.progressNode(), nil
 	case id == nodeShop && sp.shop:
@@ -321,7 +333,7 @@ func (c *dctx) node(id string) (nodeDef, []Action) {
 			if tp.acts != nil {
 				acts = tp.acts(c)
 			}
-			return nodeDef{lines: tp.lines(c), choices: append(ch, c.tail()...)}, acts
+			return nodeDef{lines: tp.lines(c), choices: append(ch, c.topicTail()...)}, acts
 		}
 	}
 	if sp.custom != nil {
@@ -341,12 +353,23 @@ func (c *dctx) tail() []proto.DialogChoice {
 	}
 }
 
+// topicTail closes a topic: another question, or leave.
+func (c *dctx) topicTail() []proto.DialogChoice {
+	if len(c.listedTopics()) > 1 {
+		return []proto.DialogChoice{ask(nodeTopics, "Can I ask about something else?"), c.byeChoice()}
+	}
+	return c.tail()
+}
+
 func (c *dctx) byeChoice() proto.DialogChoice {
 	return proto.DialogChoice{ID: nodeBye, Text: c.sp.voice.bye, Kind: choiceBye}
 }
 
-// hubNode is the NPC's main menu: hand-ins first, then quests on offer, then errands
-// in progress, then the shop and the topics.
+// hubNode is the NPC's main menu: hand-ins first, then every quest on offer (the
+// quest log says "Talk to X" for each of them, so X must pitch each of them), then
+// errands in progress, the shop, one "Can I ask you about…" entry for the reference
+// topics, and the way out, always last. The topics live one level down so the menu
+// fits the card.
 func (c *dctx) hubNode(lead []string) nodeDef {
 	lines := append([]string(nil), lead...)
 	lines = append(lines, c.sp.hub(c)...)
@@ -354,10 +377,7 @@ func (c *dctx) hubNode(lead []string) nodeDef {
 	for _, q := range c.ready() {
 		ch = append(ch, proto.DialogChoice{ID: pfxTurnIn + q.ID, Text: "Hand in: " + q.Name, Kind: choiceTurnIn})
 	}
-	for i, q := range c.offers() {
-		if i == 2 {
-			break // two pitches at a time keeps the menu readable
-		}
+	for _, q := range c.offers() {
 		ch = append(ch, ask(pfxOffer+q.ID, "About \""+q.Name+"\""))
 	}
 	if len(c.active()) > 0 {
@@ -366,13 +386,68 @@ func (c *dctx) hubNode(lead []string) nodeDef {
 	if c.sp.shop {
 		ch = append(ch, proto.DialogChoice{ID: nodeShop, Text: "Let me see what you have.", Kind: choiceShop})
 	}
-	for i := range c.sp.topics {
-		if tp := &c.sp.topics[i]; !tp.hidden && c.unlocked(tp) {
-			ch = append(ch, ask(tp.id, tp.title))
-		}
+	switch tps := c.listedTopics(); len(tps) {
+	case 0:
+	case 1:
+		ch = append(ch, ask(tps[0].id, tps[0].title))
+	default:
+		ch = append(ch, ask(nodeTopics, "Can I ask you about something?"))
 	}
 	ch = append(ch, c.byeChoice())
 	return nodeDef{lines: lines, choices: ch}
+}
+
+// listedTopics are the topics the hub's submenu lists right now, in authored order.
+func (c *dctx) listedTopics() []*topic {
+	var out []*topic
+	for i := range c.sp.topics {
+		if tp := &c.sp.topics[i]; !tp.hidden && c.unlocked(tp) {
+			out = append(out, tp)
+		}
+	}
+	return out
+}
+
+// topicsPerPage is the most topics on one page of the submenu: five, plus "more",
+// back to the main menu and the way out, is what the dialogue card shows without
+// scrolling. The topics are spread evenly over the pages (11 → 4, 4, 3).
+const topicsPerPage = 5
+
+// topicPageSize is how many topics each page holds for n topics.
+func topicPageSize(n int) int {
+	if n <= topicsPerPage {
+		return max(n, 1)
+	}
+	pages := (n + topicsPerPage - 1) / topicsPerPage
+	return (n + pages - 1) / pages
+}
+
+// topicsNode is the "Can I ask you about…" submenu: the listed topics (a few to a
+// page, "topics:<page>" for the later pages), then back to the main menu, then the
+// way out.
+func (c *dctx) topicsNode(page int) nodeDef {
+	line := c.sp.voice.topics
+	if line == "" {
+		line = "Ask away."
+	}
+	all := c.listedTopics()
+	per := topicPageSize(len(all))
+	if page < 0 || page*per >= len(all) {
+		page = 0
+	}
+	if page > 0 {
+		line = "What else?"
+	}
+	var ch []proto.DialogChoice
+	end := min(len(all), (page+1)*per)
+	for _, tp := range all[page*per : end] {
+		ch = append(ch, ask(tp.id, tp.title))
+	}
+	if end < len(all) {
+		ch = append(ch, next(nodeTopics+":"+strconv.Itoa(page+1), "I had more questions."))
+	}
+	ch = append(ch, next(nodeHub, "Something else."), c.byeChoice())
+	return nodeDef{lines: []string{line}, choices: ch}
 }
 
 // progressNode reminds the player where each errand stands, using the gentle Hint of
@@ -515,8 +590,7 @@ func speciesWord(n int) string {
 
 // offerIfAvailable is a topic follow-up that leads on to a quest pitch when the NPC
 // has that quest and the player could take it up now: a conversation about
-// foraging can end in the errand about foraging, even when the hub's two pitch
-// slots are taken.
+// foraging can end in the errand about foraging (the hub pitches it too).
 func offerIfAvailable(questID, text string) func(*dctx) []proto.DialogChoice {
 	return func(c *dctx) []proto.DialogChoice {
 		q, ok := c.ownQuest(questID)

@@ -86,6 +86,16 @@ test('placeMarkers: only the cabin is clamped; others outside the disc are dropp
   assert.equal(out[2].clamped, true);
 });
 
+test('[P7] placeMarkers: a turn-in marker (rim) stays on the rim when far', () => {
+  const markers = [
+    { key: 'turnin:q', type: 'quest', turnIn: true, rim: true, x: 600, z: 0 },
+    { key: 'quest:q:a', type: 'quest', x: -600, z: 0 },
+  ];
+  const out = placeMarkers(markers, 0, 0, 0, true, scaleFor(80, 120), 80);
+  assert.deepEqual(out.map((o) => o.m.key), ['turnin:q']);
+  assert.equal(out[0].clamped, true);
+});
+
 test('compass pins: on-strip only, 4 nearest, selected stronger, alpha fades', () => {
   const half = 80 * D;
   const list = 'ABCDEF'.split('').map((l, i) => ({ id: 'w' + i, letter: l, color: '#C98A50', x: 0, z: -(50 + i * 100) }));

@@ -408,3 +408,52 @@ func TestCloseVoiceIsEasyToPlace(t *testing.T) {
 		}
 	}
 }
+
+// [P2] A named species keeps a familiar voice: the clue says so (never the name),
+// focused listening for about FamiliarFocusSeconds names it on the board, and a
+// species named by ear alone is known by its voice at once.
+func TestFamiliarVoice(t *testing.T) {
+	c, _ := newCtx()
+	b := birdAt(4, spRobin, north(20, 2), core.ActPerched, 0.3)
+	mem := &Memory{Known: map[string]bool{"test_robin": true}}
+	c.Know = mem
+
+	h := mustHear(t, c, b, standing())
+	if !h.Clue.Familiar || h.Clue.Known != "" || h.Clue.Mystery != "" {
+		t.Fatalf("identified voice: familiar without a name, got %+v", h.Clue)
+	}
+	var board ClueBoard
+	if out := board.Offer(h, 3); len(out) == 0 || out[len(out)-1].Known != "" {
+		t.Fatalf("an unfocused hearing does not name it: %+v", out)
+	}
+	fp := standing()
+	fp.Focus = true
+	named := false
+	for i := 0; i < 4 && !named; i++ {
+		out := board.Offer(mustHear(t, c, b, fp), 3)
+		named = len(out) > 0 && out[len(out)-1].Known == "test_robin"
+	}
+	if !named || !board.VoiceKnown("test_robin") {
+		t.Fatal("focused listening should name a familiar voice")
+	}
+	// From then on (this session) the voice is known, focused or not.
+	if out := board.Offer(mustHear(t, c, b, standing()), 3); out[len(out)-1].Known != "test_robin" {
+		t.Fatal("a recognised voice stays known")
+	}
+	board.Reset()
+	if board.VoiceKnown("test_robin") {
+		t.Fatal("Reset forgets")
+	}
+
+	// Named by ear alone: known by its voice at once.
+	mem.Methods = map[string]string{"test_robin": "sound"}
+	if h := mustHear(t, c, b, standing()); h.Clue.Known != "test_robin" || !h.Clue.Familiar {
+		t.Fatalf("a sound identification knows the voice: %+v", h.Clue)
+	}
+
+	// An unidentified voice is never familiar.
+	w := birdAt(5, spWren, north(20, 0), core.ActPerched, 0.6)
+	if h := mustHear(t, c, w, fp); h.Clue.Familiar || h.Clue.Known != "" {
+		t.Fatalf("unidentified voice marked familiar: %+v", h.Clue)
+	}
+}

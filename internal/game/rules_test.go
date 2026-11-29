@@ -72,8 +72,18 @@ func TestIdentifyOutcomes(t *testing.T) {
 		}
 	}
 
-	// Guess cycling (design rule 1): with nothing new since the wrong guess, the
-	// next guess is gently refused, without any penalty.
+	// [P2] The first retry after a wrong guess is always allowed (a misclick on the
+	// obvious bird must not block it): a second wrong guess goes through, and its
+	// result says what unlocks the next try.
+	h.send(proto.CIdentify, proto.Identify{Mystery: m.ID, Species: "blue_tit"})
+	d, _ = h.last(proto.SIdentify)
+	r = decodeAs[proto.IdentifyResult](t, d)
+	if r.Outcome != "wrong" || len(r.Notes) == 0 || !strings.Contains(r.Notes[len(r.Notes)-1], "hold F") {
+		t.Fatalf("first retry should be judged, with the unlock line: %+v", r)
+	}
+
+	// Guess cycling (design rule 1): from the second wrong guess on, with nothing new
+	// since, the next guess is gently refused, without any penalty.
 	snapCycle := profileJSON(s)
 	h.send(proto.CIdentify, proto.Identify{Mystery: m.ID, Species: robin})
 	d, _ = h.last(proto.SIdentify)
@@ -251,6 +261,14 @@ func TestFilmExhaustionAndDevelopment(t *testing.T) {
 	if _, err := progress.AddItem(s.p, "film_roll", 1); err != nil {
 		t.Fatal(err)
 	}
+	// [P5 hook] ...but only once the roll in the camera runs low: over a full roll the
+	// load is refused with a reason (its frames would be lost at the cabin).
+	h.take()
+	h.send(proto.CUse, proto.ItemAction{Item: "film_roll"})
+	if _, bad := hasError(h.take()); !bad || progress.Carried(s.p, "film_roll") != 1 {
+		t.Fatal("a film roll loaded over a full roll was not refused")
+	}
+	s.p.Film.Used = s.p.Film.Cap - 3
 	left := progress.FilmLeft(s.p)
 	h.send(proto.CUse, proto.ItemAction{Item: "film_roll"})
 	if progress.FilmLeft(s.p) != left+progress.FilmPerRoll {

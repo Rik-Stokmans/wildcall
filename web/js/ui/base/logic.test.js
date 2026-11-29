@@ -15,7 +15,7 @@ const items = {
 };
 
 const baseProfile = () => ({
-  credits: 120, rank: 2, rep: { outfitters: 15, rangers: 10 },
+  credits: 120, rank: 2, rep: { outfitters: 25, rangers: 10 },
   inventory: [{ item: 'film_roll', qty: 3 }], storage: [], equipped: { optics: 'basic_binoculars' },
   upgrades: {}, cabin: [], regions: [1],
   journal: { species: {}, mysteries: [], photos: [], recordings: [], pinned: [], rare: [] }, quests: {},
@@ -40,9 +40,13 @@ test('purchaseCheck: buyable, rank, rep, credits, owned, capacity', () => {
   r = L.purchaseCheck(items.explorer_binoculars, p, stats);
   assert.deepEqual(r.issues.map((i) => i.code), ['rank']);
 
-  p = baseProfile(); p.rep = { outfitters: 5, rangers: 5 };
+  // The gate is Finn's trust (outfitters) alone, as the engine checks it: plenty of
+  // standing elsewhere does not tick it.
+  p = baseProfile(); p.rep = { outfitters: 5, rangers: 50, naturalists: 40 };
   r = L.purchaseCheck(items.explorer_binoculars, p, stats);
   assert.deepEqual(r.issues.map((i) => i.code), ['rep']);
+  assert.equal(r.requirements.find((q) => q.code === 'rep').text, "Finn's trust 5/20");
+  assert.equal(r.requirements.find((q) => q.code === 'rep').met, false);
 
   p = baseProfile(); p.credits = 80;
   r = L.purchaseCheck(items.explorer_binoculars, p, stats);
@@ -192,14 +196,25 @@ test('restPlan: hours, next-day flag and forecast reach', () => {
 
   const night = L.REST_OPTIONS[4];
   plan = L.restPlan({ time: 14, forecast: [] }, { forecast: 12 }, night);
-  assert.equal(plan.hours, 8);
+  assert.equal(plan.hours, 7.5);
+  assert.equal(plan.wakeClock, '21:30');
   assert.equal(plan.nextDay, false);
 });
 
-test('rest options are the five pinned times', () => {
+test('rest options follow the journal phase table', async () => {
+  const { DAY_PHASES } = await import('../journal/sky-logic.js');
   assert.deepEqual(L.REST_OPTIONS.map((o) => [o.label, o.hour]),
-    [['Dawn', 5.5], ['Morning', 8], ['Midday', 12], ['Evening', 18.5], ['Night', 22]]);
+    [['Dawn', 5.5], ['Morning', 7], ['Midday', 11], ['Evening', 18], ['Night', 21.5]]);
+  for (const o of L.REST_OPTIONS) {
+    const ph = DAY_PHASES.find((p) => p.id === o.label);
+    assert.ok(ph, o.label);
+    assert.deepEqual([o.from, o.to], [ph.from, ph.to]);
+    // every wake time lies inside its own phase
+    const inside = ph.from < ph.to ? o.hour >= ph.from && o.hour < ph.to : o.hour >= ph.from || o.hour < ph.to;
+    assert.ok(inside, `${o.label} wakes at ${o.hour}, outside ${ph.from}-${ph.to}`);
+  }
   assert.match(L.REST_OPTIONS[0].blurb, /chorus is at its loudest/);
+  assert.doesNotMatch(L.REST_OPTIONS.map((o) => o.blurb).join(' '), /nightjar/i);
 });
 
 test('pin slot limits: 4 (as the server allows), or 12 with the photo wall', () => {
@@ -398,7 +413,7 @@ test('shop helpers', () => {
 
 test('rewardLines', () => {
   const lines = L.rewardLines({ xp: 100, credits: 1500, items: ['film_roll'], rep: { research: 5 }, skillPoints: 1 }, items);
-  assert.deepEqual(lines, ['100 XP', '1,500 Field Credits', 'Film Roll', '1 skill point', '5 research reputation']);
+  assert.deepEqual(lines, ['100 XP', '1,500 Field Credits', 'Film Roll', '1 skill point', '5 reputation with Research Society']);
 });
 
 test('tolerates null collections from Go nil slices', () => {
@@ -417,4 +432,60 @@ test('analysisInfo mentions the lab and audio assist when present', () => {
   assert.equal(a.lab, true);
   assert.ok(a.lines.some((l) => /audio laboratory gives/.test(l)));
   assert.ok(a.lines.some((l) => /audio assist 1.5/.test(l)));
+});
+
+/* ------------------------------------------------------------------ [P5] pack and stepper */
+
+const packItems = {
+  canvas_satchel: { id: 'canvas_satchel', name: 'Canvas Satchel', kind: 'equipment', slot: 'backpack', w: 2, h: 2, mods: { packW: 2, packH: 1 } },
+  explorer_pack: { id: 'explorer_pack', name: 'Explorer Pack', kind: 'equipment', slot: 'backpack', price: 170, reqRank: 2, w: 2, h: 3, mods: { packW: 3, packH: 2 } },
+  headphones: { id: 'headphones', name: 'Headphones', kind: 'gadget', price: 90, w: 2, h: 2, mods: {} },
+  stone: { id: 'stone', name: 'Stone', kind: 'keepsake', w: 1, h: 1, mods: {} },
+  film_roll: { id: 'film_roll', name: 'Film Roll', kind: 'supply', price: 15, stack: 12, w: 1, h: 1, mods: {} },
+};
+const fullSatchel = () => ({
+  credits: 1000, rank: 3, rep: {}, equipped: { backpack: 'canvas_satchel' }, storage: [], upgrades: {},
+  inventory: Array.from({ length: 20 }, (_, i) => ({ item: 'stone', qty: 1, x: i % 5, y: Math.floor(i / 5) })),
+});
+const satchelStats = { packW: 5, packH: 4, discount: 0 };
+
+test('a full 5x4 satchel can buy the Explorer Pack: worn at once (Wear it now)', () => {
+  const p = fullSatchel();
+  const r = L.purchaseCheck(packItems.explorer_pack, p, satchelStats, [], packItems);
+  assert.equal(r.canBuy, true);
+  assert.equal(r.wearNow, true);
+  assert.equal(r.noRoom, false);
+  // ordinary gear still says the pack is full, with the new wording
+  const g = L.purchaseCheck(packItems.headphones, p, satchelStats, [], packItems);
+  assert.deepEqual(g.issues.map((i) => i.code), ['capacity']);
+  assert.equal(g.issues[0].text, 'No room in your pack: tidy it, or leave something in your cabin storage');
+  assert.equal(g.wearNow, false);
+  // with room in the pack it is an ordinary purchase into the pack
+  const roomy = { ...p, inventory: [] };
+  assert.equal(L.purchaseCheck(packItems.explorer_pack, roomy, satchelStats, [], packItems).wearNow, false);
+});
+
+test('wearsOnBuy refuses when the new pack could not hold everything', () => {
+  // a pack no bigger than the satchel: 20 stones plus the 2x2 satchel need 24 cells of 20
+  const same = { ...packItems.explorer_pack, id: 'twin_satchel', mods: { packW: 2, packH: 1 } };
+  assert.equal(L.wearsOnBuy(same, fullSatchel(), satchelStats, { ...packItems, twin_satchel: same }), false);
+  assert.equal(L.wearsOnBuy(packItems.headphones, fullSatchel(), satchelStats, packItems), false);
+});
+
+test('quantity: supplies only, limited by credits and pack room', () => {
+  assert.equal(L.buysInQuantity(packItems.film_roll), true);
+  assert.equal(L.buysInQuantity(packItems.headphones), false);
+  const p = { credits: 60, rank: 1, rep: {}, equipped: {}, storage: [], upgrades: {}, inventory: [] };
+  assert.equal(L.maxBuyQuantity(packItems.film_roll, p, satchelStats, packItems), 4); // 60 / 15
+  p.credits = 10000;
+  assert.equal(L.maxBuyQuantity(packItems.film_roll, p, satchelStats, packItems), 20); // the cap
+  // one free cell left, holding a stack of 10: two more top it up to 12
+  const tight = { ...fullSatchel(), credits: 10000 };
+  tight.inventory = tight.inventory.slice(0, 19).concat([{ item: 'film_roll', qty: 10, x: 4, y: 3 }]);
+  assert.equal(L.packRoomUnits(tight, satchelStats, packItems.film_roll, packItems), 2);
+  assert.equal(L.maxBuyQuantity(packItems.film_roll, tight, satchelStats, packItems), 2);
+});
+
+test('the clothing slot reads Nothing worn when empty', () => {
+  assert.equal(L.SLOT_INFO.clothing.empty, 'Nothing worn');
 });

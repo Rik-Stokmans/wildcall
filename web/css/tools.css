@@ -64,7 +64,9 @@
 .tool-cam.tool-on { visibility: visible; }
 .tool-cam-frame {
   position: absolute;
-  inset: 8vh 9vw 11vh;
+  /* The photo is exactly this rectangle (player/optics.js FRAME_SHARE = 0.82): keep it
+     centred and 82 % of the screen each way, or the saved picture and the grading drift. */
+  inset: 9vh 9vw;
   border-radius: 4px;
   /* Darken everything outside the frame, like the edge of a viewfinder. */
   box-shadow: 0 0 0 100vmax rgba(12, 15, 12, .42);
@@ -126,7 +128,7 @@
 .tool-cam-info {
   position: absolute;
   left: 9vw;
-  right: 9vw;
+  right: max(9vw, 200px);   /* clear of the HUD quick slots at the bottom right */
   bottom: 4.2vh;
   display: flex;
   justify-content: space-between;
@@ -147,10 +149,24 @@
   vertical-align: -1px;
 }
 .tool-cam-film-low { color: var(--amber-soft); }
+
+/* Tripod tick (a tripod in the pack, or the spotting scope): set up once you sit, lie
+   down or stand still a moment. Hidden when there is nothing to set up. */
+.tool-braced { font-size: 12px; letter-spacing: .08em; opacity: .55; transition: opacity .3s var(--ease), color .3s var(--ease); }
+.tool-braced:empty { display: none; }
+.tool-braced[data-braced="on"] { color: var(--cream); opacity: .92; }
+.tool-bino-braced {
+  position: absolute;
+  left: 50%;
+  bottom: calc(5.5vh + 22px);
+  transform: translateX(-50%);
+  color: var(--cream);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
+}
 .tool-cam-msg {
   position: absolute;
   left: 50%;
-  top: 64%;
+  top: 22%;
   transform: translate(-50%, 6px);
   padding: 6px 16px;
   border-radius: 999px;
@@ -415,17 +431,25 @@
   .tool-cam-brackets[data-focus="hunting"], .tool-listen-ring, .tool-rec-live .tool-rec-dot { animation: none; }
 }
 
-/* Stance indicator (player/stanceBadge.js): stand / crouch / prone, the current one lit.
-   Shown briefly after a stance change, then it fades out (opacity set from JS). */
+/* Stance indicator (player/stanceBadge.js): one cream HUD chip with the current
+   stance's pictogram and its word. Shown briefly after a stance change, then it fades
+   out (opacity set from JS). */
 .tool-stance {
   position: absolute; right: 24px; bottom: 92px;
-  display: flex; align-items: flex-end; gap: 6px;
-  padding: 5px 8px; border-radius: 10px;
-  background: rgba(20, 24, 20, .22);
-  opacity: 0; pointer-events: none;
-  transition: opacity .25s linear;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 12px 5px 8px; border-radius: 999px;
+  background: var(--hud-paper);
+  color: var(--hud-ink);
+  box-shadow: var(--hud-shadow), inset 0 0 0 1px var(--hud-edge);
+  -webkit-backdrop-filter: blur(var(--hud-blur));
+  backdrop-filter: blur(var(--hud-blur));
+  font: 600 13px/1 var(--font-ui);
+  letter-spacing: .02em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .25s var(--ease, ease);
 }
-.tool-stance-icon { display: block; color: rgba(242, 235, 221, .38); transition: color .25s, transform .25s var(--ease, ease); }
+.tool-stance-icon { display: block; width: 20px; height: 20px; color: var(--forest, var(--hud-ink)); }
 .tool-stance-icon svg { display: block; }
-.tool-stance-icon.tool-stance-on { color: var(--cream); transform: translateY(-1px); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
-@media (prefers-reduced-motion: reduce) { .tool-stance, .tool-stance-icon { transition: none; } }
+.tool-stance-word { white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tool-stance { transition: none; } }

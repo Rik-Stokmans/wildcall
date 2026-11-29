@@ -204,3 +204,25 @@ func (s *Session) nestOfPhoto(photoID string) string {
 	}
 	return ""
 }
+
+// scoldNear: an alarm call from a parent whose active nest lies within this many
+// metres of the player tells them they are close to a nest.
+const scoldNear = 30
+
+// ScoldLine is the clue card's soft line on a parent's alarm call near its nest.
+const ScoldLine = "Scolding: you are close to a nest"
+
+// nestScoldLine marks a heard alarm call from the parent of an active nest the player
+// is close to: the clue's place line says so (phase 3, so the player learns why the
+// bird is scolding and can step back). It never names the bird or points at the nest.
+func (s *Session) nestScoldLine(h *field.Heard) {
+	sp := s.spAt(h.Species)
+	if sp == nil || h.Call < 0 || h.Call >= len(sp.Calls) || sp.Calls[h.Call].Kind != "alarm" {
+		return
+	}
+	n, ok := s.sim.NestOf(h.Bird)
+	if !ok || n.Stage == core.NestOld || n.Pos.DistXZ(s.feet) > scoldNear {
+		return
+	}
+	h.Clue.Perch = ScoldLine
+}

@@ -4,7 +4,7 @@
 
 import { el, icon, button, stars, progressBar, rarityColor, DISCOVERY_LEVELS, WILD_RARITY_NAMES } from '../kit.js';
 import {
-  speciesCards, filterCards, progressCounts, discoveryLadder, nextStepText, infoGates, activityBars, expectedActivity, mysteryCards,
+  speciesCards, filterCards, progressCounts, discoveryLadder, nextStepText, infoGates, activityBars, expectedActivity, mysteryCards, groupMysteries, ownerLine,
   photosOfSpecies, photosOfMystery, recordingsOfSpecies, recordingsOfMystery, observationsOfSpecies, similarSpecies, habitatList,
   studyPercent, METHOD_LABELS, GENERIC_BIRD, difficultyInfo, nestInfo, marginNote, oldJournalState,
 } from './species-logic.js';
@@ -28,6 +28,8 @@ export function renderSpecies(env) {
   const cards = speciesCards(ctx.state.species, profile);
   const mysteries = mysteryCards(profile, DISCOVERY_LEVELS);
   const counts = progressCounts(cards);
+  // [P2] voices only heard, with nothing noted yet, fold into one quiet row
+  const grouped = groupMysteries(mysteries);
   const shown = filterCards(cards, s.filter);
 
   // Drop a selection that no longer exists (e.g. a mystery that was just identified).
@@ -42,14 +44,15 @@ export function renderSpecies(env) {
     el('div', { class: 'jr-scroll', 'data-scroll': 'species-grid' },
       mysteries.length && s.filter !== 'known' ? el('div', { class: 'jr-mysteries' },
         sectionTitle('Mysteries', 'heard or seen, not yet named'),
-        el('div', { class: 'jr-myst-list' }, mysteries.map((m) => mysteryCard(env, m)))) : null,
+        el('div', { class: 'jr-myst-list' }, grouped.cards.map((m) => mysteryCard(env, m)),
+          grouped.voices ? voicesRow(grouped.voices) : null)) : null,
       shown.length ? el('div', { class: 'jr-grid' }, shown.map((c) => speciesCard(env, c)))
         : emptyNote(s.filter === 'known' ? 'No species identified yet. Listen, watch, and name what you find.' : 'Nothing here yet.', 'bird')));
 
   let right;
   if (s.sel?.type === 'species') right = speciesPage(env, s.sel.id);
   else if (s.sel?.type === 'mystery') right = mysteryPage(env, mysteries.find((m) => m.id === s.sel.id));
-  else right = coverPage(env, counts, mysteries.length);
+  else right = coverPage(env, counts, grouped.cards.length);
   return { left, right };
 }
 
@@ -84,8 +87,17 @@ function mysteryCard(env, m) {
   },
   el('div', { class: 'jr-myst-art' }, illustration(GENERIC_BIRD, { size: 44, silhouette: true })),
   el('div', { class: 'jr-myst-body' },
-    el('div', { class: 'jr-myst-name' }, m.label),
-    el('div', { class: 'jr-myst-meta' }, m.levelName, m.rows.length ? ` · ${plural(m.rows.length, 'clue')}` : '')));
+    el('div', { class: 'jr-myst-name' }, m.title),
+    el('div', { class: 'jr-myst-meta' }, m.title !== m.label ? `${m.label} · ` : '', m.levelName, m.rows.length ? ` · ${plural(m.rows.length, 'clue')}` : '')));
+}
+
+/** One row for every voice only heard so far (nothing noted): hold F to begin a page. */
+function voicesRow(n) {
+  return el('div', { class: 'jr-myst jr-myst-voices', title: 'Hold F while a bird sings to note its voice: it then gets a page of its own.' },
+    el('div', { class: 'jr-myst-art' }, icon('ear', 26)),
+    el('div', { class: 'jr-myst-body' },
+      el('div', { class: 'jr-myst-name' }, `Voices heard (${n})`),
+      el('div', { class: 'jr-myst-meta' }, 'Hold F while one sings to note it')));
 }
 
 /** Right page when nothing is selected: a short, welcoming summary. */
@@ -95,7 +107,7 @@ function coverPage(env, counts, mysteryCount) {
   return el('div', { class: 'jr-col jr-cover' },
     el('div', { class: 'jr-cover-mark' }, icon('journal', 46)),
     el('h2', { class: 'jr-cover-title' }, 'Field Journal'),
-    el('div', { class: 'jr-cover-owner' }, p?.name ? `of ${p.name}` : ''),
+    el('div', { class: 'jr-cover-owner' }, ownerLine(p?.name)),
     el('p', { class: 'jr-cover-text' }, counts.known
       ? 'Open a page to read your notes on a bird, replay its voice, or look back at the photographs you took.'
       : 'Nothing is written here yet. Listen for unfamiliar voices, watch quietly, and put a name to what you find.'),
@@ -117,8 +129,8 @@ function mysteryPage(env, m) {
     el('div', { class: 'jr-sp-head' },
       el('div', { class: 'jr-sp-art' }, illustration(GENERIC_BIRD, { size: 104, silhouette: true })),
       el('div', { class: 'jr-sp-titles' },
-        el('h2', m.label),
-        el('div', { class: 'jr-sci' }, 'Species unknown'),
+        el('h2', m.title),
+        el('div', { class: 'jr-sci' }, m.title !== m.label ? `${m.label} · species unknown` : 'Species unknown'),
         el('div', { class: 'jr-sp-chips' }, chip(m.levelName, { tone: 'amber' }),
           m.heard ? chip(`Heard ${m.heard}×`, { ico: 'ear' }) : null, m.seen ? chip(`Seen ${m.seen}×`, { ico: 'eye' }) : null))),
     el('div', { class: 'jr-scroll', 'data-scroll': 'mystery' },

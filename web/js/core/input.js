@@ -9,6 +9,13 @@
 //   'mouse:down' {button} / 'mouse:up' {button}     (play mode only; 0 = left, 2 = right)
 //   'mouse:wheel' {dy}                               (play mode only)
 //   'pointerlock' {locked}
+//
+// Pointer lock (phase 3): the mouse is captured again whenever play resumes because of a
+// key press or a button click (closing a screen with J, E, Tab, Resume…), since those
+// count as a user gesture. When it is not captured during play (e.g. the screen was
+// closed with Esc, which is no gesture), a small cream "Click to look around" pill shows;
+// the click that captures the mouse is then also delivered as a normal mouse:down (and
+// its mouse:up), so a held right button still raises the tool.
 
 export const KEYMAP = {
   // movement
@@ -46,6 +53,26 @@ export const KEYMAP = {
 /** Actions that open screens; they also fire while a screen is open. */
 export const SCREEN_ACTIONS = new Set(['menu', 'journal', 'map', 'quests', 'skills', 'inventory', 'collection', 'escape']);
 
+/** How recent (ms) a key press or click must be for a resume to count as caused by it. */
+export const GESTURE_WINDOW_MS = 1000;
+
+/**
+ * Pure: should play resuming re-capture the mouse? Only when the change to 'play' came
+ * from a key press or a click a moment ago (browsers only allow pointer lock from a user
+ * gesture), and not when the mouse is already captured or capture is disabled.
+ */
+export function shouldRelock({ mode, prev, locked, noLock, now, lastGesture, gestureKey }) {
+  if (mode !== 'play' || noLock || locked) return false;
+  if (prev !== 'ui' && prev !== 'mainmenu') return false;
+  if (!(now - lastGesture <= GESTURE_WINDOW_MS)) return false;
+  return gestureKey !== 'Escape'; // Esc is never a user activation: the request would only fail
+}
+
+/** Pure: show the "Click to look around" pill? */
+export function showLookPill({ mode, locked, noLock }) {
+  return mode === 'play' && !locked && !noLock;
+}
+
 export function createInput(bus, state, canvas) {
   const held = new Set();
   let dx = 0, dy = 0;
@@ -53,6 +80,16 @@ export function createInput(bus, state, canvas) {
   let dragging = false;
   // ?nolock=1 disables pointer lock: hold the left mouse button and drag to look.
   const noLock = new URLSearchParams(location.search).has('nolock');
+  // The last key press / click anywhere (capture phase, before any handler runs).
+  let lastGesture = -Infinity;
+  let gestureKey = '';
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  window.addEventListener('keydown', (e) => { lastGesture = now(); gestureKey = e.code || e.key || ''; }, true);
+  window.addEventListener('mousedown', () => { lastGesture = now(); gestureKey = ''; }, true);
+  window.addEventListener('click', () => { lastGesture = now(); gestureKey = ''; }, true);
+  // A button pressed to capture the mouse, delivered once the capture succeeds.
+  let pending = null; // {button, shift, at}
+  let lastRequest = -Infinity;
 
   const typing = (e) => {
     const t = e.target;
@@ -85,22 +122,33 @@ export function createInput(bus, state, canvas) {
     for (const a of [...held]) { held.delete(a); bus.emit('action-up:' + a, {}); }
     dragging = false;
   }
-  bus.on('mode', ({ mode }) => {
+  bus.on('mode', ({ mode, prev }) => {
     if (mode !== 'play') {
       releaseAll();
+      pending = null;
       if (document.pointerLockElement) document.exitPointerLock();
+    } else if (shouldRelock({ mode, prev, locked, noLock, now: now(), lastGesture, gestureKey })) {
+      input.lock();
     }
+    updatePill();
   });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => {
     if (state.mode !== 'play') return;
-    if (!noLock && !locked) { input.lock(); return; }   // first click only captures the mouse
+    if (!noLock && !locked) {
+      // This click captures the mouse; once that succeeds it is delivered as a normal
+      // press too (see 'pointerlockchange'), unless it was released before.
+      pending = { button: e.button, shift: e.shiftKey, at: now() };
+      input.lock();
+      return;
+    }
     if (noLock && e.button === 0 && !e.shiftKey) dragging = true;
     bus.emit('mouse:down', { button: e.button, shift: e.shiftKey });
   });
   window.addEventListener('mouseup', (e) => {
     dragging = false;
+    if (pending && pending.button === e.button) { pending = null; return; } // never delivered: no up either
     if (state.mode === 'play') bus.emit('mouse:up', { button: e.button });
   });
   window.addEventListener('mousemove', (e) => {
@@ -114,18 +162,56 @@ export function createInput(bus, state, canvas) {
   }, { passive: false });
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === canvas;
+    lastRequest = -Infinity;
     bus.emit('pointerlock', { locked });
+    const p = pending;
+    pending = null;
+    if (locked && p && state.mode === 'play' && now() - p.at < 2000) {
+      bus.emit('mouse:down', { button: p.button, shift: p.shift });
+    }
+    updatePill();
   });
+  document.addEventListener('pointerlockerror', () => { pending = null; lastRequest = -Infinity; updatePill(); });
+
+  // "Click to look around": a small cream pill while playing without a captured mouse.
+  // Shown after a short delay so a re-capture in progress never flashes it.
+  let pill = null;
+  let pillTimer = 0;
+  function updatePill() {
+    if (typeof document === 'undefined' || !document.body) return;
+    const want = showLookPill({ mode: state.mode, locked, noLock });
+    if (!pill && want) {
+      pill = document.createElement('div');
+      pill.id = 'look-pill';
+      pill.className = 'look-pill';
+      pill.setAttribute('role', 'status');
+      pill.textContent = 'Click to look around';
+      pill.hidden = true;
+      document.body.appendChild(pill);
+    }
+    clearTimeout(pillTimer);
+    if (!pill) return;
+    if (!want) { pill.hidden = true; return; }
+    pillTimer = setTimeout(() => {
+      if (pill) pill.hidden = !showLookPill({ mode: state.mode, locked, noLock });
+    }, 350);
+  }
 
   const input = {
     noLock,
     get locked() { return locked; },
+    /** Is the "Click to look around" pill showing? */
+    get pillShown() { return !!(pill && !pill.hidden); },
     /** Is a gameplay action currently held? e.g. input.isDown('forward') */
     isDown(action) { return held.has(action); },
     /** Mouse movement since the last call, in pixels: {dx, dy}. Call once per frame. */
     consumeMouse() { const m = { dx, dy }; dx = 0; dy = 0; return m; },
     lock() {
       if (noLock || locked) return;
+      // One request at a time: a second one while the first is in flight only errors.
+      const t = now();
+      if (t - lastRequest < 400) return;
+      lastRequest = t;
       try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* ignore */ }
     },
     unlock() { if (document.pointerLockElement) document.exitPointerLock(); },

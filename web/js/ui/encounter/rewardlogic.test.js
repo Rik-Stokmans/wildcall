@@ -97,3 +97,10 @@ test('habitat traits and rng', () => {
   assert.ok(habitatTraits(['Cliff face', 'Beach']).crags);
   const r = rng(5); const v = r(); assert.ok(v >= 0 && v < 1); assert.equal(rng(5)(), v);
 });
+
+// [P5] Reward lines read faction names from the kit table, the same on every screen.
+test('reward lines use the one faction table', () => {
+  const lines = rewardLines({ rep: { outfitters: 5, rangers: -2 } }, {});
+  assert.deepEqual(lines.map((l) => l.text), ["+5 reputation with Finn's Outfitters", '-2 reputation with Rangers']);
+  assert.deepEqual(rewardSummary({ rep: { rangers: 3 } }).rep.map((r) => r.label), ['Rangers']);
+});

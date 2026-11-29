@@ -719,7 +719,9 @@ func (s *Sim) comfort2(b *bird) float32 {
 	if !s.obs.Present {
 		return 0
 	}
-	c := s.prof[b.sp].shy * 0.8 * (1 - habitCut*b.habit)
+	// Stealth scales it like the flush distance: a well-hidden observer (a hide,
+	// concealment) is one birds will land close to.
+	c := s.prof[b.sp].shy * 0.8 * (1 - habitCut*b.habit) * s.obs.Stealth
 	return c * c
 }
 

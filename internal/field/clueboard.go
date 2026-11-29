@@ -30,6 +30,14 @@ const (
 	clueNewSpot  = 3
 	clueFixFloor = 0.35
 	clueMaxCount = 8 // repeats and fixes stop counting here
+
+	// FamiliarFocusSeconds: a familiar voice (a species the player has named, see
+	// proto.Clue.Familiar) is named on the card after about this much focused
+	// listening to that species; each focused hearing counts its bout, at least
+	// familiarBoutMin and at most familiarBoutMax seconds. [P2]
+	FamiliarFocusSeconds = 5
+	familiarBoutMin      = 1.5
+	familiarBoutMax      = 6
 )
 
 // ClueBoard holds the audio clues the player is currently attending to. The player
@@ -39,6 +47,34 @@ const (
 // The board is session state: one per player, discarded on a new game.
 type ClueBoard struct {
 	live []liveClue
+	// voices: seconds of focused listening per familiar species this session; at
+	// FamiliarFocusSeconds the voice is recognised (Clue.Known) from then on.
+	voices map[string]float32
+}
+
+// recognise names a familiar voice on its clue once the player has listened to that
+// species long enough with F.
+func (b *ClueBoard) recognise(h *Heard) {
+	if h.voiceOf == "" || h.Clue.Known != "" {
+		return
+	}
+	if b.voices == nil {
+		b.voices = map[string]float32{}
+	}
+	t := b.voices[h.voiceOf]
+	if h.focus && t < FamiliarFocusSeconds {
+		t += clamp(h.Clue.TTL-clueTTLPad, familiarBoutMin, familiarBoutMax)
+		b.voices[h.voiceOf] = t
+	}
+	if t >= FamiliarFocusSeconds {
+		h.Clue.Known = h.voiceOf
+	}
+}
+
+// VoiceKnown reports whether focused listening has already put a name to this
+// familiar species' voice this session.
+func (b *ClueBoard) VoiceKnown(speciesID string) bool {
+	return b.voices[speciesID] >= FamiliarFocusSeconds
 }
 
 type liveClue struct {
@@ -69,6 +105,7 @@ func (l *liveClue) effective() float32 {
 //
 // slots is Stats.ClueSlots (floored; at least one slot always exists).
 func (b *ClueBoard) Offer(h Heard, slots float32) []proto.Clue {
+	b.recognise(&h)
 	n := int(slots)
 	if n < 1 {
 		n = 1
@@ -180,8 +217,8 @@ func (b *ClueBoard) SetMystery(source uint32, mysteryID string) bool {
 	return false
 }
 
-// Reset forgets every clue.
-func (b *ClueBoard) Reset() { b.live = b.live[:0] }
+// Reset forgets every clue (and the voices recognised by listening this session).
+func (b *ClueBoard) Reset() { b.live = b.live[:0]; b.voices = nil }
 
 func (b *ClueBoard) index(id uint32) int {
 	for i := range b.live {

@@ -55,7 +55,7 @@ test('hands free: tool keys, listening, interact and stances', () => {
   assert.equal(lg.state, 'free');
   assert.equal(lg.layout, 'grid');
   assert.deepEqual(table(lg), [
-    '1 Binoculars', '2 Camera', '3 Recorder', 'F Listen closely (hold)', 'E Interact',
+    '1 Binoculars', '2 Camera', '3 Recorder', 'F Listen closely (hold)', 'Q Follow a voice', 'E Interact · pack',
     'C Crouch', 'Z Lie down', 'X Sit and wait',
   ]);
   assert.deepEqual(lg.quiet.map(caps), ['N', 'J', 'M', 'Tab']); // no seed, no put-away
@@ -88,7 +88,10 @@ test('camera lowered and raised, with film', () => {
   assert.deepEqual(table(low), ['@right Raise to aim (hold)']);
   assert.equal(low.note, '20 frames left');
   const up = legendFor({ tool: 'camera', raised: true, equipped: ALL, film: { cap: 24, used: 23 } });
-  assert.deepEqual(table(up), ['@left Take a photo · hold for a burst', '@wheel Zoom', '@right Lower (release)']);
+  // One frame per click on a camera without a motor drive: no "hold for burst".
+  assert.deepEqual(table(up), ['@left Take a photo', '@wheel Zoom', '@right Lower (release)']);
+  const fast = legendFor({ tool: 'camera', raised: true, burst: true, equipped: ALL, film: { cap: 24, used: 3 } });
+  assert.equal(fast.rows[0].verb, 'Take a photo · hold for a burst');
   assert.equal(up.note, '1 frame left');
   const empty = legendFor({ tool: 'camera', raised: true, equipped: ALL, film: { cap: 24, used: 24 } });
   assert.equal(empty.note, 'Out of film');
@@ -157,8 +160,8 @@ test('visibility: hidden outside play', () => {
 test('visibility: full after a change, then rest; back to full on the next change', () => {
   const v = new LegendVisibility();
   v.change(10);
-  assert.deepEqual(v.view({ now: 10.1 }), { show: 'panel', strength: 'full' });
-  assert.deepEqual(v.view({ now: 10 + FULL_FOR + 0.1 }), { show: 'panel', strength: 'rest' });
+  assert.deepEqual(v.view({ now: 10.1, tool: 'camera' }), { show: 'panel', strength: 'full' });
+  assert.deepEqual(v.view({ now: 10 + FULL_FOR + 0.1, tool: 'camera' }), { show: 'panel', strength: 'rest' });
   v.change(30);
   assert.equal(v.view({ now: 30.5, tool: 'binoculars' }).strength, 'full');
 });
@@ -185,10 +188,33 @@ test('visibility: an unsure player gets the full legend again once', () => {
   u.change(0);
   u.used(2);
   assert.equal(u.view({ now: UNSURE_AFTER + 3, tool: 'camera' }).strength, 'rest');
-  // Hands free is never "unsure".
+  // Hands free is never "unsure": once its full showing is over it is hidden.
   const n = new LegendVisibility();
   n.change(0);
-  assert.equal(n.view({ now: UNSURE_AFTER + 1, tool: 'none' }).strength, 'rest');
+  assert.equal(n.view({ now: UNSURE_AFTER + 1, tool: 'none' }).show, 'hidden');
+});
+
+test('visibility: hands free hides when idle; each tool state is full only the first time', () => {
+  const v = new LegendVisibility();
+  v.change(0, 'none:false:false');
+  assert.deepEqual(v.view({ now: 1, tool: 'none' }), { show: 'panel', strength: 'full' });
+  assert.equal(v.view({ now: FULL_FOR + 0.1, tool: 'none' }).show, 'hidden');
+  // First raise of the camera: full line.
+  v.change(20, 'camera:true:false');
+  assert.deepEqual(v.view({ now: 20.5, tool: 'camera', raised: true }), { show: 'line', strength: 'full' });
+  // Put away again: hands free was seen, so nothing comes back.
+  v.change(30, 'none:false:false');
+  assert.equal(v.view({ now: 30.1, tool: 'none' }).show, 'hidden');
+  // The second raise is the quiet line straight away.
+  v.change(40, 'camera:true:false');
+  assert.deepEqual(v.view({ now: 40.1, tool: 'camera', raised: true }), { show: 'line', strength: 'rest' });
+  // The binoculars' first raise is still new.
+  v.change(50, 'binoculars:true:false');
+  assert.equal(v.view({ now: 50.1, tool: 'binoculars', raised: true }).strength, 'full');
+  // A fresh start (from the title) shows everything once more.
+  v.reset();
+  v.change(60, 'none:false:false');
+  assert.equal(v.view({ now: 60.1, tool: 'none' }).strength, 'full');
 });
 
 test('visibility: focused listening dims; hints off shows rest briefly', () => {

@@ -183,3 +183,31 @@ test('colour helpers', () => {
   assert.equal(shadeHex('#ffffff', -0.5), '#808080');
   assert.equal(safeHex('nope', '#123456'), '#123456');
 });
+
+import { earTarget, hasCertainEvidence, confidenceNote } from './logic.js';
+
+test('[P2] T with nothing in view names the followed voice by ear', () => {
+  const ms = [{ id: 'm1', evidence: { pitch: 'high', pattern: 'trill' } }, { id: 'm2', evidence: { habitat: 'woodland' } }];
+  assert.deepEqual(earTarget({ id: 7, mystery: 'm1' }, ms).mystery, 'm1');
+  const thin = earTarget({ id: 8, mystery: 'm2' }, ms);
+  assert.equal(thin.mystery, '');
+  assert.match(thin.text, /Hold F to note its voice, then press T/);
+  assert.equal(earTarget(null, ms).title, 'Nothing in view');
+  assert.match(earTarget({ id: 9, familiar: true }, ms).text, /Hold F/);
+});
+
+test('[P2] the wrong-guess result only says "try another" while the next guess is free', () => {
+  const free = resultView({ outcome: 'wrong', guess: 'robin', feedback: 'x', notes: [] }, { speciesById: { robin: { name: 'Robin' } } });
+  assert.match(free.lines[0], /try another/);
+  const locked = resultView({ outcome: 'wrong', guess: 'robin', feedback: 'x', notes: ['Before the next guess, note one new detail: hold F to hear it, then try again.'] },
+    { speciesById: { robin: { name: 'Robin' } } });
+  assert.doesNotMatch(locked.lines.join(' '), /try another/);
+  assert.match(locked.lines.join(' '), /hold F/);
+});
+
+test('[P2] certain needs a colour or a mark (mirrors field.CertainEvidence)', () => {
+  assert.equal(hasCertainEvidence({ size: 'small', shape: 'finch' }), false);
+  assert.equal(hasCertainEvidence({ marking: 'white wing bars' }), true);
+  assert.match(confidenceNote(90, 3, { size: 'small', shape: 'finch', habitat: 'woodland' }), /stays probable/);
+  assert.match(confidenceNote(90, 3, { size: 'small', primary: 'pink' }), /clearly/);
+});

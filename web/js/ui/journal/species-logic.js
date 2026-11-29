@@ -208,11 +208,74 @@ export function evidenceRows(evidence) {
   return rows;
 }
 
-/** Mystery cards ("Unknown bird A"), newest evidence first is not needed: keep the server order. */
+const HABITAT_PHRASE = {
+  ocean: 'over the sea', beach: 'on the shore', meadow: 'in the meadow', woodland: 'in woodland', conifer: 'in the pines',
+  marsh: 'in the reeds', river: 'by the water', alpine: 'on the slopes', cliff: 'on the cliffs', snow: 'on the snow',
+  shrub: 'in the bushes',
+};
+const PATTERN_NOUN = {
+  repeated: 'repeated call', trill: 'trill', melodic: 'melodic song', single: 'single note', harsh: 'harsh call',
+  drumming: 'drumming', booming: 'booming call', whistle: 'whistle', chatter: 'chatter', laughing: 'laughing call',
+};
+
+/**
+ * A mystery's title from its best clue (phase 3: letters gave no memory hook), e.g.
+ * "Small brown finch-like bird", "High trill in woodland", "A voice in the reeds".
+ * Only what the player noted is used; '' when there is nothing to go on.
+ */
+export function mysteryTitle(evidence) {
+  const ev = evidence || {};
+  const capital = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : ''); // keeps "finch-like"
+  const lc = (v) => String(v || '').trim().toLowerCase().replace(/_/g, ' ');
+  const hab = HABITAT_PHRASE[lc(ev.habitat)] || '';
+  if (ev.size || ev.shape || ev.primary) {
+    const shape = ev.shape ? `${lc(ev.shape)}-like bird` : 'bird';
+    const words = [lc(ev.size), lc(ev.primary), shape].filter(Boolean).join(' ');
+    return capital(ev.shape || ev.primary ? words : `${words} ${hab}`.trim());
+  }
+  if (ev.pitch || ev.pattern) {
+    const noun = PATTERN_NOUN[lc(ev.pattern)] || (ev.pattern ? lc(ev.pattern) + ' call' : 'call');
+    return capital([lc(ev.pitch), noun, hab].filter(Boolean).join(' '));
+  }
+  if (ev.flight) return capital(`a ${lc(ev.flight)} flier ${hab}`.trim());
+  if (hab) return capital(`a voice ${hab}`);
+  return '';
+}
+
+/**
+ * The journal's "of <name>" line: '' when the player gave no name (phase 3: the old
+ * placeholder "Naturalist" is not a name and collides with the rank title).
+ */
+export function ownerLine(name) {
+  const n = String(name || '').trim();
+  return n && n !== 'Naturalist' ? `of ${n}` : '';
+}
+
+/** A voice only heard, with no clue noted yet: folded into one "Voices heard" row. */
+export function isBareVoice(card) {
+  return !!card && card.rows.length === 0 && (card.level || 0) <= LEVELS.HEARD && !card.photos && !card.recs;
+}
+
+/**
+ * The mysteries as the journal lists them: `cards` with at least one clue (or seen,
+ * photographed, recorded), and `voices`, the count of voices only heard with nothing
+ * noted - one quiet "Voices heard (n)" row instead of a page of empty letters.
+ */
+export function groupMysteries(cards) {
+  const out = { cards: [], voices: 0 };
+  for (const c of cards || []) {
+    if (isBareVoice(c)) out.voices++;
+    else out.cards.push(c);
+  }
+  return out;
+}
+
+/** Mystery cards titled by their best clue (the server label stays as `label`); keep the server order. */
 export function mysteryCards(profile, names = DEFAULT_LEVEL_NAMES) {
   return (profile?.journal?.mysteries || []).map((m) => ({
     id: m.id,
     label: m.label || 'Unknown bird',
+    title: mysteryTitle(m.evidence) || m.label || 'Unknown bird',
     level: m.level,
     levelName: names[m.level] || DEFAULT_LEVEL_NAMES[m.level] || 'Unknown',
     rows: evidenceRows(m.evidence),

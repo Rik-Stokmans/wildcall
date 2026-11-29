@@ -1,7 +1,10 @@
 // Visibility state machine for the equipment key legend (spec §29.1: the HUD stays
 // subtle). Pure: time is passed in, nothing touches the DOM.
 //
-//   change(now)  the tool or its state changed (selected, raised, lowered, recording)
+//   change(now, key?)  the tool or its state changed (selected, raised, lowered,
+//                recording); key names the new state ('camera:true'), so only the first
+//                time of each state is shown at full strength
+//   reset()      a fresh start (entering the field from the title): every state is new again
 //   used(now)    the player pressed a mouse button / turned the wheel with a tool
 //   view({now, mode, hints, tool, raised, focus}) → {show, strength}
 //     show      'hidden' | 'panel' | 'line'   ('line' = the minimal row while an optic is raised)
@@ -9,7 +12,10 @@
 //
 // Rules:
 //  - hidden outside play (title screen, any screen open, boot);
-//  - after a change: full for FULL_FOR seconds, then the faint resting state;
+//  - after a change: full for FULL_FOR seconds the first time that state is seen
+//    (each tool's first raise, say), then the faint resting state;
+//  - hands free (no tool): hidden once the full showing is over - the legend is a key
+//    reference, not a finding aid, and the quick slots already show 1/2/3;
 //  - a tool in hand, lowered, unused for UNSURE_AFTER seconds: full once more;
 //  - focused listening dims it to rest (the HUD dims too);
 //  - settings.hints off: only the resting state, for OFF_FOR seconds after a change.
@@ -26,14 +32,20 @@ export class LegendVisibility {
     this.fullUntil = -Infinity;
     this.lastUse = -Infinity;
     this.unsureShown = true;   // nothing to be unsure about before the first change
+    this.seen = new Set();
   }
 
-  change(now) {
+  change(now, key = '') {
     this.changedAt = now;
-    this.fullUntil = now + this.fullFor;
+    const fresh = !key || !this.seen.has(key);
+    if (key) this.seen.add(key);
+    if (fresh) this.fullUntil = now + this.fullFor;
+    else this.fullUntil = Math.min(this.fullUntil, now);
     this.lastUse = now;
     this.unsureShown = false;
   }
+
+  reset() { this.seen.clear(); }
 
   used(now) {
     this.lastUse = now;
@@ -50,7 +62,9 @@ export class LegendVisibility {
       this.unsureShown = true;
       this.fullUntil = now + this.fullFor;
     }
-    const strength = !focus && now < this.fullUntil ? 'full' : 'rest';
+    const full = now < this.fullUntil;
+    if (tool === 'none' && !full) return { show: 'hidden', strength: 'rest' };
+    const strength = !focus && full ? 'full' : 'rest';
     return { show, strength };
   }
 

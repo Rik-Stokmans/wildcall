@@ -177,7 +177,10 @@ func siteScore(kind, landmark string, c *cand) (float64, bool) {
 	if !c.ok || !kindAllowed(c.region, kind) {
 		return 0, false
 	}
-	if c.home && !(kind == "landmark" && (landmark == "giant_tree" || landmark == "standing_stones")) {
+	// [P7] the home valley keeps its authored landmarks: a generated one there is
+	// only ever a ring of standing stones (never another giant tree), and only in
+	// the cells homeLandmarkCell allows.
+	if c.home && !(kind == "landmark" && landmark == "standing_stones") {
 		return 0, false
 	}
 	switch kind {
@@ -364,6 +367,17 @@ func (w *World) buildCell(cx, cz int) *cell {
 	if land < 3 || featRoll >= featureChance {
 		return c
 	}
+	if !homeLandmarkCell(w.seed, cx, cz) {
+		// [P7] at most homeLandmarks generated landmarks in the home valley.
+		for i := range c.cands {
+			if c.cands[i].home {
+				c.cands[i].ok = false
+			}
+		}
+		if land2 := countOK(c.cands); land2 < 3 {
+			return c
+		}
+	}
 
 	// Majority region of the usable land decides the table.
 	var votes [core.RegionCount]int
@@ -417,6 +431,49 @@ func (w *World) buildCell(cx, cz int) *cell {
 	}
 	w.placeFeature(c, &kindRNG, kind, landmark, &c.cands[site])
 	return c
+}
+
+// homeLandmarks is the most generated landmarks the home valley may hold.
+const homeLandmarks = 2
+
+// homeLandmarkCell reports whether a cell may place a generated feature on home-
+// valley ground: only the homeLandmarks cells (of those that reach into the valley)
+// that a seeded hash ranks first. A pure function of (seed, cell).
+func homeLandmarkCell(seed int64, cx, cz int) bool {
+	reach := homeR + 60
+	lo, hi := cellOf(-reach), cellOf(reach)
+	if cx < lo || cx > hi || cz < lo || cz > hi {
+		return true // no home ground in this cell at all
+	}
+	mine := noise.Hash2(uint64(seed)^0x1a4d, int64(cx), int64(cz))
+	better := 0
+	for j := lo; j <= hi; j++ {
+		for i := lo; i <= hi; i++ {
+			if i == cx && j == cz {
+				continue
+			}
+			// only cells that reach into the valley compete
+			nx := math.Max(float64(i)*cellSize, math.Min(0, float64(i+1)*cellSize))
+			nz := math.Max(float64(j)*cellSize, math.Min(0, float64(j+1)*cellSize))
+			if hypot(nx, nz) >= reach {
+				continue
+			}
+			if noise.Hash2(uint64(seed)^0x1a4d, int64(i), int64(j)) < mine {
+				better++
+			}
+		}
+	}
+	return better < homeLandmarks
+}
+
+func countOK(cs []cand) int {
+	n := 0
+	for i := range cs {
+		if cs[i].ok {
+			n++
+		}
+	}
+	return n
 }
 
 // placeFeature lays out the main feature, its companions and its ground edits.

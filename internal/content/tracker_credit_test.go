@@ -83,6 +83,7 @@ func TestFamiliarVoiceAndCensusCreditTheJournal(t *testing.T) {
 	tr := NewTracker()
 	p := newProfile()
 	setStatus(p, StatusTurnedIn, TutorialQuest)
+	OpenBoard(p)
 	identifiedIn(p, "eurasian_wren", core.RegionGreenhollow, "sight")
 	identifiedIn(p, "european_robin", core.RegionGreenhollow, "sound")
 	identifiedIn(p, "song_thrush", core.RegionGreenhollow, "mixed")
@@ -102,6 +103,7 @@ func TestFamiliarVoiceAndCensusCreditTheJournal(t *testing.T) {
 	// A mixed identification also counts as "by sound" for a live event.
 	p2 := newProfile()
 	setStatus(p2, StatusTurnedIn, TutorialQuest)
+	OpenBoard(p2)
 	mustAccept(t, tr, p2, "familiar_voice")
 	tr.OnEvent(p2, Identified("song_thrush", "mixed", core.Common, noPlace))
 	if progressOf(p2, "familiar_voice", "voices") != 1 {
@@ -123,6 +125,7 @@ func TestDiscoverCollectForageCookCreditTheJournal(t *testing.T) {
 	// Feathers already in the collection count once each, and a feather picked up
 	// again does not count twice.
 	setStatus(p, StatusTurnedIn, TutorialQuest)
+	OpenBoard(p)
 	p.Journal.Collectibles["feather_mallard"] = 1
 	p.Journal.Collectibles["feather_eurasian_jay"] = 1
 	p.Journal.Collectibles["page_0"] = 1
@@ -187,6 +190,7 @@ func TestReputationGatesQuests(t *testing.T) {
 	tr := NewTracker()
 	p := newProfile()
 	setStatus(p, StatusTurnedIn, TutorialQuest)
+	OpenBoard(p)
 	p.Rep[FactionOutfitters] = 39
 	if _, err := tr.Accept(p, "field_test", 1); err == nil {
 		t.Fatal("field_test accepted below its reputation gate")
@@ -204,6 +208,7 @@ func TestRankChallengesAndExpeditionAreGated(t *testing.T) {
 	tr := NewTracker()
 	p := newProfile()
 	setStatus(p, StatusTurnedIn, TutorialQuest, "white_on_white")
+	OpenBoard(p)
 	for _, c := range []struct {
 		id   string
 		rank int

@@ -5,6 +5,7 @@ import (
 
 	"github.com/Rik-Stokmans/wildcall/internal/content"
 	"github.com/Rik-Stokmans/wildcall/internal/core"
+	"github.com/Rik-Stokmans/wildcall/internal/eco"
 	"github.com/Rik-Stokmans/wildcall/internal/field"
 	"github.com/Rik-Stokmans/wildcall/internal/narrator"
 	"github.com/Rik-Stokmans/wildcall/internal/progress"
@@ -40,6 +41,7 @@ func (s *Session) Tick(dt float32) {
 		s.still = 0
 	}
 	s.expireBuffs()
+	s.dayTick(dt, envNow)
 	evs := s.sim.Step(dt, envNow, s.observer())
 	s.noise = 0
 	s.evBuf = append(s.evBuf[:0], evs...)
@@ -114,6 +116,7 @@ func (s *Session) Tick(dt float32) {
 
 	s.syncSinger()
 	s.afterChange()
+	s.tickMilestones(float64(dt)) // [P8 hook] save at once after a level-up or identification (session.go)
 	s.flush()
 	if d := time.Since(start).Seconds(); d > s.worstTick {
 		s.worstTick = d
@@ -145,11 +148,92 @@ func (s *Session) observer() core.Observer {
 	if s.pose.Noise > noise {
 		noise = s.pose.Noise
 	}
+	stealth := st.Stealth
+	if s.day.inHide {
+		// A hide conceals you: birds see a slit in a wall, not a person. They let
+		// you be much closer, your small noises carry less, and they settle twice
+		// as fast (Phase 3: side systems pay back into birding).
+		stealth *= hideStealth
+		noise *= hideNoise
+		settle *= hideSettle
+	}
 	return core.Observer{
 		Present: true, Pos: s.eye(), Vel: s.vel, Speed: s.pose.Speed, Move: moveMode(s.pose),
 		Crouch: s.pose.Crouch, Sitting: s.pose.Sit, Prone: s.pose.Prone, Still: s.still, Noise: noise,
-		Stealth: st.Stealth, CrouchBonus: st.CrouchBonus, Settle: settle, Familiarity: fam,
+		Stealth: stealth, CrouchBonus: st.CrouchBonus, Settle: settle, Familiarity: fam,
 	}
+}
+
+// ---------------------------------------------------------------------------
+// The day's rhythm: hides and seasons (Phase 3, P4)
+
+const (
+	hideReach    = 4   // m (XZ) from a hide's POI: inside it
+	hideStealth  = 0.3 // flush and comfort distances inside a hide
+	hideNoise    = 0.3 // the player's own small noises, muffled by the walls
+	hideSettle   = 2   // how much faster birds settle
+	hideEvery    = 0.5 // s between checks of whether the player is in a hide
+	flagToldHide = "told:hide"
+
+	// The Creek Hide's feeding tray: the rangers keep a tray stocked a few metres in
+	// front of the slit, so watching from the hide is always worth it.
+	hideFeederID     = 1<<31 | 1 // lure id on the wire, clear of the session's own lure ids
+	hideFeederRadius = 70        // m from which seed-eaters come (the whole creek bend)
+	hideFeederDist   = 7         // m in front of the slit (closer if that is water)
+	hideFeederHeight = 1.2       // m: the tray on its post
+)
+
+// dayWatch is the session's memory for the day-rhythm notices.
+type dayWatch struct {
+	season  int8 // last season seen (valid once seen)
+	seen    bool
+	inHide  bool
+	hideAcc float32
+	// The hide feeder: the ecosystem it was placed in, and whether this
+	// connection's client has been told to draw it.
+	feederSim  *eco.Sim
+	feederSent bool
+}
+
+// dayTick notices entering a hide (once per adventure: a calm toast) and a change of
+// season (one calm toast, so the season does not turn unannounced while the narrator
+// is off). Called every tick before the ecosystem step.
+func (s *Session) dayTick(dt float32, e core.Env) {
+	if !s.havePose {
+		// A new adventure, a load or the title screen: start afresh (the feeder stays
+		// in the ecosystem it was put in; the client is told again).
+		s.day = dayWatch{feederSim: s.day.feederSim}
+		return
+	}
+	s.hideFeeder()
+	if s.day.hideAcc -= dt; s.day.hideAcc <= 0 {
+		s.day.hideAcc = hideEvery
+		in := s.structureNear(hideReach, "hide") != ""
+		if in && !s.day.inHide && !s.p.Flags[flagToldHide] {
+			s.p.Flags[flagToldHide] = true
+			s.toast("info", "In the hide", "Birds cannot see you here: they come closer and settle sooner.", 0, "hide")
+			s.changed()
+		}
+		s.day.inHide = in
+	}
+	season := int8(e.Season & 3)
+	if s.day.seen && season != s.day.season {
+		s.toast("info", e.Season.String()+" has come to the valley", seasonLine(e.Season), 0, "leaf")
+	}
+	s.day.season, s.day.seen = season, true
+}
+
+// seasonLine is the toast's second line: what the new season changes for a naturalist.
+func seasonLine(se core.Season) string {
+	switch se & 3 {
+	case core.Spring:
+		return "Birds are singing for territories, and nettles and wild garlic are up."
+	case core.Summer:
+		return "Young birds about, and berries ripening along the paths."
+	case core.Autumn:
+		return "Migrants on the move, and nuts and mushrooms to gather."
+	}
+	return "Winter visitors arrive, and the bare trees show every bird."
 }
 
 // moveMode is the player's own movement mode for the ecosystem's disturbance model
@@ -247,10 +331,11 @@ func (s *Session) onHeard(ctx *field.Context, h field.Heard, bird core.BirdState
 		s.tutorialBeat("singer_heard")
 	}
 	s.heardBirds[h.Bird] = true
+	s.nestScoldLine(&h) // [P2 hook] a parent scolding near its nest says so on the clue (nests.go)
 	for _, c := range s.board.Offer(h, s.p.Stats.ClueSlots) {
 		s.send(proto.SClue, c)
 	}
-	s.questEvent(content.Heard(sp.ID, known, s.at(h.Pos)))
+	s.questEvent(content.Heard(sp.ID, known, s.at(h.Pos)).Within(h.Dist)) // [P1 hook] the tutorial's "hear" needs the voice within 60 m
 	// Every heard call is offered (the narrator paces itself): a new voice, a mystery
 	// heard again, something unusual, or a known species recognised by ear. The species
 	// goes along only when the player both knows it and recognised it from this call.
@@ -557,4 +642,42 @@ func (s *Session) applyPOIs(pois []core.POI, trails []core.Trail) {
 		msg.Trails = []core.Trail{}
 	}
 	s.send(proto.SPois, msg)
+}
+
+// hideFeederSpot is where the Creek Hide's tray stands: hideFeederDist metres in
+// front of the slit, or closer where that would be in the creek. ok is false when
+// the world has no hide or no dry ground in front of it.
+func hideFeederSpot(w *world.World) (core.Vec3, bool) {
+	hide, ok := w.POI("hide_creek")
+	if !ok {
+		return core.Vec3{}, false
+	}
+	front := core.HeadingDir(hide.Yaw)
+	for d := float32(hideFeederDist); d >= 3; d-- {
+		p := hide.Pos.Add(front.Scale(d))
+		if g := w.HeightAt(p.X, p.Z); g > 0.05 {
+			p.Y = g + hideFeederHeight
+			return p, true
+		}
+	}
+	return core.Vec3{}, false
+}
+
+// hideFeeder puts the hide's tray into the ecosystem (once per ecosystem) and tells
+// the client to draw it (once per connection).
+func (s *Session) hideFeeder() {
+	if s.day.feederSim == s.sim && s.day.feederSent {
+		return
+	}
+	pos, ok := hideFeederSpot(s.world)
+	if !ok {
+		s.day.feederSim, s.day.feederSent = s.sim, true
+		return
+	}
+	if s.day.feederSim != s.sim {
+		s.sim.AddLure(core.Lure{Pos: pos, Kind: "feeder", TTL: 1e9, Radius: hideFeederRadius})
+		s.day.feederSim = s.sim
+	}
+	s.send(proto.SLure, proto.LureMsg{ID: hideFeederID, Pos: pos, Kind: "feeder", Active: true, Radius: hideFeederRadius})
+	s.day.feederSent = true
 }

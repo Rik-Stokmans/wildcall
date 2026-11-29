@@ -85,9 +85,20 @@ func (s *Session) deedRep(faction, deed, key string, n int, why string) int {
 	}
 	s.p.XPLog[total] += n
 	progress.AddRep(s.p, faction, n)
-	s.toast("rep", content.FactionTitle(faction), "+"+itoa(n)+" reputation: "+why, 0, "rep")
+	s.send(proto.SToast, repToast(faction, n, why))
 	s.changed()
 	return n
+}
+
+// repToast is the toast for a reputation gain. Its title is the faction's display
+// name (core.FactionName: "Rangers", never the in-sentence "rangers"), and the client
+// attaches it as a small suffix ("· +1 Rangers") to the toast of the deed that caused
+// it (docs/contract.md §16 (d)); only a gain with no such toast gets a card of its own.
+func repToast(faction string, n int, why string) proto.Toast {
+	return proto.Toast{
+		Kind: "rep", Title: core.FactionName(faction), Text: "+" + itoa(n) + " reputation: " + why,
+		Icon: "rep", Group: "rep:" + faction,
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -395,14 +406,30 @@ func capitalFirst(s string) string {
 // ---------------------------------------------------------------------------
 // Narrator beats
 
-// tutorialBeat narrates a beat of the first quest once per save, and only while
-// the tutorial quest is under way (Item = singer_heard | singer_raised).
+// TutorialSingerTag is the quiet heading of the first quest's beats, the same words
+// the clue card uses for the singer (web/js/ui/hud/clues.js TUTORIAL_TAG).
+const TutorialSingerTag = "Mara's singer"
+
+// tutorialHints are the quiet stand-ins for the narrator's tutorial beats, so the
+// first quest confirms "that is the one" with the narrator off (the default).
+var tutorialHints = map[string]string{
+	"singer_heard":  "That is the voice Mara meant. Press Q to stay with it, and look low in the cover.",
+	"singer_raised": "Something small, low in the cover. Keep the binoculars on it and give it a moment.",
+}
+
+// tutorialBeat marks a beat of the first quest once per save, and only while the
+// tutorial quest is under way (Item = singer_heard | singer_raised): one quiet hint
+// toast that works without the narrator, plus the narrator's line when it is on.
 func (s *Session) tutorialBeat(item string) {
 	flag := "narr:" + item
 	if s.p.Flags[flag] || content.Status(s.p, content.TutorialQuest) != content.StatusActive {
 		return
 	}
 	s.p.Flags[flag] = true
+	s.changed()
+	if text := tutorialHints[item]; text != "" {
+		s.send(proto.SToast, proto.Toast{Kind: "hint", Title: TutorialSingerTag, Text: text, Icon: "quest", Group: "tutorial:singer"})
+	}
 	s.narrate(narrator.Event{Kind: narrator.TutorialBeat, Item: item})
 }
 

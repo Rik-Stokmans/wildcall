@@ -248,6 +248,11 @@ func (w *World) route(ax, az, bx, bz float64) [][2]float64 {
 			}
 			cost := l * (1 + 4*grade + 40*math.Max(0, grade-0.25))
 			if hn < 0.4 || hc < 0.4 {
+				// [P7] a ford, but never across a channel deeper than the nodes show
+				mx, mz := x0+(float64(cx)+float64(d[0])/2)*routeStep, z0+(float64(cz)+float64(d[1])/2)*routeStep
+				if ni != goal && w.g.height(mx, mz) < -0.35 {
+					continue
+				}
 				cost += l * 6 // a ford: allowed, but only where nothing better exists
 			}
 			if g := gScore[cur] + float32(cost); g < gScore[ni] {
@@ -278,7 +283,14 @@ func (w *World) route(ax, az, bx, bz float64) [][2]float64 {
 	smooth := resample(chaikin(chaikin(pts)), 6)
 	for _, q := range smooth {
 		if w.g.height(q[0], q[1]) < -0.4 {
-			return resample(pts, 6)
+			raw := resample(pts, 6)
+			// [P7] a path that still has to swim a channel is no trail at all
+			for _, r := range raw {
+				if w.g.height(r[0], r[1]) < -0.6 {
+					return nil
+				}
+			}
+			return raw
 		}
 	}
 	return smooth

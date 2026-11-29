@@ -1,7 +1,7 @@
 // Command wildcall is the WILDCALL engine: it generates the world, runs the
 // simulation and serves the web client over HTTP + WebSocket (docs/contract.md §6).
 //
-//	wildcall [-addr 127.0.0.1:8080] [-seed <text>] [-save <dir>] [-daylen 1440]
+//	wildcall [-addr 127.0.0.1:8080] [-seed <text>] [-save <dir>] [-daylen <seconds>]
 //	         [-dev] [-open] [-parent-stdin]
 //
 // As soon as the engine accepts connections it prints exactly one line to stdout:
@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/Rik-Stokmans/wildcall/internal/game"
+	"github.com/Rik-Stokmans/wildcall/internal/proto"
 	"github.com/Rik-Stokmans/wildcall/internal/save"
 	"github.com/Rik-Stokmans/wildcall/internal/server"
 )
@@ -39,11 +40,18 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (host:port; port 0 picks a free one)")
 	seed := flag.String("seed", "", "world seed used when no save exists yet (text or number; empty = random)")
 	saveDir := flag.String("save", "", "save directory (default: <user config dir>/Wildcall)")
-	dayLen := flag.Float64("daylen", 1440, "real seconds per in-game day")
+	// 0 = the engine's default day (env.DefaultDayLen), so the flag never pins an
+	// older length when the default changes.
+	dayLen := flag.Float64("daylen", 0, "real seconds per in-game day (0 = the default day length)")
+	version := flag.Bool("version", false, "print the wire version and build, then exit")
 	dev := flag.Bool("dev", false, "serve web/ from disk and enable debug commands")
 	open := flag.Bool("open", false, "open the system browser (development)")
 	parentStdin := flag.Bool("parent-stdin", false, "exit (after saving) when stdin reaches EOF")
 	flag.Parse()
+	if *version {
+		fmt.Printf("wildcall wire %s build %s\n", proto.Version, proto.BuildInfo())
+		return
+	}
 
 	logger := log.New(os.Stderr, "wildcall: ", log.Ltime|log.Lmicroseconds)
 	logf := logger.Printf
@@ -64,13 +72,14 @@ func run(start time.Time, addr, seed, saveDir string, dayLen float32, dev, open,
 		}
 		saveDir = filepath.Join(cfg, "Wildcall")
 	}
-	if !(dayLen > 0) || dayLen > 1e6 {
-		return fmt.Errorf("-daylen must be a positive number of seconds")
+	if !(dayLen >= 0) || dayLen > 1e6 {
+		return fmt.Errorf("-daylen must be a positive number of seconds (or 0 for the default)")
 	}
 	store, err := save.Open(saveDir)
 	if err != nil {
 		return err
 	}
+	logf("wildcall build %s (wire %s, %s/%s)", proto.BuildInfo(), proto.Version, runtime.GOOS, runtime.GOARCH)
 	logf("save dir %s", store.Dir())
 
 	// Bind first so a bad address fails fast, but announce only once serving.

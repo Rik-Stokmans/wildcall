@@ -60,8 +60,33 @@ const (
 	plumageClarity = 0.5
 )
 
-// traitOrder is the order in which watching reveals a bird's visible traits.
+// traitOrder is the order in which watching reveals a perched bird's visible traits.
 var traitOrder = [...]string{"size", "shape", "primary", "flight", "secondary", "bill", "marking"}
+
+// airOrder is the order for a bird on the wing: its size and outline first (they
+// rule out most of the field), then the way it flies, then colours. [P2]
+var airOrder = [...]string{"size", "shape", "flight", "primary", "secondary", "bill", "marking"}
+
+// Night (phase 3, decision e): visual identification fades with the light instead of
+// stopping at an hour. Silhouette keys (size, shape, flight) come as long as the bird
+// can be made out at all; colours, bill and marks need markLight of daylight (low-
+// light gear helps). Sound evidence is gathered and accepted at any hour (hearing.go).
+const (
+	markLight       = 0.15 // Env.Light below which colours and marks cannot be made out
+	markLowLightAid = 0.25 // share of the missing light that Stats.LowLight gives back
+)
+
+// colourKey reports the evidence keys that need light to be judged.
+func colourKey(k string) bool {
+	return k == "primary" || k == "secondary" || k == "bill" || k == "marking"
+}
+
+// MarksVisible reports whether there is light enough to make out colours and marks.
+func MarksVisible(c *Context) bool {
+	l := clamp01(c.Env.Light)
+	l += (1 - l) * markLowLightAid * clamp01(c.Stats.LowLight)
+	return l >= markLight
+}
 
 // EvidenceGate is the clarity needed before watching can reveal a visual evidence
 // key; ok is false for keys that are not revealed by watching (pitch, pattern…).
@@ -332,7 +357,7 @@ func (w *Watch) observe(c *Context, dt float32, s *sight) WatchResult {
 
 	if gather {
 		// Visible traits, one at a time, in order, as clarity allows.
-		key, waiting := nextTrait(ev, sp, view.Clarity, b.Act.Airborne())
+		key, waiting := nextTrait(ev, sp, view.Clarity, b.Act.Airborne(), !MarksVisible(c))
 		if key != "" || waiting {
 			mem.progress += view.Clarity * maxf(st.ObserveSpeed, 0) * dt / revealTime
 		}
@@ -368,9 +393,14 @@ func (w *Watch) observe(c *Context, dt float32, s *sight) WatchResult {
 	}
 
 	w.fillSighting(c, &res, sp, ev, newKey)
-	if key, waiting := nextTrait(ev, sp, view.Clarity, b.Act.Airborne()); key == "" && waiting && res.Sighting.Blocked == "" && gather {
+	if key, waiting := nextTrait(ev, sp, view.Clarity, b.Act.Airborne(), !MarksVisible(c)); key == "" && waiting && res.Sighting.Blocked == "" && gather {
 		// Evidence is held back by the view even though clarity is decent: say why.
 		res.Sighting.Blocked = lowestFactor(view)
+		if !MarksVisible(c) {
+			if k, _ := nextTrait(ev, sp, view.Clarity, b.Act.Airborne(), false); k != "" && colourKey(k) {
+				res.Sighting.Blocked = "dark" // too dark for colours: listen instead
+			}
+		}
 	}
 	res.Sighting.Moment = st.MomentBonus >= 1 && b.Act.UncommonBehaviour() && view.Clarity >= behaviorClarity
 
@@ -417,7 +447,7 @@ func (w *Watch) fillSighting(c *Context, res *WatchResult, sp *core.Species, ev 
 	for k, v := range ev {
 		s.Evidence[k] = v
 	}
-	if _, waiting := nextTrait(ev, sp, 1, b.Act.Airborne()); !waiting {
+	if _, waiting := nextTrait(ev, sp, 1, b.Act.Airborne(), false); !waiting {
 		s.Progress = 1 // nothing more to learn from this view
 	} else if m := w.mem[b.Species]; m != nil {
 		s.Progress = clamp01(m.progress)
@@ -460,16 +490,16 @@ func (w *Watch) evidenceFor(c *Context, sp *core.Species, species int) map[strin
 // nextTrait picks the next visible trait to reveal. key is the first unrevealed
 // trait the clarity allows; waiting reports whether any trait observable in the
 // bird's current state is still unrevealed (so key == "" && waiting means "held back
-// by clarity"). Flight style can only be judged while the bird is airborne.
-func nextTrait(ev map[string]string, sp *core.Species, clarity float32, airborne bool) (key string, waiting bool) {
-	// A bird on the wing shows what only flight can show first: following a flushed
-	// bird with the glasses is how its flight style is learned (flight.go).
-	if _, have := ev["flight"]; airborne && !have && sp.TraitValue("flight") != "" {
-		if gate, _ := EvidenceGate("flight"); clarity >= gate {
-			return "flight", true
-		}
+// by clarity", or by the dark: dim withholds colours, bill and marks). Flight style
+// can only be judged while the bird is airborne; a bird on the wing shows its size
+// and outline first, then its flight (following a flushed bird with the glasses is
+// how its flight style is learned, flight.go).
+func nextTrait(ev map[string]string, sp *core.Species, clarity float32, airborne, dim bool) (key string, waiting bool) {
+	order := traitOrder[:]
+	if airborne {
+		order = airOrder[:]
 	}
-	for _, k := range traitOrder {
+	for _, k := range order {
 		if _, have := ev[k]; have {
 			continue
 		}
@@ -477,6 +507,9 @@ func nextTrait(ev map[string]string, sp *core.Species, clarity float32, airborne
 			continue
 		}
 		waiting = true
+		if dim && colourKey(k) {
+			continue
+		}
 		if gate, _ := EvidenceGate(k); clarity >= gate {
 			return k, true
 		}

@@ -5,8 +5,8 @@
 
 import { el, fill, icon, button } from '../kit.js';
 import { createFog, tilesToFetch, tileUrl, TILE_SIZE, CELL_SIZE } from './fog.js';
-import { worldToScreen, screenToWorld, viewRect, panBy, zoomAt, wheelFactor, scaleBar, edgeArrow, MIN_SCALE, MAX_SCALE } from './mapmath.js';
-import { regionLabels } from './regions.js';
+import { worldToScreen, screenToWorld, viewRect, panBy, zoomAt, wheelFactor, scaleBar, edgeArrow, fitOpenView, MIN_SCALE, MAX_SCALE } from './mapmath.js';
+import { regionLabels, placeRegionLabels } from './regions.js';
 import { buildMarkers, visibleTrails, trailSegments, quietLabels } from './map-data.js';
 import { createTileCache } from './tile-cache.js';
 import { formatDistance, clamp } from './format.js';
@@ -81,8 +81,9 @@ export function createMapScreen(ctx, memory, mapWorld) {
       el('ul',
         row(icon('cabin', 15), 'Your cabin'),
         row(icon('landmark', 15), 'A place you have discovered'),
-        row(icon('npc', 15), 'Someone you have met'),
-        row(icon('quest', 15), 'Tracked quest objective'),
+        row(el('span', { class: 'jr-lg-unvisited' }, icon('landmark', 13)), 'On your Trail Map, not yet visited'),
+        row(icon('npc', 15), 'Someone to talk to'),
+        row(icon('quest', 15), 'Tracked quest objective, or where to hand a quest in'),
         row(icon('lock', 15), 'A region still closed to you'),
         row(el('span', { class: 'jr-lg-line' }), 'Trail'),
         row(el('span', { class: 'jr-lg-line dashed' }), 'Secret trail you uncovered'),
@@ -129,10 +130,11 @@ export function createMapScreen(ctx, memory, mapWorld) {
     for (const m of markers) {
       let node = markerEls.get(m.key);
       if (!node) {
-        node = el('div', { class: `jr-mk jr-mk-${m.type}` }, el('span', { class: 'jr-mk-ico' }, icon(m.icon, 15)), el('span', { class: 'jr-mk-label' }));
+        node = el('div', { class: `jr-mk jr-mk-${m.type}${m.unvisited ? ' jr-mk-unvisited' : ''}${m.turnIn ? ' jr-mk-turnin' : ''}` }, el('span', { class: 'jr-mk-ico' }, icon(m.icon, 15)), el('span', { class: 'jr-mk-label' }));
         markerLayer.appendChild(node);
         markerEls.set(m.key, node);
       }
+      node.classList.toggle('jr-mk-unvisited', !!m.unvisited); // [P7] a home place becomes a normal place once visited
       node.title = m.sub ? `${m.label} · ${m.sub}` : m.label;
       node.querySelector('.jr-mk-label').textContent = m.label;
     }
@@ -303,33 +305,66 @@ export function createMapScreen(ctx, memory, mapWorld) {
     const { w, h } = size;
     const open = new Set(p.regions || []);
     const fontSize = clamp(view.scale * 120, 11, 24);
-    g.save();
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.globalAlpha = alpha;
+    fonts();
+    // [P7] lay the names out first: biggest patch first, never over another name or a marker
+    const items = [];
     for (const l of labels) {
       const s = worldToScreen(view, w, h, l.x, l.z);
-      if (s.x < -200 || s.y < -60 || s.x > w + 200 || s.y > h + 60) continue;
+      if (s.x < -400 || s.y < -80 || s.x > w + 400 || s.y > h + 80) continue;
       const info = (ctx.state.regions || []).find((r) => r.id === l.region);
       if (!info) continue;
       const locked = !open.has(l.region);
-      fonts();
       g.font = `600 ${fontSize}px ${fontJournal}`;
       const text = info.name.toUpperCase();
       const total = spacedWidth(g, text, fontSize * 0.22);
       const lockW = locked ? fontSize * 1.1 : 0;
-      let x = s.x - (total + lockW) / 2;
-      if (locked) { drawLock(g, x + fontSize * 0.4, s.y, fontSize); x += lockW; }
-      drawSpaced(g, text, x, s.y, fontSize * 0.22, locked ? 'rgba(107,93,79,0.85)' : 'rgba(58,48,39,0.78)');
+      let bw = total + lockW, bh = fontSize * 1.2;
+      let req = '';
       if (locked) {
+        req = requirementText(info);
+        g.font = `italic ${Math.max(10, fontSize * 0.62)}px ${fontUI}`;
+        bw = Math.max(bw, g.measureText(req).width);
+        bh = fontSize * 2.3;
+      }
+      // the box is centred on the name (and the requirement line below it)
+      items.push({ key: `${l.region}:${l.x},${l.z}`, cells: l.cells, x: s.x, y: s.y + (locked ? fontSize * 0.55 : 0), w: bw + 12, h: bh, info, text, total, lockW, locked, req });
+    }
+    const placed = placeRegionLabels(items, markerBoxes(), { w, h });
+    g.save();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.globalAlpha = alpha;
+    for (const it of placed) {
+      const sy = it.y - (it.locked ? fontSize * 0.55 : 0);
+      g.font = `600 ${fontSize}px ${fontJournal}`;
+      let x = it.x - (it.total + it.lockW) / 2;
+      if (it.locked) { drawLock(g, x + fontSize * 0.4, sy, fontSize); x += it.lockW; }
+      drawSpaced(g, it.text, x, sy, fontSize * 0.22, it.locked ? 'rgba(107,93,79,0.85)' : 'rgba(58,48,39,0.78)');
+      if (it.locked) {
         g.font = `italic ${Math.max(10, fontSize * 0.62)}px ${fontUI}`;
         g.fillStyle = 'rgba(107,93,79,0.95)';
         g.strokeStyle = 'rgba(217,199,160,0.9)'; g.lineWidth = 3;
-        const req = requirementText(info);
-        g.strokeText(req, s.x, s.y + fontSize * 1.1); g.fillText(req, s.x, s.y + fontSize * 1.1);
+        g.strokeText(it.req, it.x, sy + fontSize * 1.1); g.fillText(it.req, it.x, sy + fontSize * 1.1);
       }
     }
     g.restore();
+  }
+
+  /** [P7] Screen boxes of the marker icons and their visible labels (obstacles for region names). */
+  function markerBoxes() {
+    const { w, h } = size;
+    const labelsOn = view.scale >= 0.12;
+    const out = [];
+    for (const m of markers) {
+      const s = worldToScreen(view, w, h, m.x, m.z);
+      if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
+      out.push({ x0: s.x - 15, x1: s.x + 15, y0: s.y - 15, y1: s.y + 15 });
+      if (labelsOn || m.type === 'home' || m.type === 'quest') {
+        out.push({ x0: s.x + 14, x1: s.x + 30 + String(m.label || '').length * 6.8, y0: s.y - 11, y1: s.y + 11 });
+      }
+    }
+    for (const b of wps.boxes?.() || []) out.push(b);
+    return out;
   }
 
   function requirementText(info) {
@@ -367,7 +402,7 @@ export function createMapScreen(ctx, memory, mapWorld) {
       const s = worldToScreen(view, w, h, m.x, m.z);
       const out = s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40;
       node.style.display = out ? 'none' : '';
-      if (!out) { node.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px)`; shown.push({ key: m.key, type: m.type, x: s.x, y: s.y, label: m.label }); }
+      if (!out) { node.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px)`; shown.push({ key: m.key, type: m.type, unvisited: !!m.unvisited, x: s.x, y: s.y, label: m.label }); }
     }
     // Overlapping labels: keep the most important, the rest show on hover.
     const quiet = quietLabels(shown);
@@ -398,6 +433,21 @@ export function createMapScreen(ctx, memory, mapWorld) {
     edge.firstChild.style.transform = `rotate(${(a.angle - Math.PI / 2).toFixed(3)}rad)`;
     edge.lastChild.textContent = `Home · ${formatDistance(Math.hypot(home.x - me.x, home.z - me.z))}`;
     edge.classList.toggle('below', a.y < h / 2);
+  }
+
+  /** [P7] The opening view: centred on the player, fitting explored land and quest markers. */
+  function openView(me) {
+    const b = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+    fog.forEachCell({ x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity }, (x, z, sz) => {
+      if (x < b.x0) b.x0 = x; if (z < b.z0) b.z0 = z;
+      if (x + sz > b.x1) b.x1 = x + sz; if (z + sz > b.z1) b.z1 = z + sz;
+    });
+    // active quest markers, the people to talk to and the Trail Map's home places
+    // (people and places only when near, so a far traveller's map does not zoom out to home)
+    const quest = markers.filter((m) => m.type === 'quest' || ((m.type === 'npc' || m.unvisited) && Math.hypot(m.x - me.x, m.z - me.z) < 700));
+    const w = size.w || 1200, h = size.h || 640;
+    const v = fitOpenView(me, Number.isFinite(b.x0) ? b : null, quest, w, h);
+    return { ...v, scale: clamp(v.scale, MIN_SCALE, MAX_SCALE) };
   }
 
   // ---- interaction ----------------------------------------------------------
@@ -494,7 +544,7 @@ export function createMapScreen(ctx, memory, mapWorld) {
       const me = playerPos();
       if (data.focus && Number.isFinite(data.focus.x)) {
         view = { cx: data.focus.x, cz: data.focus.z, scale: clamp(Math.max(view.scale, 0.4), MIN_SCALE, MAX_SCALE) };
-      } else view = { cx: me.x, cz: me.z, scale: clamp(view.scale || 0.3, MIN_SCALE, MAX_SCALE) };
+      } else view = openView(me); // [P7] fit what is charted plus the active quest markers
       anim = null;
       dirty = true;
       uiSound(ctx, 'open');

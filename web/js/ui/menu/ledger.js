@@ -33,8 +33,17 @@ export function ledgerByDay(rows) {
   for (const r of rows || []) {
     let g = out[out.length - 1];
     if (!g || g.day !== r.day) { g = { day: r.day, rows: [], total: 0 }; out.push(g); }
-    g.rows.push(r);
+    // [P5] Back-to-back entries with the same reason (four film rolls bought in one go)
+    // read as one line with a count, as the toast does.
+    const last = g.rows[g.rows.length - 1];
+    if (last && last.reason === r.reason && last.kind === r.kind) {
+      last.amount += r.amount;
+      last.times = (last.times || 1) + 1;
+    } else {
+      g.rows.push({ ...r });
+    }
     g.total += r.amount;
   }
+  for (const g of out) for (const r of g.rows) if (r.times > 1) r.reason = `${r.reason} ×${r.times}`;
   return out;
 }

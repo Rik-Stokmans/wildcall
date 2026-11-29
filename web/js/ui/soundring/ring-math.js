@@ -253,3 +253,30 @@ export function clueElevAngle(clue) {
   if (typeof clue.elevSpread === 'number' && clue.elevSpread > 0) return Number(clue.elev) || 0;
   return undefined;
 }
+
+/** Compass heading 0..2π from (ax, az) towards (bx, bz) (core.HeadingTo: 0 = north = -z). */
+export function headingTo(ax, az, bx, bz) {
+  const h = Math.atan2(bx - ax, -(bz - az));
+  return h < 0 ? h + TAU : h;
+}
+
+/**
+ * The direction of a followed voice for a listener who has moved since its last clue
+ * (phase 3: the pinned direction went stale as the player walked). The source is taken
+ * where the clue itself put it - its bearing, at the middle of its distance band, from
+ * where it was heard - never from the bird's true position. Returns the clue's own
+ * bearing when the clue has no distance band or the listener has barely moved.
+ * @param clue {bearing, distMin, distMax}
+ * @param ear  {x, z} where the listener stood when the clue arrived
+ * @param pos  {x, z} where the listener stands now
+ */
+export function rederiveBearing(clue, ear, pos, minMove = 1.5) {
+  const b = Number(clue?.bearing) || 0;
+  const lo = Number(clue?.distMin) || 0, hi = Number(clue?.distMax) || 0;
+  if (!ear || !pos || !(hi > 0)) return b;
+  if (Math.hypot(pos.x - ear.x, pos.z - ear.z) < minMove) return b;
+  const d = (lo + hi) / 2;
+  const sx = ear.x + Math.sin(b) * d, sz = ear.z - Math.cos(b) * d;
+  if (Math.hypot(sx - pos.x, sz - pos.z) < 0.5) return b; // standing on the estimate
+  return headingTo(pos.x, pos.z, sx, sz);
+}

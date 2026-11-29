@@ -67,12 +67,17 @@ export function createGlint(parent) {
   parent.add(sp);
   return {
     sprite: sp,
-    /** @param {number} amount 0..1 @param {number} t seconds @param {number} phase */
-    update(amount, t, phase) {
+    /**
+     * @param {number} amount 0..1 @param {number} t seconds @param {number} phase
+     * @param {number} [size] size factor ([P7] grows with distance: logic.glintScale)
+     * @param {number} [rise] metres the glint floats above the item ([P7] clear of the grass from afar)
+     */
+    update(amount, t, phase, size = 1, rise = 0) {
+      sp.position.y = rise;
       const tw = 0.55 + 0.45 * Math.max(0, Math.sin(t * 2.3 + phase)) ** 3;
       m.opacity = amount * tw;
       m.rotation = t * 0.4 + phase;
-      const s = 0.3 + 0.2 * tw;
+      const s = (0.3 + 0.2 * tw) * size;
       sp.scale.set(s, s, 1);
       sp.visible = m.opacity > 0.01;
     },

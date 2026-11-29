@@ -35,14 +35,14 @@ func Recipes() []proto.RecipeDef {
 		recipe("mint_tea", "Water Mint Tea", "Crush a few sprigs of water mint into a pot and pour boiling water over. Sharp and clean.", k, 2, LearnStart, in("water_mint", 2)),
 		recipe("chamomile_tea", "Chamomile Tea", "Steep chamomile heads in a pot for five minutes, covered, so the scent stays in. Soft and golden.", k, 2, LearnPlant+"chamomile", in("chamomile", 2)),
 		recipe("thyme_honey_tea", "Thyme and Honey Tea", "Steep a few sprigs of wild thyme and stir a spoon of honey in at the end. Warm and herby.", k, 2, LearnPlant+"wild_thyme", in("wild_thyme", 2), in("honey", 1)),
-		recipe("nettle_tea", "Nettle Tea", "Pour boiling water over a handful of nettle tops, wearing gloves to pick, and leave to steep. Earthy and green.", k, 2, LearnPlant+"nettle", in("nettle", 2)),
+		recipe("nettle_tea", "Nettle Tea", "Pour boiling water over a handful of nettle tops, wearing gloves to pick, and leave to steep. Earthy and green.", k, 2, LearnStart, in("nettle", 2)),
 		// --- Cordials and syrups
 		recipe("elderflower_cordial", "Elderflower Cordial", "Steep elderflower heads in hot honey-sweetened water overnight, strain, and dilute to taste.", k, 2, LearnPlant+"elder", in("elderflower", 3), in("honey", 1)),
 		recipe("elderberry_syrup", "Elderberry Syrup", "Simmer elderberries gently with honey until they burst, then strain. Elderberries must always be cooked.", k, 2, LearnNPC+NPCMara, in("elderberry", 3), in("honey", 1)),
 		recipe("rosehip_syrup", "Rosehip Syrup", "Simmer chopped rosehips with honey and strain through muslin twice so no seed hairs get through.", k, 2, LearnPlant+"dog_rose", in("rosehip", 3), in("honey", 1)),
 		recipe("sea_buckthorn_juice", "Sea Buckthorn Juice", "Crush the berries, strain out the skins and seeds, and sweeten with honey to take the edge off.", k, 2, LearnPlant+"sea_buckthorn", in("sea_buckthorn", 3), in("honey", 1)),
 		// --- Snacks
-		recipe("berry_oat_bars", "Berry Oat Bars", "Warm honey in the pot, stir in oats and blackberries, press the mixture into a tray and leave it to set.", k, 2, LearnStart, in("oats", 2), in("honey", 1), in("blackberry", 2)),
+		recipe("berry_oat_bars", "Berry Oat Bars", "Warm honey in the pot, stir in oats and blackberries, press the mixture into a tray and leave it to set.", k, 2, LearnPlant+"bramble", in("oats", 2), in("honey", 1), in("blackberry", 2)),
 		recipe("hazelnut_trail_mix", "Hazelnut Trail Mix", "Toast shelled hazelnuts and oats in a dry pan, then toss in honey until it coats everything.", s, 2, LearnPlant+"hazel", in("hazelnut", 3), in("oats", 1), in("honey", 1)),
 		recipe("roasted_chestnuts", "Roasted Chestnuts", "Score each chestnut with a knife and roast them in a pan on the embers until the shells curl open.", k, 2, LearnPlant+"sweet_chestnut", in("chestnut", 4)),
 		recipe("cloudberry_preserve", "Cloudberry Preserve", "Simmer cloudberries with honey until the mixture thickens, then jar it while it is warm.", s, 2, LearnPlant+"cloudberry", in("cloudberry", 3), in("honey", 2)),

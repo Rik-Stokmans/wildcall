@@ -145,6 +145,8 @@ export function renderRest(api) {
       el('div', { class: 'base-rest-hours' }, p.duration)))),
     el('div', { class: 'base-rest-card' },
       el('div', { class: 'base-hand' }, plan.option.blurb),
+      // the same phase table as the journal's Weather & Time page
+      el('div', { class: 'base-rest-phase' }, `${plan.option.label} runs from ${formatClock(plan.option.from)} to ${formatClock(plan.option.to)}; you wake at ${plan.wakeClock}${plan.nextDay ? ' tomorrow' : ''}.`),
       el('div', { class: 'base-rest-facts' },
         el('span', icon('moon', 14), `${plan.duration} will pass`),
         el('span', icon(plan.forecastState === 'ok' ? WEATHER_ICONS[plan.forecast] || 'cloudy' : 'cloudy', 14), forecastText(plan))),

@@ -46,6 +46,7 @@ export default {
       const lg = legendFor({
         tool: st.tool, raised: st.raised, recording: st.recording,
         equipped: p?.equipped, seed: carries(p, 'seed_mix'), film: p?.film,
+        burst: Number(ctx.stats?.camBurst) >= 2,
       });
       st.legend = lg;
       const sig = legendSignature(lg);
@@ -79,7 +80,7 @@ export default {
       const sig = `${active}:${raised}:${recording}`;
       st.tool = active; st.raised = raised; st.recording = recording;
       const changed = sig !== st.toolSig;
-      if (changed) { st.toolSig = sig; vis.change(now()); }
+      if (changed) { st.toolSig = sig; vis.change(now(), sig); }
       refreshContent();
       if (changed) place();
       render();
@@ -104,10 +105,10 @@ export default {
     bus.on('focus', ({ on }) => { st.focus = !!on; render(); });
     bus.on('mode', ({ mode, prev }) => {
       // Stepping into the field from the title screen counts as a fresh start.
-      if (mode === 'play' && (prev === 'mainmenu' || prev === 'boot')) vis.change(now());
+      if (mode === 'play' && (prev === 'mainmenu' || prev === 'boot')) { vis.reset(); vis.change(now(), st.toolSig); }
       render();
     });
-    bus.on('game:start', () => { vis.change(now()); render(); });
+    bus.on('game:start', () => { vis.reset(); vis.change(now(), st.toolSig); render(); });
     bus.on('settings', ({ key }) => { if (key === 'hints') render(); });
     bus.on('resize', () => { if (st.tool === 'recorder') { st.recBottom = null; place(); } });
     const use = () => { if (st.tool !== 'none') vis.used(now()); };

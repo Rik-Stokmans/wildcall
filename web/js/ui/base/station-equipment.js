@@ -53,7 +53,7 @@ function currentGear(api, slot, owned) {
       el('div', { class: 'base-current-info' },
         el('p', { class: 'base-desc' }, item.desc),
         prosCons(item),
-        Object.keys(eff).length ? el('div', { class: 'base-block' }, el('div', { class: 'base-block-label' }, 'Stats (with upgrades)'), modChips(eff)) : null)),
+        modChips(eff) ? el('div', { class: 'base-block' }, el('div', { class: 'base-block-label' }, 'Stats (with upgrades)'), modChips(eff)) : null)),
     el('div', { class: 'base-row-actions left' }, button('Unequip', { small: true, onClick: () => api.send('unequip', { slot }, 'equip') })));
 }
 

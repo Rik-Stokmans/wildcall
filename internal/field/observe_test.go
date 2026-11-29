@@ -281,14 +281,28 @@ func TestEvidenceGates(t *testing.T) {
 		for k, v := range tc.have {
 			ev[k] = v
 		}
-		if k, _ := nextTrait(ev, sp, tc.clarity, false); k != tc.key {
+		if k, _ := nextTrait(ev, sp, tc.clarity, false, false); k != tc.key {
 			t.Errorf("clarity %.2f with %v: next %q, want %q", tc.clarity, tc.have, k, tc.key)
 		}
 	}
 	// Flight style only while airborne, after primary.
 	ev := map[string]string{"size": "small", "shape": "songbird", "primary": "brown"}
-	if k, _ := nextTrait(ev, sp, 0.3, true); k != "flight" {
+	if k, _ := nextTrait(ev, sp, 0.3, true, false); k != "flight" {
 		t.Errorf("airborne: next %q, want flight", k)
+	}
+	// [P2] A bird on the wing shows its size and outline before its flight.
+	if k, _ := nextTrait(map[string]string{}, sp, 0.3, true, false); k != "size" {
+		t.Errorf("airborne, nothing known: next %q, want size", k)
+	}
+	if k, _ := nextTrait(map[string]string{"size": "small", "shape": "songbird"}, sp, 0.3, true, false); k != "flight" {
+		t.Errorf("airborne with a silhouette: next %q, want flight", k)
+	}
+	// [P2] In the dark, colours and marks wait (silhouette still comes).
+	if k, waiting := nextTrait(map[string]string{"size": "small", "shape": "songbird"}, sp, 0.9, false, true); k != "" || !waiting {
+		t.Errorf("dim: colours held back, got %q waiting=%v", k, waiting)
+	}
+	if k, _ := nextTrait(map[string]string{}, sp, 0.9, false, true); k != "size" {
+		t.Errorf("dim: silhouette still revealed, got %q", k)
 	}
 	if _, ok := EvidenceGate("pitch"); ok {
 		t.Errorf("pitch is not revealed by watching")
@@ -382,5 +396,28 @@ func TestEncounterBehaviourAndMoment(t *testing.T) {
 	last = w.Tick(c, 0.25, p, []core.BirdState{b})
 	if !last.Sighting.Moment {
 		t.Errorf("Moment cue expected for a feeding bird with MomentBonus 1")
+	}
+}
+
+// [P2] Night, decision (e): marks fade with the light; low-light gear helps.
+func TestMarksVisibleFadesWithLight(t *testing.T) {
+	c, _ := newCtx()
+	c.Env.Light = 1
+	if !MarksVisible(c) {
+		t.Fatal("daylight shows marks")
+	}
+	c.Env.Light = 0.05
+	if MarksVisible(c) {
+		t.Fatal("deep dusk hides marks")
+	}
+	c.Stats.LowLight = 1
+	c.Env.Light = 0
+	if !MarksVisible(c) {
+		t.Fatal("low-light gear keeps marks visible at night (its promise)")
+	}
+	c.Stats.LowLight = 0
+	c.Env.Light = 0.15
+	if !MarksVisible(c) {
+		t.Fatal("light 0.15 shows marks")
 	}
 }

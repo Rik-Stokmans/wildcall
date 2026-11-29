@@ -437,12 +437,28 @@ export function npcFacing(cur, baseYaw, npcX, npcZ, px, pz, dt, near = 7) {
   return out;
 }
 
-/** Collectible glint strength 0..1: only within trackSigns metres, soft at the edge. */
+/**
+ * Collectible glint strength 0..1: full within trackSigns metres (soft at the edge), then
+ * a faint glint that fades out at twice that range ("something catches the light"), so a
+ * feather off the trail can be noticed from a little way off and walked to.
+ */
+export const GLINT_FAINT = 0.4;
 export function glintAmount(dist, trackSigns) {
   const r = Math.max(0, +trackSigns || 0);
-  if (r <= 0 || dist >= r) return 0;
+  if (r <= 0 || dist >= 2 * r) return 0;
+  if (dist >= r) return GLINT_FAINT * Math.min(1, (2 * r - dist) / (r * 0.5));
   const edge = Math.min(1.5, r * 0.3);
-  return Math.min(1, (r - dist) / edge);
+  return GLINT_FAINT + (1 - GLINT_FAINT) * Math.min(1, (r - dist) / edge);
+}
+
+/** [P7] How far a far glint floats above its item: up out of the grass beyond ~5 m (max 0.7 m). */
+export function glintRise(dist) {
+  return Math.max(0, Math.min(0.7, ((+dist || 0) - 5) * 0.07));
+}
+
+/** Glint sprite size factor: grows with distance so a far glint stays a few pixels across. */
+export function glintScale(dist) {
+  return Math.max(1, Math.min(3, (+dist || 0) / 6));
 }
 
 /** Bobbing offset for a collectible (gentle, phase by id). */
@@ -576,6 +592,47 @@ export function npcProportions(look) {
   };
 }
 
+/**
+ * [P7] Hat colours for an NPCLook, shared by the 3D model (props/npc.js) and the 2D
+ * dialogue portrait (ui/encounter/portrait.js) so the two always wear the same hat.
+ * @returns {{crown:number, brim:number, band:number, accent:number}} 0xrrggbb
+ */
+export function npcHatColors(look) {
+  const coat = parseColor(look?.coat, 0x4e6b52), trim = parseColor(look?.trim, 0xc98a50);
+  switch (String(look?.hat || 'none')) {
+    case 'brim': return { crown: 0x9c7b58, brim: shadeHex(0x8a6a4a, 0.95), band: trim, accent: trim };
+    case 'beanie': return { crown: coat, brim: coat, band: trim, accent: trim };
+    case 'ranger': { const felt = shadeHex(coat, 0.72); return { crown: felt, brim: felt, band: trim, accent: trim }; }
+    case 'cap': return { crown: coat, brim: shadeHex(coat, 0.8), band: coat, accent: trim };
+    default: return { crown: coat, brim: coat, band: trim, accent: trim };
+  }
+}
+
+/** [P7] Hair style shared by model and portrait: 0 short, 1 bob, 2 long, 3 bun (by NPC id). */
+export const npcHairStyle = (id) => hashString(String(id || 'npc')) % 4;
+
+/** 0xrrggbb → '#rrggbb'. */
+export const hexCss = (n) => '#' + ((+n >>> 0) & 0xffffff).toString(16).padStart(6, '0');
+
+/**
+ * [P7] Signpost arms from a sign POI's data.arrows ("Name@heading;…", compass radians)
+ * in the prop's local frame: each arm's board angle `a` (board along (cos a, 0, −sin a))
+ * for a prop seated with heading `yaw` (group rotation.y = −yaw).
+ * @returns {{name:string, a:number}[]}
+ */
+export function signArms(arrows, yaw) {
+  const out = [];
+  for (const part of String(arrows || '').split(';')) {
+    const at = part.lastIndexOf('@');
+    if (at <= 0) continue;
+    const name = part.slice(0, at).trim(), h = +part.slice(at + 1);
+    if (!name || !Number.isFinite(h)) continue;
+    const [lx, lz] = worldToLocal(0, 0, +yaw || 0, Math.sin(h), -Math.cos(h));
+    out.push({ name, a: Math.atan2(-lz, lx) });
+  }
+  return out.slice(0, 4);
+}
+
 // ---------------------------------------------------------------------------
 // Lures
 
@@ -602,14 +659,35 @@ export function hasGarden(profile) {
 // ---------------------------------------------------------------------------
 // Seating
 
+/** A POI whose server height is more than this above the ground is raised on a platform. */
+export const ELEVATED_SMALL = 2;
+
+/** True when the server puts a small POI well above the ground (the page on the tower). */
+export function isElevated(ground, poiY) {
+  return Number.isFinite(poiY) && Number.isFinite(ground) && poiY - ground > ELEVATED_SMALL;
+}
+
+/**
+ * How high a walkable surface may be for a small item to stand on it: a step above the
+ * ground normally (Mara on the porch); for an item the server raises on a platform, no
+ * step limit (the torn page on the watchtower's boards).
+ */
+export function smallSeatLimit(ground, poiY) {
+  return isElevated(ground, poiY) ? Infinity : ground + STEP_UP;
+}
+
 /**
  * Where a small item (NPC, cache, collectible, sign) stands: the ground, or a
- * walkable prop surface just above it (a porch deck, a hide floor). The server's
- * own POI height is deliberately ignored — the client's terrain is authoritative for
- * what the player sees, and trusting a coarser height would make things float.
+ * walkable prop surface above it (a porch deck, a hide floor, a tower platform).
+ * The server's own POI height is otherwise ignored — the client's terrain is
+ * authoritative for what the player sees, and trusting a coarser height would make
+ * things float — except for an item the server raises on a platform (poiY more than
+ * ELEVATED_SMALL above the ground) whose platform is not built yet: it waits at poiY.
  */
-export function seatSmall(ground, platform) {
-  return platform !== null && platform !== undefined && platform > ground ? platform : ground;
+export function seatSmall(ground, platform, poiY) {
+  if (platform !== null && platform !== undefined && platform > ground) return platform;
+  if (isElevated(ground, poiY)) return poiY;
+  return ground;
 }
 
 /** Chunk coordinate containing a world coordinate (64 m chunks). */

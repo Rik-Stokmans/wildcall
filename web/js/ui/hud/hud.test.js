@@ -127,22 +127,25 @@ test('clueCard: omits empty fields, never invents a species', () => {
   assert.equal(clueCard(clue(1, 0.5, 3, { known: 'zzz' }), resolve).title, 'A call');
 });
 
-test('ToastStack coalesces XP gains and caps the stack', () => {
-  const s = new ToastStack(3);
+test('ToastStack coalesces XP gains and shows at most two cards', () => {
+  const s = new ToastStack();
   const a = s.push({ kind: 'xp', xp: 5, title: '+5 XP', text: 'Heard a call' }, 0);
   assert.equal(a.merged, false);
+  assert.equal(a.shown.length, 1);
   const b = s.push({ kind: 'xp', xp: 10, text: 'Photo' }, 1);
   assert.equal(b.merged, true);
   assert.equal(b.item.xp, 15);
   assert.equal(b.item.title, '+15 XP');
   assert.equal(s.items.length, 1);
-  const c = s.push({ kind: 'xp', xp: 1 }, 1 + XP_WINDOW + 3);
+  const c = s.push({ kind: 'xp', xp: 1 }, 1 + XP_WINDOW + 4);
   assert.equal(c.merged, false);
   s.push({ kind: 'info', title: 'a' }, 10);
-  const last = s.push({ kind: 'info', title: 'b' }, 10);
-  assert.equal(last.evicted.length, 1);
-  assert.equal(s.items.length, 3);
-  assert.equal(s.expire(1000).length, 3);
+  s.push({ kind: 'info', title: 'b' }, 10);
+  assert.equal(s.visible.length, 2, 'never more than two on screen');
+  assert.equal(s.queue.length, 1, 'the third waits its turn');
+  const later = s.tick(1000);
+  assert.equal(later.gone.length, 2);
+  assert.equal(later.shown.length, 1, 'the waiting card comes up when a slot frees');
   assert.equal(toastSound('level'), 'level');
   assert.equal(toastSound('xp'), '');
 });

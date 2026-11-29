@@ -128,11 +128,46 @@ func Reveal(p *proto.Profile, id string) {
 	p.Flags[revealFlag(id)] = true
 }
 
+// FlagBoardOpen marks that the player has looked in at the cabin after The Unseen
+// Singer: only then do the research board's contracts appear, so the hand-in opens a
+// handful of people's errands rather than a wall of twelve quests.
+const FlagBoardOpen = "board:open"
+
+// OpenBoard is called when the player opens the cabin (its Research Desk). It sets
+// FlagBoardOpen once the tutorial has been handed in, and reports whether it did.
+func OpenBoard(p *proto.Profile) bool {
+	if p == nil || p.Flags[FlagBoardOpen] || Status(p, TutorialQuest) != StatusTurnedIn {
+		return false
+	}
+	if p.Flags == nil {
+		p.Flags = map[string]bool{}
+	}
+	p.Flags[FlagBoardOpen] = true
+	return true
+}
+
+// boardOpen reports whether the research board's contracts are on offer: the flag,
+// or (for saves from before it) any contract already listed or taken.
+func (t *Tracker) boardOpen(p *proto.Profile) bool {
+	if p.Flags[FlagBoardOpen] {
+		return true
+	}
+	for i := range t.quests {
+		if t.quests[i].Giver == BoardGiver && p.Quests[t.quests[i].ID] != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // canAccept reports whether the quest could be accepted right now, with a gentle
 // reason when it cannot.
 func (t *Tracker) canAccept(p *proto.Profile, q *proto.QuestDef) (bool, string) {
 	if started(Status(p, q.ID)) {
 		return false, "You have already taken that on."
+	}
+	if q.Giver == BoardGiver && !t.boardOpen(p) {
+		return false, "The research board is in your cabin: look in at the Research Desk."
 	}
 	if q.Hidden && !p.Flags[revealFlag(q.ID)] {
 		return false, "You have not come across that yet."
@@ -762,4 +797,24 @@ func FactionTitle(f string) string {
 		return "rangers"
 	}
 	return f
+}
+
+// DebugFinish (development only: the -dev "quest" command) marks every objective of an
+// active quest done, as if the player had done them, and settles it to "complete".
+func (t *Tracker) DebugFinish(p *proto.Profile, id string) []Progress {
+	q, ok := t.Quest(id)
+	st := p.Quests[id]
+	if !ok || st == nil || st.Status != StatusActive {
+		return nil
+	}
+	if st.Progress == nil {
+		st.Progress = map[string]int{}
+	}
+	var out []Progress
+	for i := range q.Objectives {
+		o := &q.Objectives[i]
+		st.Progress[o.ID] = need(o)
+		out = append(out, Progress{Quest: q.ID, Objective: o.ID, Text: o.Text, Count: need(o), Need: need(o), Done: true})
+	}
+	return t.settle(p, q, st, out)
 }

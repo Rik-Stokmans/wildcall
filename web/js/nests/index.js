@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { buildNest } from './models.js';
 import { parseNests, contentsOf, clutchSize, nestHash, cavityOnTrunk, distToSegment, treeToWorld, TREE_KINDS, STAGE, headingDir } from './sites.js';
 import { renderNestJournal } from './journal.js';
+import { updateOpticWindows } from '../world/trees/leafWindows.js'; // [P2 hook] leaf windows onto glassed nests
 
 const CAVITY_RETRY = 2; // seconds between attempts to seat unresolved cavities on a trunk
 
@@ -219,6 +220,7 @@ export default {
       uniforms.uTime.value = ctx.time;
       if (retry > 0) { retry -= dt; if (retry <= 0) dirty = true; }
       if (dirty) rebuild();
+      updateOpticWindows(ctx, nests); // [P2 hook] optic-axis and nest leaf windows (world/trees/leafWindows.js)
     };
     this._late = () => {
       if (!debugTarget) return;

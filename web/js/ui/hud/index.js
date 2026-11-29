@@ -6,18 +6,18 @@
 // quest, hints, sighting, visibility, weather); this file only wires bus events to the DOM.
 // Every call into another module is optional-chained: the HUD must never throw because
 // ctx.player / ctx.tools / ctx.audio is not there yet.
-import { el, fill, icon, label, formatClock, WEATHER_NAMES, WEATHER_ICONS } from '../kit.js';
+import { el, fill, icon, label, formatClock, WEATHER_NAMES, WEATHER_ICONS, SEASON_NAMES } from '../kit.js';
 import { RAD2DEG, tickTable, stripOffset, headingDegrees, arrowDegrees, spreadWidth, landmarkPips, cuePlacement } from './compass.js';
 import { ClueStore, clueCard, selectClueCards, oneClueCard, moreSoundsText } from './clues.js';
 // [soundring hook] one clue card at a time: the voice being followed (Q pins it).
 import { Pace, CalmCount, otherVoicesText, silentText } from '../soundring/follow.js';
-import { ToastStack, toastSound } from './toasts.js';
+import { ToastStack, toastSound, cardLines, repSuffix, MAX_TOASTS } from './toasts.js';
 import { trackedQuest, questForMystery, quarryMysteries } from './quest.js';
-import { HintTracker, HINTS } from './hints.js';
+import { HintTracker, HINTS, installGuidance } from './hints.js'; // [P1 hook] installGuidance
 import { sightingView } from './sighting.js';
 import { hudLevel, toastsVisible } from './visibility.js';
-import { forecastSlots } from './weather.js';
-import { nextNudge, nudgeTarget, nudgeBearing, nudgeComplete, tutorialActive } from './nudges.js';
+import { forecastSlots, weatherIconName, forecastIconName, seasonDayText, weatherTitle } from './weather.js';
+import { nextNudge, nudgeTarget, nudgeBearing, nudgeComplete, tutorialActive, TUTORIAL_QUEST } from './nudges.js';
 // [minimap module hook] the player's waypoints as pins on the compass strip.
 import { createCompassWaypoints } from '../minimap/compass-pins.js';
 import { createCompassArea, questSearchArea, areaLine } from './search-area.js'; // [search-area hook]
@@ -80,15 +80,27 @@ export default {
     const toastRoot = document.getElementById('toasts');
     if (!hudRoot || !toastRoot) return;
     const sound = (n) => { try { ctx.audio?.uiSound?.(n); } catch { /* audio is optional */ } };
-    let storage = null;
-    try { storage = window.localStorage; } catch { /* blocked storage: hints just do not persist */ }
+    // [P6] Hint memory lives per adventure in ctx.store (decision (c)): it survives the
+    // desktop app's random port and a second friend's adventure starts fresh. Plain
+    // localStorage only when no store exists (old harnesses).
+    const hintStorage = () => {
+      try { return ctx.store?.adventure?.storage || window.localStorage; } catch { return null; }
+    };
 
     const stats = () => state.profile?.stats || state.stats || {};
     const speciesName = (id) => state.speciesById?.[id]?.name || '';
     const mysteryLabel = (id) => (state.profile?.journal?.mysteries || []).find((m) => m.id === id)?.label || '';
     const nowT = () => ctx.time || 0;
 
-    const hints = new HintTracker(storage, () => state.settings?.hints !== false);
+    const hintsOn = () => state.settings?.hints !== false;
+    let hints = new HintTracker(hintStorage(), hintsOn);
+    // The tracker reads its storage once; reload it when the store binds an adventure
+    // (each welcome), keeping a hint that is on screen right now.
+    bus.on('store:adventure', () => {
+      const active = hints.active;
+      hints = new HintTracker(hintStorage(), hintsOn);
+      if (active && hints.available(active.id)) hints.active = active;
+    });
     const clues = new ClueStore(Math.max(2, Math.round(stats().clueSlots || 2)));
     const toasts = new ToastStack();
 
@@ -105,15 +117,22 @@ export default {
     const compassDeg = el('div', { class: 'hud-compass-deg' });
     const compass = el('div', { class: 'hud-part hud-compass' }, compassStrip, el('div', { class: 'hud-compass-caret' }), compassDeg);
 
+    // The large region banner on entering a region; at rest the name sits on the time pill.
     const regionName = el('div', { class: 'hud-part hud-region' });
     const clockText = el('span', { class: 'hud-clock' });
     const phaseText = el('span', { class: 'hud-phase' });
     const weatherIcon = el('span', { class: 'hud-weather-icon' });
     const forecastEl = el('div', { class: 'hud-forecast' });
-    // The readout hints at the Weather & Time page in the journal (J).
+    const placeText = el('span', { class: 'hud-place-region' });
+    const seasonText = el('span', { class: 'hud-place-season' });
+    // [P6] One readable pill under the compass (dark glass, full cream): clock and phase,
+    // then "Region · Spring · Day 3". It hints at the Weather & Time page (J).
     const timeEl = el('div', { class: 'hud-part hud-time', title: 'Weather & Time: open the journal (J)' },
-      el('div', { class: 'hud-time-row' }, weatherIcon, clockText, phaseText,
-        el('kbd', { class: 'hud-time-key', 'aria-label': 'Journal key' }, 'J')), forecastEl);
+      el('div', { class: 'hud-time-pill' },
+        el('div', { class: 'hud-time-row' }, weatherIcon, clockText, phaseText,
+          el('kbd', { class: 'hud-time-key', 'aria-label': 'Journal key' }, 'J')),
+        el('div', { class: 'hud-place' }, placeText, seasonText)),
+      forecastEl);
 
     const questEl = el('div', { class: 'hud-part hud-quest', hidden: true });
     const clueList = el('div', { class: 'hud-part hud-clues' });
@@ -165,7 +184,13 @@ export default {
     function applyLevel() {
       const tools = ctx.tools;
       const next = hudLevel({ mode: state.mode, focus: focusOn, tool: tools?.active, raised: !!tools?.raised });
-      if (next !== level) { level = next; hudRoot.dataset.level = next; }
+      if (next !== level) {
+        level = next; hudRoot.dataset.level = next;
+        // [P6] With an optic raised one card shows, in the margin above the viewfinder.
+        const raised = next === 'essential';
+        toastRoot.classList.toggle('hud-toasts-raised', raised);
+        syncToasts(toasts.setMax(raised ? 1 : MAX_TOASTS, nowT()));
+      }
       const tv = toastsVisible(state.mode);
       toastRoot.classList.toggle('hud-toasts-hidden', !tv);
       // Over an open screen the stack starts below the screen's header (close button).
@@ -194,6 +219,7 @@ export default {
       const name = info?.name;
       if (!name) return;
       fill(regionName, el('span', name));
+      placeText.textContent = name;
       regionName.classList.add('banner');
       regionUntil = nowT() + REGION_BANNER;
     });
@@ -204,15 +230,19 @@ export default {
       if (!env) return;
       const st = stats();
       const slots = forecastSlots(env.forecast, env.time, st.forecast || 0);
-      const sig = [Math.floor(env.time * 60), env.weather, env.phase, slots.map((s) => s.hour + ':' + s.weather).join(',')].join('|');
+      const wIcon = weatherIconName(env, WEATHER_ICONS); // a moon after dark, never a sun
+      const season = seasonDayText(env, SEASON_NAMES);
+      const sig = [Math.floor(env.time * 60), env.weather, env.phase, wIcon, season, slots.map((s) => s.hour + ':' + s.weather).join(',')].join('|');
       if (sig === envSig) return;
       envSig = sig;
-      fill(weatherIcon, icon(WEATHER_ICONS[env.weather] || 'sunny', 16));
-      weatherIcon.title = WEATHER_NAMES[env.weather] || '';
+      fill(weatherIcon, icon(wIcon, 16));
+      weatherIcon.title = weatherTitle(env, WEATHER_NAMES, WEATHER_ICONS);
       clockText.textContent = formatClock(env.time);
       phaseText.textContent = env.phase || '';
+      seasonText.textContent = season;
+      seasonText.hidden = !season;
       fill(forecastEl, slots.map((s) => el('div', { class: 'hud-fc-slot', title: WEATHER_NAMES[s.weather] || '' },
-        el('span', formatClock(s.hour)), icon(WEATHER_ICONS[s.weather] || 'sunny', 13))));
+        el('span', formatClock(s.hour)), icon(forecastIconName(s, WEATHER_ICONS), 13))));
       forecastEl.hidden = slots.length === 0;
     }
     bus.on('env', renderEnv);
@@ -221,8 +251,11 @@ export default {
     const cards = new Map(); // clue id -> {n, arrow, sig}
     function cardFor(entry, isNew) {
       const c = entry.clue;
-      const view = clueCard(c, { species: speciesName, mystery: mysteryLabel, quest: (m) => questForMystery(state.profile, state.quests, m) });
-      const sig = JSON.stringify([view.title, view.subtitle, view.quest, view.dir, view.facts, view.confidence, view.unusual, view.new]);
+      const view = clueCard(c, {
+        species: speciesName, mystery: mysteryLabel, quest: (m) => questForMystery(state.profile, state.quests, m),
+        tutorial: (m) => quarryMysteries(state.profile, TUTORIAL_QUEST).includes(m), // [P6] "Mara's singer"
+      });
+      const sig = JSON.stringify([view.title, view.subtitle, view.quest, view.dir, view.facts, view.confidence, view.unusual, view.new, view.familiar]);
       let rec = cards.get(c.id);
       if (!rec) {
         rec = { n: el('div', { class: 'hud-card' }), arrow: el('span', { class: 'hud-arrow', html: ARROW_SVG }), sig: '' };
@@ -243,7 +276,7 @@ export default {
         rec.sig = sig;
         rec.n.classList.toggle('new', view.new);
         rec.n.classList.toggle('unusual', view.unusual);
-        rec.n.classList.toggle('known', !!c.known && view.title !== 'A call');
+        rec.n.classList.toggle('known', (!!c.known && view.title !== 'A call') || view.familiar);
         fill(rec.n,
           el('div', { class: 'hud-card-head' }, rec.arrow,
             el('div', { class: 'hud-card-title' },
@@ -338,7 +371,8 @@ export default {
     /* ------------------------------------------------------------ observation readout */
     let sightAt = -99, lastBird = 0, chipEls = new Map(), newKeyUntil = 0;
     bus.on('net:sighting', (s) => {
-      const v = sightingView(s, speciesName, (m) => quarrySet().has(m));
+      const optic = !!ctx.tools?.raised && (ctx.tools?.active === 'binoculars' || ctx.tools?.active === 'camera');
+      const v = sightingView(s, speciesName, (m) => quarrySet().has(m), { optic, light: state.env?.light }); // [integration] light
       if (!v) { sightAt = -99; sightEl.hidden = true; lastBird = 0; return; }
       sightAt = nowT();
       if (v.bird !== lastBird) {
@@ -352,6 +386,7 @@ export default {
       sightEl.style.setProperty('--clarity', String(v.clarity));
       sightBlocked.textContent = v.blocked;
       sightBlocked.hidden = !v.blocked;
+      sightBlocked.classList.toggle('hint', !!v.hint);
       sightName.textContent = v.name;
       sightName.hidden = !v.name;
       sightBehavior.textContent = v.behavior;
@@ -443,30 +478,53 @@ export default {
     bus.on('welcome', () => { renderTools(); renderQuest(); renderEnv(); });
 
     /* ------------------------------------------------------------ toasts */
-    const toastEls = new Map();
+    // [P6] Decision (d): at most two cards, one per action (merged by group, reputation as
+    // a suffix), held while any screen or modal is open and released when the last closes.
+    const toastEls = new Map(); // id -> {n, rev}
     function toastNode(item) {
+      const lines = cardLines(item);
+      const rep = repSuffix(item.reps);
       return el('div', { class: `hud-toast hud-toast-${item.kind}` },
         el('div', { class: 'hud-toast-icon' }, icon(item.icon, 18)),
         el('div', { class: 'hud-toast-body' },
           item.title ? el('b', item.title) : null,
-          item.text ? el('span', item.text) : null),
+          lines.map((t) => el('span', t)),
+          rep ? el('small', { class: 'hud-toast-rep' }, icon('reputation', 11), el('span', rep)) : null),
         item.xp && item.kind !== 'xp' ? el('em', { class: 'hud-toast-bonus' }, `+${item.xp} XP`) : null);
     }
     function dismissNode(n) {
       n.classList.add('out');
       setTimeout(() => n.remove(), 450);
     }
+    /** Make the DOM match the stack's visible cards; sounds for cards that just came up. */
+    function syncToasts(res) {
+      const live = new Set(toasts.visible.map((i) => i.id));
+      for (const [id, rec] of toastEls) if (!live.has(id)) { dismissNode(rec.n); toastEls.delete(id); }
+      for (const item of toasts.visible) {
+        const rec = toastEls.get(item.id);
+        if (rec && rec.rev === item.rev) continue;
+        const fresh = toastNode(item);
+        if (rec) { rec.n.replaceWith(fresh); fresh.classList.add('bump'); } else toastRoot.appendChild(fresh);
+        toastEls.set(item.id, { n: fresh, rev: item.rev });
+      }
+      for (const item of res?.shown || []) {
+        const snd = toastSound(item.kind);
+        if (snd) sound(snd);
+        if (item.kind === 'discovery' || item.kind === 'journal') wantHint('journal', 6);
+      }
+    }
+    const screenOpen = () => { try { return !!ctx.ui?.isOpen?.(); } catch { return false; } };
     bus.on('toast', (t) => {
       if (!t) return;
-      const { item, merged, evicted } = toasts.push(t, nowT());
-      for (const e of evicted) { const n = toastEls.get(e.id); if (n) { dismissNode(n); toastEls.delete(e.id); } }
-      const fresh = toastNode(item);
-      const old = toastEls.get(item.id);
-      if (old) { old.replaceWith(fresh); fresh.classList.add('bump'); } else toastRoot.appendChild(fresh);
-      toastEls.set(item.id, fresh);
-      if (!merged) { const snd = toastSound(item.kind); if (snd) sound(snd); }
-      if (item.kind === 'discovery' || item.kind === 'journal') wantHint('journal', 6);
+      if (screenOpen() && !toasts.held) toasts.setHeld(true, nowT());
+      syncToasts(toasts.push(t, nowT()));
     });
+    bus.on('ui:open', () => syncToasts(toasts.setHeld(true, nowT())));
+    bus.on('ui:close', (d) => { if (d?.anyOpen === false || !screenOpen()) syncToasts(toasts.setHeld(false, nowT())); });
+    function tickToasts() {
+      const res = toasts.tick(nowT());
+      if (res.gone.length || res.shown.length) syncToasts(res);
+    }
 
     /* ------------------------------------------------------------ hints */
     let lastHint = '';
@@ -498,6 +556,7 @@ export default {
     // Talking to Finn counts as finding his stall.
     bus.on('net:dialog', (d) => { if (d?.npc === 'finn' && hints.wasShown('finn')) { hints.complete('finn'); wanted.delete('finn'); } });
     bus.on('game:start', () => wantHint('movement', 2.5));
+    installGuidance(ctx, { hints: () => hints, wantHint, wanted, renderHint }); // [P1 hook] per-adventure hint memory, Mara first, Q, evening/dark/nest notes
 
     /* ------------------------------------------------------------ frame update */
     function updateCompass(now) {
@@ -573,7 +632,9 @@ export default {
         const alpha = clues.alpha(e, now);
         const shown = mine ? (pinned || ctx.soundring.followLive ? 1 : 0.72) : alpha; // dimmed between its calls
         if (rec.alpha !== shown) { rec.alpha = shown; rec.n.style.opacity = String(shown); }
-        rec.arrow.style.transform = `rotate(${arrowDegrees(e.clue.bearing, yaw)}deg)`;
+        // [P2 hook] the followed voice points from where the player stands now (soundring re-derives it from its clue)
+        const fb = mine ? ctx.soundring?.followBearing : null;
+        rec.arrow.style.transform = `rotate(${arrowDegrees(fb ?? e.clue.bearing, yaw)}deg)`;
         // highlight the card of the voice the player is facing
         const facing = ctx.soundring?.facingId === id;
         if (rec.facing !== facing) { rec.facing = facing; rec.n.classList.toggle('sr-facing', facing); }
@@ -655,10 +716,7 @@ export default {
       }
       const key = (hints.active?.id || '') + level + (state.settings?.hints !== false);
       if (key !== lastHint) { lastHint = key; renderHint(); }
-      for (const gone of toasts.expire(now)) {
-        const n = toastEls.get(gone.id);
-        if (n) { dismissNode(n); toastEls.delete(gone.id); }
-      }
+      tickToasts();
     }
 
     // initial paint

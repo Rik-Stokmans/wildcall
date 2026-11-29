@@ -10,17 +10,28 @@ import (
 // Photo-scoring tuning (spec §13.2; contract §3.3.5).
 //
 // Five sub-scores 0..100 for the best subject, a weighted mean, a behaviour bonus,
-// then two caps: the weakest of focus / visibility (a blurred or hidden bird is not
-// rescued by nice light) and the camera itself (40 + 60·CamQuality: the starter
-// camera, CamQuality 0.5, tops out at 70 = three stars).
+// then two caps (phase 3, decision (a)): the weak link - the weakest of focus,
+// visibility, light and apparent size (a blurred, hidden, dark or speck-sized bird is
+// not rescued by the other terms) - and the camera itself (40 + 60·CamQuality: the
+// starter camera, CamQuality 0.6, tops out at 76 = four stars for a perfect shot).
+//
+// Size is graded as the player saw it: the client draws small birds larger than life
+// (web/js/birds/visibility.js exaggeration) and sends that enlargement as
+// Photo.ApparentScale, so the frame the player composed and the stars agree.
 const (
 	photoDefaultFOV    = 40  // vertical degrees assumed when the photo carries none
 	photoDefaultAspect = 1.6 // width / height assumed when the photo carries none
 	photoMaxSubjects   = 6
 
-	// A bird counts as "in the photo" from this visibility and frame share.
+	// A bird counts as "in the photo" from this visibility and frame share (of the
+	// apparent size: what the player saw). Smaller is "too small to show" - about
+	// 7 px of the 360-px photo.
 	photoMinVisible = 0.12
-	photoMinSize    = 0.008 // fraction of frame height
+	photoMinSize    = 0.02 // fraction of frame height
+
+	// Photo.ApparentScale is clamped to this range (1 = drawn true to size).
+	apparentScaleMin = 1
+	apparentScaleMax = 3
 
 	weightFocus       = 0.25
 	weightComposition = 0.20
@@ -40,7 +51,7 @@ const (
 	idealSizeMin  = 0.12 // ideal subject size: 12–45 % of frame height
 	idealSizeMax  = 0.45
 	smallSizeBase = 0.2 // size score of a vanishingly small subject
-	compStatBonus = 15  // points added at Stats.Composition 1
+	compStatBonus = 100 // composition points per 1.0 of Stats.Composition (0.15 = +15 points)
 
 	// Distance: full marks from distFullSize of frame height, (size/full)^distCurve below.
 	distFullSize   = 0.10
@@ -64,8 +75,15 @@ const (
 	behaviorBonus = 3  // points for catching an uncommon behaviour
 	momentPoints  = 10 // extra points at Stats.MomentBonus 1
 
-	weakLinkBase  = 25 // score ≤ weakLinkBase + weakLinkSlope × min(focus, visibility)
+	// score ≤ weakLinkBase + weakLinkSlope × min(focus, visibility, lighting, sizeTerm).
+	// sizeTerm = weakLinkFull · min(1, size / sizeFullAt): from 15 % of the frame height
+	// size no longer limits the score; a 3-px speck tops out at one star.
+	weakLinkBase  = 25
 	weakLinkSlope = 1.5
+	weakLinkFull  = (100 - weakLinkBase) / weakLinkSlope // the term at which the cap reaches 100
+	sizeFullAt    = 0.15
+
+	capNoteMin = 75 // the "better glass" note only when the shot itself earned four stars
 
 	camCapBase  = 40 // score ≤ camCapBase + camCapRange × CamQuality
 	camCapRange = 60
@@ -105,7 +123,8 @@ type PhotoScore struct {
 	// player has identified the species (rarity is never announced early); the
 	// session may add it on a later identification.
 	Rare bool
-	// Capped: the camera's quality limited the score.
+	// Capped: the camera's quality limited a shot that itself earned four stars
+	// (the "better glass" note is shown only then).
 	Capped bool
 }
 
@@ -145,6 +164,8 @@ func ScorePhotoWith(c *Context, ph proto.Photo, birds []core.BirdState, nests []
 		rank float32
 	}
 	var subs []subject
+	scale := clamp(ph.ApparentScale, apparentScaleMin, apparentScaleMax)
+	tooSmall := 0 // birds in the frame and in sight, but too small to show
 	for _, b := range birds {
 		sp := c.SpeciesAt(b.Species)
 		if sp == nil {
@@ -162,9 +183,13 @@ func ScorePhotoWith(c *Context, ph proto.Photo, birds []core.BirdState, nests []
 		if b.Act.Airborne() && sp.Look.Wingspan*wingspanShare > extent {
 			extent = sp.Look.Wingspan * wingspanShare
 		}
-		size := extent / (2 * depth * cam.tanV)
+		size := extent / (2 * depth * cam.tanV) * scale
 		vis := sightline(c, eye, b, sp)
-		if vis < photoMinVisible || size < photoMinSize {
+		if vis < photoMinVisible {
+			continue
+		}
+		if size < photoMinSize {
+			tooSmall++
 			continue
 		}
 		off := maxf(absf(x), absf(y))
@@ -176,7 +201,11 @@ func ScorePhotoWith(c *Context, ph proto.Photo, birds []core.BirdState, nests []
 	}
 	out.Nests = photoNests(c, cam, eye, nests)
 	if len(subs) == 0 && len(out.Nests) == 0 {
-		out.Notes = []string{"No bird in the frame - but a pleasant view all the same."}
+		if tooSmall > 0 {
+			out.Notes = []string{NoteTooSmall}
+		} else {
+			out.Notes = []string{NoteNoBird}
+		}
 		return out
 	}
 	sort.SliceStable(subs, func(i, j int) bool {
@@ -257,13 +286,10 @@ func ScorePhotoWith(c *Context, ph proto.Photo, birds []core.BirdState, nests []
 	if len(out.Nests) > 0 {
 		score += nestPhotoBonus
 	}
-	weak := float32(m.Focus)
-	if m.Visibility < m.Focus {
-		weak = float32(m.Visibility)
-	}
-	score = minf(score, weakLinkBase+weakLinkSlope*weak)
+	score = minf(score, weakLinkCap(m.Focus, m.Visibility, m.Lighting, mSize))
 	if limit := camCapBase + camCapRange*clamp01(st.CamQuality); score > limit {
-		score, out.Capped = limit, true
+		out.Capped = score >= capNoteMin
+		score = limit
 	}
 	m.Score = pct(score)
 	m.Stars = starsFor(m.Score)
@@ -303,6 +329,23 @@ func goldenHour(env core.Env) bool {
 		env.Rain < goldenMaxRain && env.Cloud < goldenMaxCld
 }
 
+// Feedback for a frame without a subject.
+const (
+	NoteNoBird   = "No bird in the frame - but a pleasant view all the same."
+	NoteTooSmall = "A bird is in the frame, but too small to show: zoom in or get closer"
+)
+
+// weakLinkCap is the most a photo can score given its weakest part: focus,
+// visibility, light and the subject's apparent size. Golden hour is never limited
+// (its lighting is at least goldenFloor); a night frame (lighting below ~20) tops
+// out at two stars.
+func weakLinkCap(focus, visibility, lighting int, size float32) float32 {
+	weak := minf(float32(focus), float32(visibility))
+	weak = minf(weak, float32(lighting))
+	weak = minf(weak, weakLinkFull*clamp01(size/sizeFullAt))
+	return weakLinkBase + weakLinkSlope*weak
+}
+
 func distanceScore(size float32) float32 {
 	s := minf(pow32(size/distFullSize, distCurve), 1)
 	if size > distCropStart {
@@ -335,7 +378,7 @@ func photoNotes(s PhotoScore, ph proto.Photo, env core.Env, act core.BirdAct, go
 	}
 	switch {
 	case m.Focus < 40 && ph.Shake > 0.5:
-		add("Camera shake blurred the shot - brace, crouch or breathe out first")
+		add("Camera shake blurred the shot - brace, crouch, sit or stand still a moment first")
 	case m.Focus < 40:
 		add("Out of focus - give the lens a moment")
 	case m.Focus < 70 && ph.Shake > 0.4:

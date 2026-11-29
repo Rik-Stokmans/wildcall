@@ -9,7 +9,9 @@
 import * as THREE from 'three';
 import { createBus } from './core/bus.js';
 import { createNet } from './core/net.js';
-import { createState } from './core/state.js';
+import { createState, loadSettings } from './core/state.js';
+import { createStore, adventureIdOf } from './core/store.js';
+import { probeWanted, createProbe } from './core/quality-probe.js';
 import { createInput } from './core/input.js';
 import { createUI } from './core/ui.js';
 
@@ -51,9 +53,55 @@ function fatal(err) {
   bootStatus.textContent = String(err?.message || err);
 }
 
+/** The desktop shell's bridge (desktop/src/preload.js), or null in a plain browser. */
+const desktop = window.wildcallDesktop || null;
+
+/** Forward a message to the desktop log when the shell offers one (P8: wildcallDesktop.log). */
+function desktopLog(level, message) {
+  try { desktop?.log?.(level, String(message).slice(0, 4000)); } catch { /* never let logging break the game */ }
+}
+
+/** A persistent paper card when the connection to the engine is lost, with "Reconnect". */
+function showConnectionLost() {
+  if (document.getElementById('conn-lost')) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'conn-lost';
+  wrap.className = 'conn-lost';
+  wrap.setAttribute('role', 'alertdialog');
+  wrap.setAttribute('aria-modal', 'true');
+  const card = document.createElement('div');
+  card.className = 'conn-lost-card';
+  const title = document.createElement('div');
+  title.className = 'conn-lost-title';
+  title.textContent = 'The forest has gone quiet';
+  const text = document.createElement('div');
+  text.className = 'conn-lost-text';
+  text.textContent = 'Wildcall lost its connection to the game. Your adventure is saved as you play.';
+  const btn = document.createElement('button');
+  btn.className = 'conn-lost-btn';
+  btn.type = 'button';
+  btn.textContent = 'Reconnect';
+  btn.addEventListener('click', () => { btn.disabled = true; btn.textContent = 'Reconnecting…'; location.reload(); });
+  card.append(title, text, btn);
+  wrap.append(card);
+  document.body.appendChild(wrap);
+  try { if (document.pointerLockElement) document.exitPointerLock(); } catch { /* ignore */ }
+  btn.focus();
+}
+
 async function boot() {
   const bus = createBus();
-  const state = createState(bus);
+  // ctx.store: settings and per-adventure memory that survive the desktop app's random
+  // port (core/store.js). Bound to the adventure on every welcome, before any module.
+  const store = createStore({ bus });
+  bus.on('net:welcome', (w) => {
+    store.bindAdventure(adventureIdOf(w), { seed: w?.world?.seed ?? w?.seed, hasSave: !!w?.hasSave });
+  });
+  const savedSettings = loadSettings(store);
+  const state = createState(bus, store);
+  // The app version (desktop shell) and engine build, for the title screen and bug
+  // reports: state.app = {version, build, desktop, platform}.
+  state.app = { version: desktop?.version || '', build: '', desktop: !!desktop, platform: desktop?.platform || '' };
   const input = createInput(bus, state, canvas);
   const net = createNet(bus);
   const ui = createUI(bus, state, input);
@@ -86,7 +134,7 @@ async function boot() {
   const captureCanvas = document.createElement('canvas');
   const ctx = {
     THREE, renderer, scene, camera, canvas,
-    bus, net, state, input, ui,
+    bus, net, state, input, ui, store,
     /** Seconds since boot (monotonic, paused never). */
     time: 0,
     /** Shorthand for the current core.Stats ({} before welcome). */
@@ -152,16 +200,25 @@ async function boot() {
   net.on('error', (e) => { console.warn('[server]', e.msg); bus.emit('toast', { kind: 'warn', title: e.msg, text: '' }); });
   net.on('toast', (t) => bus.emit('toast', t));
   bus.on('net:close', () => {
-    if (state.mode !== 'boot') bus.emit('toast', { kind: 'warn', title: 'Connection lost', text: 'Reload the page to reconnect.' });
+    if (state.mode !== 'boot') showConnectionLost();
   });
+  // A module that failed to load (or a frame error) is reported to the console and the
+  // desktop log, so a tester has something to send.
+  bus.on('module:error', ({ path, error } = {}) => {
+    console.error(`[module:error] ${path}`, error);
+    desktopLog('error', `module ${path} failed: ${error}`);
+  });
+  window.addEventListener('error', (e) => desktopLog('error', `${e.message} at ${e.filename}:${e.lineno}`));
+  window.addEventListener('unhandledrejection', (e) => desktopLog('error', `unhandled rejection: ${e.reason?.stack || e.reason}`));
 
-  setBoot('Reaching the server…');
+  setBoot('Waking the forest…');
   const welcomed = new Promise((resolve) => bus.once('net:welcome', resolve));
   await net.connect();
   const params = new URLSearchParams(location.search);
   net.send('hello', { name: 'Naturalist', newGame: false });
   const welcome = await welcomed;
   state.applyWelcome(welcome);
+  state.app.build = welcome.build || '';
   setBoot('Growing the forest…');
   bus.emit('welcome', welcome);
   bus.emit('profile', state.profile);
@@ -174,10 +231,24 @@ async function boot() {
   ]);
 
   // --- frame loop ---------------------------------------------------------
+  // First-run quality probe (core/quality-probe.js): 5 s of frame rate in play.
+  let probe = probeWanted({ savedSettings, probeRecord: store.machine.get('qualityProbe'), params }) ? createProbe() : null;
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min((now - last) / 1000, 0.1);
+    const raw = (now - last) / 1000;
+    const dt = Math.min(raw, 0.1);
     last = now;
+    if (probe) {
+      const r = probe.feed(raw, state.mode === 'play' && !document.hidden);
+      if (r) {
+        probe = null;
+        store.machine.set('qualityProbe', { fps: r.fps, switched: r.low, at: new Date().toISOString() });
+        if (r.low && state.settings.quality !== 'low') {
+          state.setSetting('quality', 'low');
+          bus.emit('toast', { kind: 'info', title: 'Graphics set to Low', text: 'So the forest runs smoothly here. You can change it in Settings.', icon: 'settings' });
+        }
+      }
+    }
     ctx.time += dt;
     for (const m of modules) {
       if (m.update) { try { m.update(dt, ctx); } catch (err) { reportOnce(m, 'update', err); } }
@@ -194,6 +265,7 @@ async function boot() {
     if (reported.has(key)) return;
     reported.add(key);
     console.error(`[frame] ${m.name}.${phase} threw`, err);
+    desktopLog('error', `[frame] ${m.name}.${phase} threw: ${err?.stack || err}`);
   }
   requestAnimationFrame(frame);
 

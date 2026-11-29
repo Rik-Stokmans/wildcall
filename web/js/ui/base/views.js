@@ -17,8 +17,13 @@ export function modChip(key, value) {
     el('span', { class: 'base-mod-val' }, formatMod(key, value)));
 }
 
+/** True when a change shows as nothing in its display units ("0", "0%"): such rows are hidden. */
+export function readsAsZero(key, value) {
+  return Math.abs(Number(value) || 0) <= 1e-6 || /^[−+]?0(\D|$)/.test(formatMod(key, value));
+}
+
 export function modChips(mods) {
-  const entries = Object.entries(mods || {}).filter(([, v]) => Math.abs(v) > 1e-6);
+  const entries = Object.entries(mods || {}).filter(([k, v]) => !readsAsZero(k, v));
   if (!entries.length) return null;
   return el('div', { class: 'base-mods' }, entries.map(([k, v]) => modChip(k, v)));
 }
@@ -38,6 +43,7 @@ export function prosCons(item) {
 
 /** Rows "Stability  35% → 25%  −10%" coloured by whether the change helps. */
 export function deltaRows(deltas, fmt) {
+  deltas = deltas.filter((d) => !readsAsZero(d.key, d.delta));
   if (!deltas.length) return el('div', { class: 'base-muted' }, 'No difference in stats.');
   return el('div', { class: 'base-deltas' }, deltas.map((d) => {
     const good = statIsGood(d.key, d.delta);
@@ -90,7 +96,7 @@ export function itemDetail(item, opts = {}) {
     itemTitle(item),
     el('p', { class: 'base-desc' }, item.desc || ''),
     prosCons(item),
-    Object.keys(item.mods || {}).length ? el('div', { class: 'base-block' }, el('div', { class: 'base-block-label' }, 'Stat changes'), modChips(item.mods)) : null,
+    modChips(item.mods) ? el('div', { class: 'base-block' }, el('div', { class: 'base-block-label' }, 'Stat changes'), modChips(item.mods)) : null,
     opts.extra || null);
 }
 

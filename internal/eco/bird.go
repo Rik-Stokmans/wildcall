@@ -247,6 +247,7 @@ func (s *Sim) stepBird(b *bird, idx int32, dt float32) {
 	if timed[b.mode] {
 		b.timer -= dt
 	}
+	s.wakeAtDusk(b, p)
 	if b.moving {
 		s.advance(b, p, dt)
 		if !b.alive {

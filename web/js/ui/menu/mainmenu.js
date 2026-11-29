@@ -4,6 +4,7 @@
 import { el, fill, icon, button, confirmDialog } from '../kit.js';
 import { saveSummary } from './logic.js';
 import { sfx } from './common.js';
+import { titleEntries, versionLine, newAdventureHello, parseCredits } from './shell-logic.js';
 
 const TAGLINE = 'Listen closer. Look further. Discover more.';
 
@@ -19,7 +20,10 @@ export function createMainMenu(ctx, session) {
   const list = el('nav', { class: 'menu-main-list', 'aria-label': 'Main menu' });
   const summaryEl = el('div', { class: 'menu-continue-sub' });
   const newPanel = el('div', { class: 'menu-newgame', hidden: true });
-  const versionEl = el('div', { class: 'menu-version' });
+  const aboutPanel = el('div', { class: 'menu-newgame menu-about', hidden: true, role: 'dialog', 'aria-label': 'About Wildcall' });
+  const versionEl = el('div', { class: 'menu-version', title: 'Version and build: please mention it when you report a problem' });
+  // One calm line when the previous save could not be opened (welcome.saveNotice).
+  const noticeEl = el('p', { class: 'menu-save-notice', role: 'status', hidden: true });
 
   const wordmark = el('header', { class: 'menu-wordmark' },
     el('div', { class: 'menu-wordmark-mark' }, icon('bird', 30)),
@@ -27,7 +31,7 @@ export function createMainMenu(ctx, session) {
     el('div', { class: 'menu-wordmark-rule' }, el('span'), icon('feather', 16), el('span')),
     el('p', { class: 'menu-tagline' }, TAGLINE));
 
-  const column = el('div', { class: 'menu-main-column' }, wordmark, list, newPanel);
+  const column = el('div', { class: 'menu-main-column' }, wordmark, list, noticeEl, newPanel, aboutPanel);
   const root = el('div', { class: 'menu-root menu-main' }, el('div', { class: 'menu-main-shade' }), column, versionEl);
 
   /* --------------------------------------------------------------- actions */
@@ -47,7 +51,7 @@ export function createMainMenu(ctx, session) {
   }
 
   let busy = false;
-  async function beginNewAdventure(seedInput, beginBtn, status) {
+  async function beginNewAdventure(nameInput, seedInput, beginBtn, status) {
     if (busy) return;
     if (state.welcome?.hasSave) {
       const ok = await confirmDialog('Start a new adventure? The journal, gear and progress of your current adventure will be replaced.',
@@ -58,7 +62,7 @@ export function createMainMenu(ctx, session) {
     beginBtn.disabled = true;
     status.textContent = 'Growing a new world…';
     sfx(ctx, 'open');
-    const seed = seedInput.value.trim();
+    const hello = newAdventureHello(nameInput.value, seedInput.value);
     const failTimer = setTimeout(() => {
       busy = false; beginBtn.disabled = false; off();
       status.textContent = 'The forest is taking its time. You can try again.';
@@ -68,31 +72,39 @@ export function createMainMenu(ctx, session) {
       clearTimeout(failTimer);
       location.assign(location.pathname + '?play=1');
     });
-    net.send('hello', { name: state.profile?.name || 'Naturalist', newGame: true, seed });
+    net.send('hello', hello);
   }
 
   function toggleNewPanel(show) {
     newPanel.hidden = !show;
     if (show) {
+      aboutPanel.hidden = true;
       sfx(ctx, 'click');
       newPanel.querySelector('input')?.focus();
     }
   }
 
   function buildNewPanel() {
+    const nameInput = el('input', {
+      class: 'menu-seed', type: 'text', maxlength: 40, placeholder: 'Leave blank to skip',
+      'aria-label': 'Your name', spellcheck: 'false', autocomplete: 'off',
+    });
     const seedInput = el('input', {
       class: 'menu-seed', type: 'text', maxlength: 40, placeholder: 'Leave blank for a random world',
       'aria-label': 'World seed', spellcheck: 'false', autocomplete: 'off',
     });
     const status = el('div', { class: 'menu-newgame-status', 'aria-live': 'polite' });
-    const beginBtn = button('Begin', { variant: 'primary', icon: 'forward', onClick: () => beginNewAdventure(seedInput, beginBtn, status) });
-    seedInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') beginNewAdventure(seedInput, beginBtn, status);
-      if (e.key === 'Escape') { e.stopPropagation(); toggleNewPanel(false); list.querySelector('[data-id="new"]')?.focus(); }
-    });
+    const beginBtn = button('Begin', { variant: 'primary', icon: 'forward', onClick: () => beginNewAdventure(nameInput, seedInput, beginBtn, status) });
+    for (const input of [nameInput, seedInput]) {
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') beginNewAdventure(nameInput, seedInput, beginBtn, status);
+        if (e.key === 'Escape') { e.stopPropagation(); toggleNewPanel(false); list.querySelector('[data-id="new"]')?.focus(); }
+      });
+    }
     fill(newPanel,
       el('h2', { class: 'menu-newgame-title' }, 'A new adventure'),
-      el('label', { class: 'menu-newgame-field' }, el('span', 'World seed (optional)'), seedInput),
+      el('label', { class: 'menu-newgame-field' }, el('span', 'Your name (optional)'), nameInput),
+      el('label', { class: 'menu-newgame-field menu-newgame-field-gap' }, el('span', 'World seed (optional)'), seedInput),
       el('p', { class: 'menu-newgame-note' }, 'Every seed grows a different world: its own forests, marshes and hidden places. Share a seed to explore the same one together.'),
       status,
       el('div', { class: 'menu-newgame-actions' },
@@ -107,31 +119,85 @@ export function createMainMenu(ctx, session) {
       el('span', { class: 'menu-main-btn-text' }, text, extra?.sub || null));
   }
 
+  // [P8] What each title entry shows and does; the order and which appear come from
+  // titleEntries (shell-logic.js): before any adventure exists only New Adventure,
+  // Settings, About and Quit.
+  const ENTRIES = {
+    continue: ['Continue', 'play', () => startPlaying()],
+    new: ['New Adventure', 'plus', () => { buildNewPanelIfNeeded(); toggleNewPanel(newPanel.hidden); }],
+    journal: ['Journal', 'journal', () => openOver('journal', {})],
+    equipment: ['Equipment', 'backpack', () => openOver('menu', { tab: 'equipment' })],
+    skills: ['Skills', 'skillpoint', () => openOver('menu', { tab: 'skills' })],
+    map: ['Map', 'map', () => openOver('map', {})],
+    quests: ['Quests', 'quest', () => openOver('quests', {})],
+    collection: ['Collection', 'feather', () => openOver('collection', {})],
+    settings: ['Settings', 'settings', () => openOver('menu', { tab: 'settings' })],
+    about: ['About', 'info', () => toggleAbout(aboutPanel.hidden)],
+    quit: ['Quit', 'close', () => { sfx(ctx, 'close'); desktop()?.quit?.(); }],
+  };
+
   function render() {
     const welcome = state.welcome;
     const hasSave = !!welcome?.hasSave;
     const sum = hasSave ? saveSummary(state.profile, state.ranks, welcome) : null;
-    versionEl.textContent = welcome?.version ? `v${welcome.version}` : '';
-    const items = [];
-    if (hasSave && sum) {
+    versionEl.textContent = versionLine(state.app, welcome);
+    noticeEl.textContent = welcome?.saveNotice || '';
+    noticeEl.hidden = !welcome?.saveNotice;
+    if (sum) {
       fill(summaryEl,
-        el('span', `Level ${sum.level} ${sum.rank}`),
-        el('span', `${sum.species} species`),
-        el('span', `Day ${sum.day}`),
+        el('span', { class: 'menu-continue-row' },
+          el('span', `Level ${sum.level} ${sum.rank}`),
+          el('span', `${sum.species} species`),
+          el('span', `Day ${sum.day}`)),
+        // The seed on its own line: it can be long, and it is a different kind of fact.
         sum.seed ? el('span', { class: 'menu-continue-seed' }, `Seed: ${sum.seed}`) : null);
-      items.push(entry('continue', 'Continue', 'play', startPlaying, { primary: true, sub: summaryEl }));
     }
-    items.push(entry('new', 'New Adventure', 'plus', () => { buildNewPanelIfNeeded(); toggleNewPanel(newPanel.hidden); }));
-    items.push(
-      entry('journal', 'Journal', 'journal', () => openOver('journal', {})),
-      entry('equipment', 'Equipment', 'backpack', () => openOver('menu', { tab: 'equipment' })),
-      entry('skills', 'Skills', 'skillpoint', () => openOver('menu', { tab: 'skills' })),
-      entry('map', 'Map', 'map', () => openOver('map', {})),
-      entry('quests', 'Quests', 'quest', () => openOver('quests', {})),
-      entry('collection', 'Collection', 'feather', () => openOver('collection', {})),
-      entry('settings', 'Settings', 'settings', () => openOver('menu', { tab: 'settings' })));
-    if (desktop()) items.push(entry('quit', 'Quit', 'close', () => { sfx(ctx, 'close'); desktop().quit?.(); }));
-    fill(list, items);
+    fill(list, titleEntries({ hasSave: hasSave && !!sum, desktop: !!desktop() }).map(({ id, primary }) => {
+      const [text, iconName, onClick] = ENTRIES[id];
+      return entry(id, text, iconName, onClick, { primary, sub: id === 'continue' ? summaryEl : null });
+    }));
+  }
+
+  /* ----------------------------------------------------------------- about */
+
+  let aboutBuilt = false;
+  function toggleAbout(show) {
+    aboutPanel.hidden = !show;
+    if (!show) return;
+    newPanel.hidden = true;
+    sfx(ctx, 'click');
+    if (!aboutBuilt) { aboutBuilt = true; buildAbout(); }
+    aboutPanel.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  // Who made what: the version (for bug reports), the bird recordings (most are
+  // CC BY-SA, which asks for visible attribution) and the Three.js licence.
+  function buildAbout() {
+    const credits = el('div', { class: 'menu-about-credits' }, el('p', { class: 'menu-newgame-note' }, 'Loading the credits…'));
+    const licence = el('pre', { class: 'menu-about-licence' }, '');
+    const close = button('Close', { variant: 'ghost', onClick: () => { toggleAbout(false); list.querySelector('[data-id="about"]')?.focus(); } });
+    fill(aboutPanel,
+      el('h2', { class: 'menu-newgame-title' }, 'About Wildcall'),
+      el('p', { class: 'menu-about-version' }, versionLine(state.app, state.welcome)),
+      el('p', { class: 'menu-newgame-note' }, 'A cozy birdwatching game by Rik Stokmans. Everything runs on your own computer; nothing is sent anywhere.'),
+      el('h3', { class: 'menu-about-head' }, 'Bird recordings'),
+      el('p', { class: 'menu-about-small' }, 'Every bird sound is an excerpt of a recording by the person named, used under the licence shown (share-alike licences keep the excerpts under the same licence).'),
+      credits,
+      el('h3', { class: 'menu-about-head' }, 'Three.js'),
+      licence,
+      el('div', { class: 'menu-newgame-actions' }, close));
+    aboutPanel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); toggleAbout(false); list.querySelector('[data-id="about"]')?.focus(); }
+    });
+    const text = (url) => fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))));
+    text('/birdsong/CREDITS.md').then((md) => {
+      const sections = parseCredits(md);
+      fill(credits, sections.map((sec) => el('section', { class: 'menu-about-species' },
+        el('h4', sec.title),
+        sec.items.map((it) => el('p', { title: [it.file, it.url].filter(Boolean).join('  ') }, it.text)))));
+    }).catch(() => fill(credits, el('p', { class: 'menu-newgame-note' }, 'The credits file is missing from this build (birdsong/CREDITS.md).')));
+    text('/vendor/THREE-LICENSE').then((t) => { licence.textContent = t.trim(); })
+      .catch(() => { licence.textContent = 'Three.js is released under the MIT licence.'; });
   }
 
   let panelBuilt = false;
@@ -140,7 +206,7 @@ export function createMainMenu(ctx, session) {
   // Arrow-key navigation: Tab is reserved by the game's key map, so arrows (and Home/End)
   // move between entries; Enter activates the focused one natively.
   root.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.tagName === 'INPUT' || aboutPanel.contains(e.target)) return;
     const btns = [...list.querySelectorAll('button')];
     if (!btns.length) return;
     const i = btns.indexOf(document.activeElement);
@@ -160,6 +226,7 @@ export function createMainMenu(ctx, session) {
     open() {
       toggleNewPanel(false);
       newPanel.hidden = true;
+      aboutPanel.hidden = true;
       render();
       off?.();
       off = bus.on('profile', () => { if (!busy) render(); });

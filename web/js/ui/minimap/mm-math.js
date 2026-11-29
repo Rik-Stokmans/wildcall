@@ -126,7 +126,7 @@ export function placeMarkers(markers, px, pz, yaw, rotate, scale, r) {
   for (const m of markers || []) {
     const p = worldToMini(m.x - px, m.z - pz, yaw, rotate, scale);
     const c = rimClamp(p.x, p.y, r);
-    if (c.clamped && m.type !== 'home') continue;
+    if (c.clamped && m.type !== 'home' && !m.rim) continue; // [P7] turn-in markers stay on the rim too
     out.push({ m, x: c.x, y: c.y, clamped: c.clamped, angle: c.angle, dist: Math.hypot(m.x - px, m.z - pz) });
   }
   // Draw order: places, people, quest targets, then the cabin on top.

@@ -359,3 +359,70 @@ func TestMixedFlockIsAnEpicDiscovery(t *testing.T) {
 		t.Fatalf("discovery %+v", rd)
 	}
 }
+
+// Phase 3 (P6): a reputation toast is titled with the faction's display name and
+// carries a group, so the client can attach it to the toast that caused it.
+func TestReputationToastUsesTheDisplayName(t *testing.T) {
+	h := newHarness(t, false)
+	h.take()
+	h.s.deedRep(content.FactionRangers, "place", "display-name", 1, "a place on the rangers' map")
+	var got []proto.Toast
+	for _, m := range h.take() {
+		if m.T != proto.SToast {
+			continue
+		}
+		var to proto.Toast
+		if err := json.Unmarshal(m.D, &to); err != nil {
+			t.Fatal(err)
+		}
+		if to.Kind == "rep" {
+			got = append(got, to)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("rep toasts %d, want 1", len(got))
+	}
+	if got[0].Title != "Rangers" || got[0].Group != "rep:"+content.FactionRangers || !strings.HasPrefix(got[0].Text, "+1 ") {
+		t.Fatalf("rep toast %+v", got[0])
+	}
+	for _, f := range core.Factions {
+		if title := repToast(f, 2, "x").Title; title == "" || strings.ToLower(title[:1]) == title[:1] {
+			t.Fatalf("faction %q has a lowercase toast title %q", f, title)
+		}
+	}
+}
+
+// Phase 3 (P6): the first quest's beats give a quiet hint with the narrator off.
+func TestTutorialBeatSendsAQuietHint(t *testing.T) {
+	h := newHarness(t, false)
+	s := h.s
+	s.p.Quests[content.TutorialQuest] = &proto.QuestState{Status: content.StatusActive, Progress: map[string]int{}}
+	h.take()
+	hints := func() (n int, last proto.Toast) {
+		for _, m := range h.take() {
+			if m.T != proto.SToast {
+				continue
+			}
+			var to proto.Toast
+			_ = json.Unmarshal(m.D, &to)
+			if to.Kind == "hint" {
+				n++
+				last = to
+			}
+		}
+		return
+	}
+	s.tutorialBeat("singer_heard")
+	n, to := hints()
+	if n != 1 || to.Title != TutorialSingerTag || to.Text == "" {
+		t.Fatalf("singer_heard hints %d %+v", n, to)
+	}
+	s.tutorialBeat("singer_heard")
+	if n, _ := hints(); n != 0 {
+		t.Fatal("the beat repeated")
+	}
+	s.tutorialBeat("singer_raised")
+	if n, _ := hints(); n != 1 {
+		t.Fatal("singer_raised gave no hint")
+	}
+}

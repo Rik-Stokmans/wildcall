@@ -14,7 +14,7 @@ import {
 } from './logic.js';
 import {
   logWall, plankWall, windowOn, doorFront, railing, stairs, crate, barrel, lantern,
-  mossOnRoof, snowOnRoof, signpost, foundation, woodpile, bench, reedClump, fern, cairn,
+  mossOnRoof, snowOnRoof, signpost, foundation, woodpile, bench, reedClump, fern, cairn, shingleRoof,
   IRON, ROPE, MOSS, SNOW, LEAF,
 } from './parts.js';
 
@@ -242,11 +242,13 @@ export function buildShop(b) {
   const { solid: s, glow: g, rand, pal } = b;
   const w = 3.4 + rand() * 0.4, d = 2.0;
   const wood = shadeHex(pal.wood, pal.shade);
+  const bark = shadeHex(mixHex(pal.dark, pal.wood, 0.4), pal.shade); // [P7] the counter in the bark palette
   const stripeA = 0x3f7a5a, stripeB = 0xf1e6c8;
-  // counter at the front, back frame, posts
-  s.block(w, 1.0, 0.6, wood, { x: 0, y: 0, z: -d / 2 + 0.3 });
-  s.block(w + 0.1, 0.08, 0.75, shadeHex(wood, 1.12), { x: 0, y: 1.0, z: -d / 2 + 0.3 });
-  for (let i = 0; i < 6; i++) s.block(0.03, 0.9, 0.02, shadeHex(wood, 0.8), { x: -w / 2 + (w / 6) * (i + 0.5), y: 0.05, z: -d / 2 - 0.01 });
+  // counter at the front (planked, with a worn top), back frame, posts
+  s.block(w, 1.0, 0.6, bark, { x: 0, y: 0, z: -d / 2 + 0.3 });
+  for (let i = 0; i < 3; i++) s.block(w + 0.1, 0.03, 0.25, shadeHex(wood, [1.08, 0.98, 1.03][i]), { x: 0, y: 1.0 + (i % 2) * 0.006, z: -d / 2 + 0.06 + i * 0.25 });
+  for (let i = 0; i < 6; i++) s.block(0.03, 0.9, 0.02, shadeHex(bark, 0.78), { x: -w / 2 + (w / 6) * (i + 0.5), y: 0.05, z: -d / 2 - 0.01 });
+  s.block(w + 0.06, 0.06, 0.05, shadeHex(bark, 0.8), { x: 0, y: 0.06, z: -d / 2 - 0.02 }); // kick board
   for (const x of [-w / 2 + 0.1, w / 2 - 0.1]) {
     s.block(0.14, 2.35, 0.14, pal.dark, { x, y: 0, z: -d / 2 + 0.05 });
     s.block(0.14, 2.6, 0.14, pal.dark, { x, y: 0, z: d / 2 - 0.1 });
@@ -267,7 +269,7 @@ export function buildShop(b) {
     const x = -w / 2 - 0.2 + ((w + 0.4) / stripes) * (i + 0.5);
     const hex = i % 2 ? stripeB : stripeA;
     s.box((w + 0.4) / stripes, 0.06, d + 0.9, hex, { x, y: 2.5, z: -0.2, rx: -0.22 });
-    s.cone(0.18, 0.22, hex, { x, y: 2.15, z: -d / 2 - 0.62, rx: Math.PI, seg: 4 });
+    s.ball(0.2, hex, { x, y: 2.07, z: -d / 2 - 0.6, sy: 0.55, sz: 0.16, rx: -0.22 }); // [P7] soft hanging scallops, not spikes
   }
   if (pal.snow) s.box(w + 0.3, 0.08, d + 0.8, SNOW, { x: 0, y: 2.57, z: -0.2, rx: -0.22 });
   // a sign board on top
@@ -279,18 +281,23 @@ export function buildShop(b) {
   const hangZ = -d / 2 + 0.1;
   const hang = (x, len) => s.beam([x, 2.3, hangZ], [x, 2.3 - len, hangZ], 0.015, ROPE);
   hang(-w / 2 + 0.6, 0.35);
-  for (const dx of [-0.07, 0.07]) s.cyl(0.05, 0.05, 0.18, 0x2e2e2e, { x: -w / 2 + 0.6 + dx, y: 1.86, z: hangZ, seg: 7 });
+  for (const dx of [-0.07, 0.07]) s.cyl(0.05, 0.055, 0.18, 0x3a3027, { x: -w / 2 + 0.6 + dx, y: 1.86, z: hangZ, seg: 12 });
   hang(w / 2 - 0.5, 0.3);
   lantern(s, g, w / 2 - 0.5, 1.85, hangZ, 0.15);
   hang(0.2, 0.25);
-  s.cyl(0.22, 0.22, 0.08, ROPE, { x: 0.2, y: 1.95, z: hangZ, rx: Math.PI / 2, seg: 10 });
+  s.cyl(0.2, 0.2, 0.07, ROPE, { x: 0.2, y: 1.95, z: hangZ, rx: Math.PI / 2, seg: 18 });
+  s.cyl(0.12, 0.12, 0.075, shadeHex(ROPE, 0.7), { x: 0.2, y: 1.95, z: hangZ, rx: Math.PI / 2, seg: 14 }); // the coil's hollow
   hang(-0.6, 0.2);
-  s.cyl(0.16, 0.24, 0.1, 0x7a6a3a, { x: -0.6, y: 2.0, z: hangZ, rx: 1.2, seg: 8 });
-  // on the counter: a brass scale, a ledger, a pair of binoculars on display
-  s.block(0.4, 0.06, 0.3, 0xe8dcc0, { x: -0.8, y: 1.08, z: -d / 2 + 0.3, ry: 0.2 });
+  s.cyl(0.16, 0.24, 0.1, 0x7a6a3a, { x: -0.6, y: 2.0, z: hangZ, rx: 1.2, seg: 14 });
+  hang(-w / 2 + 1.25, 0.32); // [P7] a second lantern, so the stall glows at dusk
+  lantern(s, g, -w / 2 + 1.25, 1.88, hangZ, 0.13);
+  // on the counter: a brass scale, a leather ledger, a pair of binoculars on display
+  s.block(0.42, 0.06, 0.32, 0x6a3e26, { x: -0.8, y: 1.06, z: -d / 2 + 0.3, ry: 0.2 });
+  s.block(0.38, 0.02, 0.28, 0xeee2c6, { x: -0.8, y: 1.12, z: -d / 2 + 0.3, ry: 0.2 });
   s.cyl(0.04, 0.06, 0.3, 0xc9a24a, { x: 0.9, y: 1.23, z: -d / 2 + 0.3 });
   s.cyl(0.14, 0.14, 0.03, 0xc9a24a, { x: 0.9, y: 1.38, z: -d / 2 + 0.3 });
-  for (const dx of [-0.06, 0.06]) s.cyl(0.045, 0.045, 0.16, 0x2e2e2e, { x: 0.15 + dx, y: 1.13, z: -d / 2 + 0.3, rx: Math.PI / 2, seg: 7 });
+  for (const dx of [-0.06, 0.06]) s.cyl(0.045, 0.05, 0.16, 0x3a3027, { x: 0.15 + dx, y: 1.13, z: -d / 2 + 0.3, rx: Math.PI / 2, seg: 12 });
+  s.block(0.06, 0.03, 0.08, 0x5a4a3a, { x: 0.15, y: 1.13, z: -d / 2 + 0.3 }); // the hinge
   // crates and a barrel beside the stall
   crate(s, w / 2 + 0.55, 0, -0.3, 0.6, wood, { ry: 0.2 });
   crate(s, w / 2 + 0.5, 0.6, -0.25, 0.45, shadeHex(wood, 1.1), { ry: 0.7 });
@@ -348,7 +355,7 @@ export function buildWatchtower(b) {
   const roofY = H + 2.25;
   for (const [sx, sz] of corners) s.block(0.14, roofY - H, 0.14, dark, { x: sx * (half + 0.05), y: H, z: sz * (half + 0.05) });
   const rise = T.top - roofY - 0.18;
-  s.gable(half * 2 + 0.8, half * 2 + 0.9, rise, roofY, pal.roof, { ends: false });
+  shingleRoof(s, half * 2 + 0.8, half * 2 + 0.9, rise, roofY, mixHex(pal.roof, 0x6b5440, 0.45), rand); // [P7] shingles, not a flat plane
   if (pal.snow) snowOnRoof(s, half * 2 + 0.8, half * 2 + 0.9, rise, roofY, 0.18);
   else if (isWoods(pal)) mossOnRoof(s, half * 2 + 0.8, half * 2 + 0.9, rise, roofY, rand, mossHex(pal), 6);
   // stair: stringers, treads, handrails; a landing post at the bottom
@@ -438,8 +445,9 @@ export function buildHide(b) {
   const { solid: s, rand, pal } = b;
   const L = hideLayout(b.poi.id);
   const { w, d, floor, wallH, slitY } = L;
-  const wood = shadeHex(mixHex(pal.wood, 0x6e6450, 0.3), pal.shade);
-  const seam = shadeHex(wood, 0.8);
+  // [P7] weathered silver-brown timber with clear seams, not a flat brown box
+  const wood = shadeHex(mixHex(pal.wood, 0x8f8674, 0.45), pal.shade);
+  const seam = shadeHex(wood, 0.66);
   // stilts down to the real ground, floor
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1]]) {
     const x = sx * (w / 2 - 0.15), z = sz * (d / 2 - 0.15);
@@ -460,8 +468,21 @@ export function buildHide(b) {
   plankWall(s, 'x', side, d / 2, yBot, yTop - yBot, wood, seam, { out: 1, c: doorW / 2 + side / 2 });
   s.block(doorW, yTop - yBot - 1.95, 0.16, wood, { x: 0, y: yBot + 1.95, z: d / 2 });
   for (const sx of [-1, 1]) {
-    s.block(0.16, wallH, d, shadeHex(wood, 0.96), { x: sx * w / 2, y: yBot, z: 0 });
-    s.box(0.16, 0.35, d, shadeHex(wood, 0.96), { x: sx * w / 2, y: yTop + 0.17, z: -d / 4, sy: 1 });
+    plankWall(s, 'z', d, sx * w / 2, yBot, wallH, shadeHex(wood, 0.94), seam, { out: sx });
+    s.box(0.16, 0.35, d, shadeHex(wood, 0.94), { x: sx * w / 2, y: yTop + 0.17, z: -d / 4, sy: 1 });
+    s.block(0.06, 0.1, d, seam, { x: sx * (w / 2 + 0.09), y: yBot + 0.9, z: 0 }); // a rail across the planks
+  }
+  // brushwood screening: ferny bundles and low leafy clumps along the front and sides,
+  // below the slit, so the hide melts into the bank
+  for (let i = 0; i < 7; i++) {
+    const x = -w / 2 + 0.2 + (i + rand() * 0.5) * ((w - 0.4) / 7);
+    const z = -d / 2 - 0.35 - rand() * 0.2;
+    fern(s, x, b.ground(x, z), z, 0.75 + rand() * 0.3, rand, rand() < 0.5 ? 0x4f7a36 : 0x5e8a3e);
+    if (i % 2 === 0) s.ball(0.26 + rand() * 0.1, rand() < 0.5 ? 0x5f7a3a : 0x6f8a44, { x: x + 0.2, y: b.ground(x, z) + 0.18, z, sx: 1.2, sy: 0.75, sz: 0.8 });
+  }
+  for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) {
+    const x = sx * (w / 2 + 0.35), z = -d / 2 + 0.4 + i * (d / 2);
+    fern(s, x, b.ground(x, z), z, 0.7 + rand() * 0.3, rand, 0x56803a);
   }
   // shed roof sloping to the back, with turf/grass camouflage
   const slope = Math.atan2(0.35, d + 0.6);
@@ -477,6 +498,18 @@ export function buildHide(b) {
   s.block(w - 0.5, 0.06, 0.35, shadeHex(wood, 1.12), { x: 0, y: floor + 0.45, z: -d / 2 + 0.9 });
   for (const x of [-w / 2 + 0.4, w / 2 - 0.4]) s.block(0.07, 0.45, 0.3, seam, { x, y: floor, z: -d / 2 + 0.9 });
   s.block(0.8, 0.55, 0.02, 0xefe6d0, { x: w / 2 - 0.09, y: floor + 1.1, z: 0.3, ry: Math.PI / 2 });
+  // [P7] a framed doorway with a half-open plank door and a little roof over it
+  const frame = shadeHex(pal.dark, 1.08);
+  for (const sx of [-1, 1]) s.block(0.12, 2.0, 0.2, frame, { x: sx * (doorW / 2 + 0.03), y: yBot, z: d / 2 + 0.02 });
+  s.block(doorW + 0.3, 0.12, 0.22, frame, { x: 0, y: yBot + 1.95, z: d / 2 + 0.02 });
+  const hx = -doorW / 2 + 0.05, open = 1.95, dw = doorW - 0.08; // folded back, clear of the ramp
+  s.block(dw, 1.86, 0.06, shadeHex(wood, 1.08), { x: hx + Math.cos(open) * dw / 2, y: yBot + 0.04, z: d / 2 + 0.06 + Math.sin(open) * dw / 2, ry: -open });
+  for (const t of [0.35, 1.45]) s.block(dw * 0.9, 0.08, 0.07, seam, { x: hx + Math.cos(open) * dw / 2, y: yBot + t, z: d / 2 + 0.08 + Math.sin(open) * dw / 2, ry: -open });
+  s.box(doorW + 0.9, 0.08, 1.0, pal.roof, { x: 0, y: yTop + 0.02, z: d / 2 + 0.45, rx: 0.32 });
+  for (const sx of [-1, 1]) s.beam([sx * (doorW / 2 + 0.3), yTop - 0.5, d / 2 + 0.05], [sx * (doorW / 2 + 0.3), yTop - 0.05, d / 2 + 0.8], 0.07, frame);
+  // dark corner posts and a fascia under the front eave give the box its edges
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) s.block(0.18, wallH + 0.25, 0.18, frame, { x: sx * (w / 2 + 0.02), y: yBot, z: sz * (d / 2 + 0.02) });
+  s.block(w + 0.5, 0.16, 0.08, frame, { x: 0, y: frontTop - 0.04, z: -d / 2 - 0.42 });
   // access ramp at the back
   const ramp = L.surfaces[1];
   s.beam([0, floor - 0.05, ramp.z0], [0, -0.05, ramp.z1], 0.08, shadeHex(wood, 1.05), { w: 1.1, d: 0.08 });
@@ -559,7 +592,7 @@ export function buildCamp(b) {
 export function buildViewpoint(b) {
   const { solid: s, rand, pal } = b;
   // the bench faces the view (local −Z); a cairn marks the spot
-  bench(s, 0.6, b.ground(0.6, 0), 0, 0, shadeHex(pal.wood, pal.shade), { len: 1.6 });
+  bench(s, 0.6, b.ground(0.6, 0), 0, 0, shadeHex(mixHex(pal.wood, 0x7d7464, 0.45), pal.shade), { len: 1.6 }); // [P7] weathered wood
   cairn(s, -1.4, b.ground(-1.4, 0.4), 0.4, 1.2 + rand() * 0.5, rand, pal.stone);
   for (let i = 0; i < 4; i++) {
     const a = rand() * 6.28, r = 2 + rand() * 1.5;

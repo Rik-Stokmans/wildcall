@@ -186,14 +186,19 @@ vec3 bumpW = vec3(0.0);
   float edge = grass * (1.0 - grass) * 4.0;
   col = mix(col, grassField(col * vec3(0.85, 1.12, 0.8)), edge * smoothstep(0.45, 0.75, tNoise(p * 0.9 + 2.0)) * 0.5 * (1.0 - wF));
 
-  // Steep ground: bands of rock and earth.
-  float band = tNoise(vec2(p.x * 0.11 + p.y * 0.07, vWPos.y * 1.3));
-  col = mix(col, col * (0.78 + 0.32 * band) * vec3(1.02, 0.98, 0.95), steep * 0.7 * (1.0 - 0.7 * (wW + wC)));
+  // Steep ground: bands of rock and earth. [P7] The layers dip and fold with low-
+  // frequency noise and break off into lenses, so a cliff never reads as regular stripes.
+  float fold = (tNoise(p * 0.013 + 7.0) - 0.5) * 16.0 + (tNoise(p * 0.047 - 2.0) - 0.5) * 5.0 + dot(p, vec2(0.09, -0.06));
+  float yS = vWPos.y + fold;
+  float band = tNoise(vec2(p.x * 0.11 + p.y * 0.07, yS * 0.9)) * 0.7 + tNoise(vec2(p.x * 0.31 - p.y * 0.2, yS * 2.6)) * 0.3;
+  float lens = smoothstep(0.3, 0.6, tNoise(vec2(p.x * 0.05 + p.y * 0.04, yS * 0.12) + 11.0));
+  col = mix(col, col * (0.8 + 0.3 * mix(0.5, band, lens)) * vec3(1.02, 0.98, 0.95), steep * 0.65 * (1.0 - 0.7 * (wW + wC)));
 
   // --- Windpeak Highlands and sea cliffs: stratified rock --------------------------------
   float rocky = steep * (wW + wC) + wW * (1.0 - grass) * (1.0 - smoothstep(0.75, 0.95, ny)) * 0.8;
   if (rocky > 0.01) {
-    float warp = tNoise(p * 0.021 + 3.0) * 7.0;
+    // [P7] folded, dipping strata: two scales of warp plus a regional tilt
+    float warp = (tNoise(p * 0.011 + 3.0) - 0.5) * 18.0 + (tNoise(p * 0.043 - 5.0) - 0.5) * 6.0 + dot(p, vec2(0.11, 0.07)) * (tNoise(p * 0.004) - 0.4);
     float bandH = mix(3.4, 2.1, wC);
     float layer = (vWPos.y + warp) / bandH;
     float fl = fract(layer), id = floor(layer);
@@ -211,6 +216,11 @@ vec3 bumpW = vec3(0.0);
     float prof = smoothstep(0.0, 0.12, fl) * (1.0 - 0.55 * fl) + 0.25 * block;
     bumpW += vec3(0.0, 1.0, 0.0) * (0.5 - fl) * 0.38 * rocky * mid;
     tone = mix(tone, block, 0.35);
+    // [P7] layers come and go in lenses, and their banding softens with distance, so a
+    // mountainside reads as rock, not as contour lines
+    float lens2 = smoothstep(0.25, 0.65, tNoise(vec2(p.x * 0.017 - p.y * 0.011, (vWPos.y + warp) * 0.05) + 5.0));
+    float bandK = lens2 * (0.35 + 0.65 * mid);
+    tone = mix(0.5 + 0.3 * (tNoise(pf * 0.05 + 2.0) - 0.5), tone, bandK);
     // Streaks down the face: rusty iron stains and darker wet runs.
     float sX = tNoise(vec2(p.x * 0.6, vWPos.y * 0.035)), sZ = tNoise(vec2(p.y * 0.6, vWPos.y * 0.035 + 7.0));
     float streak = mix(sX, sZ, facesX);
@@ -221,10 +231,10 @@ vec3 bumpW = vec3(0.0);
     rockCol *= 0.9 + 0.25 * tNoise(pf * 0.35 + id);
     rockCol *= 0.82 + 0.3 * prof;
     // warm and cool layers
-    rockCol *= mix(vec3(1.06, 1.0, 0.92), vec3(0.94, 0.96, 1.06), tHash(vec2(id, 3.3)));
+    rockCol *= mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.92), vec3(0.94, 0.96, 1.06), tHash(vec2(id, 3.3))), bandK);
     // dark seams under each layer, a lit ledge on top of it
-    rockCol *= 1.0 - 0.42 * (1.0 - smoothstep(0.0, 0.09, fl)) * mid;
-    rockCol *= 1.0 + 0.18 * smoothstep(0.82, 0.98, fl) * mid;
+    rockCol *= 1.0 - 0.42 * (1.0 - smoothstep(0.0, 0.09, fl)) * mid * lens2;
+    rockCol *= 1.0 + 0.18 * smoothstep(0.82, 0.98, fl) * mid * lens2;
     rockCol *= 1.0 - 0.45 * crack * near;
     rockCol = mix(rockCol, rockCol * vec3(1.18, 0.95, 0.78), smoothstep(0.62, 0.85, streak) * 0.6 * steep);
     rockCol *= 1.0 - 0.22 * smoothstep(0.25, 0.05, streak) * steep;
@@ -317,6 +327,19 @@ vec3 bumpW = vec3(0.0);
   }
 
   // --- Frostveil ------------------------------------------------------------------------
+  // [P7] Frostveil cliffs: cool blue-grey rock in broken, folded layers with snow lying on
+  // every ledge and in the joints, instead of the generic earth bands.
+  if (wF > 0.01 && steep > 0.01) {
+    float fr = (tNoise(p * 0.017 + 1.0) - 0.5) * 14.0 + (tNoise(p * 0.06 + 4.0) - 0.5) * 4.0 + dot(p, vec2(-0.07, 0.1));
+    float fl2 = fract((vWPos.y + fr) / 2.6);
+    float tone2 = tNoise(vec2(p.x * 0.08 + p.y * 0.05, (vWPos.y + fr) * 0.4));
+    vec3 frostRock = mix(vec3(0.36, 0.4, 0.48), vec3(0.58, 0.62, 0.7), tone2) * (0.88 + 0.24 * tNoise(pf * 0.4));
+    frostRock *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.1, fl2)) * mid;
+    float ledgeSnow = smoothstep(0.8, 0.95, fl2) * smoothstep(0.25, 0.5, ny) + smoothstep(0.5, 0.7, ny) * 0.8;
+    ledgeSnow = clamp(ledgeSnow * (0.75 + 0.5 * tNoise(pf * 1.3 + 2.0)), 0.0, 1.0);
+    frostRock = mix(frostRock, vec3(0.9, 0.93, 0.98), ledgeSnow);
+    col = mix(col, frostRock, wF * steep * 0.9);
+  }
   if (wF > 0.01) {
     float snow = wF * smoothstep(520.0, 640.0, bright) * (1.0 - smoothstep(30.0, 60.0, max(s.r, max(s.g, s.b)) - min(s.r, min(s.g, s.b))));
     float ice = wF * level * (1.0 - smoothstep(0.03, 0.09, abs(h - 0.3)));

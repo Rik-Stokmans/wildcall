@@ -15,7 +15,7 @@ import (
 // iconVocabulary is the pinned icon set of web/js/ui/kit.js. Unknown names render
 // as a neutral dot on the client, so a typo here would be silent: Validate checks.
 var iconVocabulary = toSet(strings.Fields(`
-	binoculars camera recorder microphone headphones backpack compass map clothing lens journal film seed
+	binoculars camera recorder microphone headphones backpack compass map clothing lens journal film seed tripod
 	acoustics observation photography knowledge fieldcraft
 	xp level rank skillpoint credits reputation star lock check quest badge
 	bird feather leaf tree footprint nest egg pond mountain wave snow
@@ -373,8 +373,10 @@ func Validate() []error {
 			}
 			slotTiers[it.Slot][it.Tier] = true
 			if it.Tier == 1 {
-				// Tier 1 is the baseline that core.BaseStats() describes.
-				if len(it.Mods) != 0 {
+				// Tier 1 is the baseline that core.BaseStats() describes. [foundation] The
+				// one exception is the starting backpack, which turns the 3×3 of the base
+				// pockets into its own grid (packW/packH only).
+				if len(it.Mods) != 0 && !(it.Slot == SlotBackpack && packOnlyMods(it.Mods)) {
 					bad("%s: tier 1 equipment must be neutral (no mods)", owner)
 				}
 			} else {
@@ -526,7 +528,7 @@ func Validate() []error {
 		switch {
 		case it == nil:
 			bad("starting kit: item %q does not exist", id)
-		case it.Slot != slot || it.Tier != 1 || it.Source != "start" || len(it.Mods) != 0:
+		case it.Slot != slot || it.Tier != 1 || it.Source != "start" || (len(it.Mods) != 0 && !(slot == SlotBackpack && packOnlyMods(it.Mods))):
 			bad("starting kit: %s must be a neutral tier 1 %s item with source \"start\"", id, slot)
 		}
 	}
@@ -570,16 +572,17 @@ func validateBuff(owner string, it *proto.ItemDef, wire map[string]float64, bad 
 	if !containsString(buffSlots, b.Slot) {
 		bad("%s: buff slot %q", owner, b.Slot)
 	}
-	// Hours: drinks 2–3, snacks 2–4, meals 4–6; raw edibles a short hour.
-	lo, hi := float32(0.5), float32(1.5)
+	// [P4 hook] Real minutes (Phase 3, decision b): drinks 12–15, snacks 5–8, meals
+	// 20–25; raw edibles 2–5. BuffDef.Hours is no longer used.
+	lo, hi := float32(2), float32(5)
 	if it.Kind == KindFood {
 		switch b.Slot {
 		case SlotDrink:
-			lo, hi = 2, 3
+			lo, hi = 12, 15
 		case SlotSnack:
-			lo, hi = 2, 4
+			lo, hi = 5, 8
 		case SlotMeal:
-			lo, hi = 4, 6
+			lo, hi = 20, 25
 		}
 		if want := foodSlots[it.ID]; want != "" && want != b.Slot {
 			bad("%s: buff slot %q, want %q", owner, b.Slot, want)
@@ -587,8 +590,11 @@ func validateBuff(owner string, it *proto.ItemDef, wire map[string]float64, bad 
 	} else if b.Slot != SlotSnack {
 		bad("%s: a raw edible is a snack, not a %s", owner, b.Slot)
 	}
-	if b.Hours < lo || b.Hours > hi {
-		bad("%s: buff lasts %g hours, want %g–%g", owner, b.Hours, lo, hi)
+	if b.Minutes < lo || b.Minutes > hi || b.Hours != 0 { // [P4 hook]
+		bad("%s: buff lasts %g minutes (hours %g), want %g–%g minutes", owner, b.Minutes, b.Hours, lo, hi)
+	}
+	if strings.Contains(b.Text, "hour") { // [P4 hook] durations are real minutes
+		bad("%s: buff text %q counts hours", owner, b.Text)
 	}
 	if len(b.Mods) == 0 || len(b.Mods) > 4 {
 		bad("%s: buff has %d modifiers, want 1–4", owner, len(b.Mods))
@@ -649,4 +655,15 @@ func validateLarderItems(bad func(string, ...any)) {
 			bad("starting recipe %q makes no food item", id)
 		}
 	}
+}
+
+// packOnlyMods reports whether a modifier set only sizes the pack grid (packW/packH).
+// [foundation] Used for the starting backpack, the one tier 1 item with mods.
+func packOnlyMods(m map[string]float32) bool {
+	for k := range m {
+		if k != "packW" && k != "packH" {
+			return false
+		}
+	}
+	return true
 }

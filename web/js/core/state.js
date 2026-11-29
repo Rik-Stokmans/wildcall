@@ -1,6 +1,9 @@
 // Shared client state. Plain object; modules read it freely and react to bus events
 // ('welcome', 'profile', 'env', 'mode'). Only main.js / core mutate the top-level fields.
-const SETTINGS_KEY = 'wildcall.settings.v1';
+//
+// Settings persist in ctx.store, namespace 'machine', key 'settings' (core/store.js):
+// they survive the desktop app's random port. Without a store (node tools) they live
+// in memory only.
 
 export const DEFAULT_SETTINGS = {
   volMaster: 0.8,
@@ -11,13 +14,12 @@ export const DEFAULT_SETTINGS = {
   volNarrator: 0.9,
   narrator: 'off',    // off | sparse | normal | chatty  — how often the narrator speaks. Off unless the player turns it on.
   narratorOptIn: false, // true once the player has switched the narrator on themselves (see createState)
-  narratorVoice: '',  // preferred system voice name ('' = pick the best British voice)
   sensitivity: 1.0,
   invertY: false,
   fov: 70,            // naked-eye vertical FOV, degrees
   quality: 'medium',  // low | medium | high  (view distance, shadows, foliage density)
   hints: true,        // tutorial hints
-  subtitles: true,    // sound captions in the clue panel
+  // [P8] 'subtitles' (it did nothing) and 'narratorVoice' (no voice picker any more) were removed.
   soundRing: true,    // ring around the centre of the view showing where sounds come from
   clueCards: 'one',   // one | all — one clue card (the voice being followed, Q pins it) or a card per voice
   songRipples: true,  // soft rings from a nearby singing bird you have a line of sight to
@@ -28,9 +30,19 @@ export const DEFAULT_SETTINGS = {
   minimapRotate: true, // true = the minimap turns with you (heading up); false = north up
 };
 
-export function createState(bus) {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { /* ignore */ }
+/** Settings as stored: an object, or {} when missing or corrupt. */
+export function loadSettings(store) {
+  let saved = null;
+  try { saved = store?.machine?.get('settings', null); } catch { /* ignore */ }
+  return saved && typeof saved === 'object' && !Array.isArray(saved) ? { ...saved } : {};
+}
+
+/**
+ * @param bus    core/bus.js
+ * @param store  core/store.js (ctx.store); optional
+ */
+export function createState(bus, store = null) {
+  const saved = loadSettings(store);
   // The narrator used to be on by default; it is now opt-in. A saved 'normal' from that
   // time is not a choice the player made, so it is dropped unless they opted in since.
   if (saved && !saved.narratorOptIn) delete saved.narrator;
@@ -89,7 +101,7 @@ export function createState(bus) {
     setSetting(key, value) {
       state.settings[key] = value;
       if (key === 'narrator') state.settings.narratorOptIn = value !== 'off';
-      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); } catch { /* ignore */ }
+      try { store?.machine?.set('settings', state.settings); } catch { /* ignore */ }
       bus.emit('settings', { key, value, settings: state.settings });
     },
     /** Current derived stats (core.Stats) or an empty object before welcome. */

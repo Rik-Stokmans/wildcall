@@ -68,6 +68,15 @@ type File struct {
 	Narrator *narrator.State `json:"narrator,omitempty"`
 	// Seq holds the id counters, so ids stay unique across sessions.
 	Seq Seq `json:"seq"`
+	// AdventureID identifies this adventure (proto.Welcome.AdventureID): set once
+	// when the adventure begins and kept for its whole life. [foundation] Additive:
+	// a file without it loads, and the session derives a stable id from the seed.
+	AdventureID string `json:"adventureId,omitempty"`
+	// Unstarted marks an adventure the player has not entered yet (the engine makes
+	// one at startup so the title screen has a world behind it). The title offers
+	// "Continue" only for a started one. [P8] Additive: older files lack it and
+	// count as started.
+	Unstarted bool `json:"unstarted,omitempty"`
 }
 
 // Seq are monotonically increasing id counters.

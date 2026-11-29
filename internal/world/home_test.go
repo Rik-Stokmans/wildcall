@@ -2,6 +2,7 @@ package world
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/Rik-Stokmans/wildcall/internal/core"
@@ -75,8 +76,8 @@ func TestHomeValley(t *testing.T) {
 			}
 			byID[p.ID] = p
 		}
-		if len(pois) != len(pinnedHome) {
-			t.Errorf("seed %d: %d home POIs, want %d", seed, len(pois), len(pinnedHome))
+		if len(pois) != len(pinnedHome)+len(homeSigns) { // [P7] plus the three trail signposts
+			t.Errorf("seed %d: %d home POIs, want %d", seed, len(pois), len(pinnedHome)+len(homeSigns))
 		}
 		visible := homeTrails(w, false)
 		for _, want := range pinnedHome {
@@ -262,4 +263,40 @@ func checkOldOak(t *testing.T, w *World, seed int64, oak core.POI) {
 		}
 	}
 	t.Errorf("seed %d: no giant oak at the Old Oak", seed)
+}
+
+// [P7] the Greenhollow Trail's junction signposts.
+var homeSigns = []string{"sign_meadow", "sign_entrance", "sign_creekside"}
+
+func TestHomeSignsAndLookout(t *testing.T) {
+	for seed := int64(1); seed <= 12; seed++ {
+		w := New(seed * 7919)
+		byID := map[string]core.POI{}
+		for _, p := range w.HomePOIs() {
+			byID[p.ID] = p
+		}
+		visible := homeTrails(w, false)
+		for _, id := range homeSigns {
+			p, ok := byID[id]
+			if !ok {
+				t.Fatalf("seed %d: no %s", seed, id)
+			}
+			if p.Kind != "sign" || p.Hidden || p.Data["text"] == "" || strings.Count(p.Data["arrows"], "@") != 3 {
+				t.Errorf("seed %d: %s = %+v", seed, id, p)
+			}
+			if d := distToTrails(visible, float64(p.Pos.X), float64(p.Pos.Z)); d > 6 || d < 1.5 {
+				t.Errorf("seed %d: %s %.1f m from the trail", seed, id, d)
+			}
+			if gh := w.HeightAt(p.Pos.X, p.Pos.Z); gh < 0.8 {
+				t.Errorf("seed %d: %s stands in water (%.2f)", seed, id, gh)
+			}
+		}
+		// Lookout Rock looks out: its view direction drops away.
+		lk := byID["viewpoint_lookout"]
+		dx, dz := headingDir(float64(lk.Yaw))
+		ahead := w.HeightAt(lk.Pos.X+float32(dx*120), lk.Pos.Z+float32(dz*120))
+		if lk.Pos.Y-ahead < 3 {
+			t.Errorf("seed %d: Lookout Rock (y %.1f) looks at ground %.1f 120 m out", seed, lk.Pos.Y, ahead)
+		}
+	}
 }

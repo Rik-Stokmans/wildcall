@@ -9,6 +9,11 @@ import { chunkKey } from './heightfield.js';
 
 const CELL = 8;                       // metres per bucket
 const CELLS = CHUNK_SIZE / CELL;      // buckets per chunk side
+/**
+ * [P7] Solid radius of a standing person (an NPC's capsule in XZ): body, coat and arms,
+ * so with the player's own radius the camera stops in front of them, never in their coat.
+ */
+export const NPC_RADIUS = 0.62;
 const STRIDE = 4;                     // floats per record: x, z, solid radius, crown radius
 const HASH_CELL = 16;                 // metres per bucket for registered circles
 

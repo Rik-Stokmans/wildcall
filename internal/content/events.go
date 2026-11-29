@@ -70,6 +70,21 @@ func Heard(speciesID string, known bool, at At) Event {
 	return Event{Kind: KindHear, Target: speciesID, Params: at.params(paramKnown, strconv.FormatBool(known))}
 }
 
+// Within marks a hear event as near (ParamNear) when the voice was at most NearHearM
+// from the listener. Objectives without ParamNear ignore it.
+func (e Event) Within(dist float32) Event {
+	if e.Kind != KindHear || dist > NearHearM {
+		return e
+	}
+	p := make(map[string]string, len(e.Params)+1)
+	for k, v := range e.Params {
+		p[k] = v
+	}
+	p[ParamNear] = "true"
+	e.Params = p
+	return e
+}
+
 // Observed: the player is watching a bird of speciesID (or has closed to within
 // investigating distance of it). behavior is the bird's core.BirdAct key.
 func Observed(speciesID, behavior string, at At) Event {

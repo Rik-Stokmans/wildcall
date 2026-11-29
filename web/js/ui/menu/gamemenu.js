@@ -8,6 +8,7 @@ import { renderEquipment } from './tab-equipment.js';
 import { renderRank } from './tab-rank.js';
 import { renderSettings } from './tab-settings.js';
 import { renderCredits } from './tab-credits.js';
+import { menuSubtitle, footerButtons } from './shell-logic.js';
 
 export const TABS = [
   { id: 'character', label: 'Character', icon: 'level', render: renderCharacter },
@@ -15,7 +16,7 @@ export const TABS = [
   { id: 'inventory', label: 'Inventory', icon: 'backpack', render: renderInventory },
   { id: 'equipment', label: 'Equipment', icon: 'binoculars', render: renderEquipment },
   { id: 'rank', label: 'Rank', icon: 'rank', render: renderRank },
-  { id: 'credits', label: 'Credits', icon: 'credits', render: renderCredits },
+  { id: 'credits', label: 'Field Credits', icon: 'credits', render: renderCredits }, // [P5 hook] the wallet tab, not the game's credits
   { id: 'settings', label: 'Settings', icon: 'settings', render: renderSettings, static: true },
 ];
 
@@ -23,7 +24,7 @@ export const TABS = [
  * @param ctx   the game context
  * @param session {started: boolean} shared with the main menu: before the game starts the
  *                menu is opened from the title screen, so it offers "Back" instead of "Resume"
- *                and hides "Return to main menu".
+ *                and hides "Main menu" and "Quit to desktop".
  */
 export function createGameMenu(ctx, session) {
   const { bus, ui, state } = ctx;
@@ -38,8 +39,15 @@ export function createGameMenu(ctx, session) {
   const tabBar = tabs(TABS.map((t) => ({ id: t.id, label: t.label, icon: t.icon })), st.tab, (id) => selectTab(id));
   const content = el('div', { class: 'menu-content' });
   const resume = button('Resume', { variant: 'primary', onClick: () => { sfx(ctx, 'close'); ui.close('menu'); } });
+  // [P8] Leaving is always one click away, on every tab, without scrolling: quiet ghost
+  // buttons beside Resume once play has started. The engine saves as the page goes.
+  const leave = el('span', { class: 'menu-footer-leave' });
+  const LEAVE = {
+    mainmenu: () => button('Main menu', { variant: 'ghost', icon: 'home', onClick: () => { sfx(ctx, 'click'); location.assign(location.pathname); } }),
+    quit: () => button('Quit to desktop', { variant: 'ghost', icon: 'close', onClick: () => { sfx(ctx, 'close'); window.wildcallDesktop?.quit?.(); } }),
+  };
   frame.body.append(tabBar, content);
-  frame.footer.append(el('span', { class: 'menu-faint menu-footer-hint' }, 'Esc closes this page'), resume);
+  frame.footer.append(el('span', { class: 'menu-faint menu-footer-hint' }, 'Esc closes this page'), leave, resume);
 
   const root = el('div', { class: 'menu-root menu-shell' }, el('div', { class: 'menu-backdrop' }), frame.root);
   // Clicking the dimmed area outside the paper closes the menu.
@@ -56,7 +64,7 @@ export function createGameMenu(ctx, session) {
   function render() {
     const def = TABS.find((t) => t.id === st.tab) || TABS[0];
     const p = state.profile;
-    frame.setTitle('Field Notes', p ? `${p.name || 'Naturalist'} · ${state.ranks.find((r) => r.index === p.rank)?.title || 'Beginner'}` : '');
+    frame.setTitle('Field Notes', p ? menuSubtitle(p, state.ranks.find((r) => r.index === p.rank)?.title) : '');
     tabBar.setBadge('skills', p?.skillPoints > 0 ? String(p.skillPoints) : null);
     keepScroll(content, () => {
       let view;
@@ -77,6 +85,7 @@ export function createGameMenu(ctx, session) {
     open(data = {}) {
       st.fromMain = !session.started;
       resume.querySelector('span').textContent = st.fromMain ? 'Back' : 'Resume';
+      fill(leave, footerButtons({ started: session.started, desktop: !!window.wildcallDesktop }).map((id) => LEAVE[id]()));
       st.tab = TABS.some((t) => t.id === data.tab) ? data.tab : 'character';
       tabBar.setActive(st.tab);
       render();

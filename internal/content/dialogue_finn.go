@@ -17,6 +17,7 @@ func finnSpeaker() *speaker {
 			thanks:   "That is the stall sorted. You are a credit to the trade.",
 			busy:     "Not that one, not yet.",
 			nothing:  "Nothing I am waiting on. Spend some credits, then, it is good for the economy.",
+			topics:   "Go on. I know a lot about kit and a little about everything else.",
 			bye:      "Right, see you.",
 		},
 		hub: finnHub,
@@ -48,7 +49,11 @@ func finnHub(c *dctx) []string {
 	var l []string
 	switch {
 	case !c.turnedIn(TutorialQuest):
-		l = append(l, "Morning! Mara has got you chasing something, has she? Mind she does not wear you out. Come back when you have a few credits and I will see you right.")
+		if c.p.Credits < 100 {
+			l = append(l, "Hello! Mara has got you chasing something, has she? Mind she does not wear you out. Come back when you have a few more credits and I will see you right.")
+		} else {
+			l = append(l, "Hello! Mara has got you chasing something, has she? Mind she does not wear you out. Have a look round while you are here; everything on the counter has a price on the tag.")
+		}
 	case c.p.Credits >= 180 && !c.owns("explorer_binoculars"):
 		l = append(l, "You have come into some credits, I see. The Explorer Binoculars are a hundred and eighty: eight times magnification and clean glass, and the pair most naturalists end up with.")
 	default:
@@ -103,7 +108,7 @@ func finnUpgrades(*dctx) []string {
 
 func finnCredits(*dctx) []string {
 	return []string{
-		"Field Credits come from work, not from wandering. Quests and research contracts pay, and so do discoveries, and so does a photograph or a recording submitted at your Research Desk, once each. Seeing the same robin twice earns you nothing, which is as it should be.",
+		"Field Credits come from work, not from wandering. Quests and research contracts pay, and so do old caches and modest finds out in the wild, and so does a photograph or a recording submitted at your Research Desk, once each. Naming a bird pays in experience, not in credits, and seeing the same robin twice earns you nothing, which is as it should be.",
 		"Look at the board in your cabin for contracts. They are small and they pay properly.",
 	}
 }

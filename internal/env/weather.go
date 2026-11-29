@@ -28,11 +28,14 @@ var seasonBias = [4][core.WeatherCount]float32{
 
 // sunHours is sunrise and sunset per season. They sit inside the fixed dawn and
 // evening phases of core.PhaseAt so the dawn chorus always happens around first light.
+// Phase 3 (P4): they are the client sky's sunrise and sunset (web/js/sky/skymath.js
+// SEASON_SUN, solar noon 12:45), so the engine's light, the HUD phase and the sky on
+// screen agree; before, the engine's sun set 45 minutes ahead of the painted one.
 var sunHours = [4][2]float32{
-	core.Spring: {5.75, 19.25},
-	core.Summer: {4.75, 21.25},
-	core.Autumn: {6.25, 18.75},
-	core.Winter: {7.0, 17.25},
+	core.Spring: {5.5, 20.0},
+	core.Summer: {4.5, 21.0},
+	core.Autumn: {6.25, 19.25},
+	core.Winter: {7.0, 18.5},
 }
 
 // roll is a deterministic uniform number in [0,1) for a block and a purpose.
@@ -156,4 +159,26 @@ func daylight(t float32, season core.Season, cloud, rain float32) float32 {
 	// Twilight: light starts before sunrise and lingers after sunset.
 	l := smoothstep(-0.28, 0.62, elev)
 	return clamp01(l * (1 - 0.30*cloud - 0.15*rain))
+}
+
+// nightLight is the daylight below which it is night to the eye, whatever the clock
+// says: the HUD's phase follows it.
+const nightLight = 0.05
+
+// LightPhase is the day phase as the player sees it: the clock's phase
+// (core.PhaseAt), except that it is Night whenever the light has gone (Light <
+// nightLight) and never Night while there is still light in the sky (a long summer
+// evening stays Evening, an early summer dawn is Dawn). The HUD shows this phase;
+// wildlife keeps the clock's phases.
+func LightPhase(e core.Env) core.DayPhase {
+	ph := core.PhaseAt(e.Time)
+	switch {
+	case e.Light < nightLight:
+		return core.PhaseNight
+	case ph != core.PhaseNight:
+		return ph
+	case e.Time >= 12:
+		return core.PhaseEvening
+	}
+	return core.PhaseDawn
 }

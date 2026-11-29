@@ -2,14 +2,51 @@
 // the game once the first quest is done (spec §27 stage 9, QA play-through). Pure: the
 // HUD feeds it the profile and what the hint tracker remembers.
 //
-// Sequence: The Unseen Singer turned in -> "visit Finn's stall" (with a soft compass
-// tick toward it) -> "use the cabin's stations". Independently, first time near a
-// pickable plant -> foraging, first nest found -> nests, first ingredient carried ->
-// cooking. Each is shown once and only while settings.hints is on (HintTracker).
+// Sequence: a new adventure -> "Mara is waiting on the porch" (until the tutorial is
+// taken up); The Unseen Singer turned in -> "visit Finn's stall" (with a soft compass
+// tick toward it) -> "use the cabin's stations"; Finn met -> "June and Alder have work
+// for you". Independently, first time near a pickable plant -> foraging, first nest
+// found -> nests, first ingredient carried -> cooking. Each is shown once and only while
+// settings.hints is on (HintTracker). The evening, too-dark and nest-material notes are
+// raised by events (hints.js installGuidance) with the rules below.
 import { headingTo } from './compass.js';
 
 export const TUTORIAL_QUEST = 'unseen_singer';
-export const NUDGE_ORDER = ['finn', 'cabin', 'nest', 'forage', 'cook'];
+export const NUDGE_ORDER = ['mara', 'finn', 'cabin', 'guide', 'nest', 'forage', 'cook'];
+
+/** Hints that wait while Mara's tutorial is not yet accepted: "talk to Mara" comes first. */
+const AFTER_MARA = new Set(['focus', 'follow', 'binoculars']);
+
+/**
+ * Must this hint wait right now? (HintTracker.gate) The listening and binocular hints
+ * wait until the tutorial is known to be taken up; before the profile has arrived the
+ * first voices are already heard, so "not known yet" waits too.
+ */
+export function hintBlocked(id, profile) {
+  if (!AFTER_MARA.has(id)) return false;
+  const st = profile?.quests?.[TUTORIAL_QUEST]?.status;
+  return !st || st === 'available';
+}
+
+const phaseOf = (env) => String(env?.phase || '').toLowerCase();
+
+/** Is it evening or night, with the light going? (the one calm evening note) */
+export function eveningDue(env) {
+  if (!env) return false;
+  const p = phaseOf(env);
+  const light = Number.isFinite(env.light) ? env.light : 0;
+  return (p === 'evening' || p === 'dusk' || p === 'night') && light < 0.45;
+}
+
+/** Too dark for marks through the binoculars (P2's light curve needs about 0.15). */
+export function darkForMarks(env) {
+  return !!env && Number.isFinite(env.light) && env.light < 0.15;
+}
+
+/** A spring sighting of a bird busy at a nest (carrying material, visiting, sitting). */
+export function nestMaterialDue(sighting, env) {
+  return sighting?.behavior === 'nesting' && (env?.season ?? 0) === 0;
+}
 
 /** Is the first (tutorial) quest still under way? */
 export function tutorialActive(profile) {
@@ -35,7 +72,10 @@ export function nudgeDue(id, s = {}) {
   if (!p) return false;
   const shown = (k) => !!s.wasShown?.(k);
   switch (id) {
-    case 'finn': return p.quests?.[TUTORIAL_QUEST]?.status === 'turned_in';
+    case 'mara': return p.quests?.[TUTORIAL_QUEST]?.status === 'available';
+    case 'guide': return p.quests?.[TUTORIAL_QUEST]?.status === 'turned_in' && !!p.flags?.['met:finn']
+      && !(p.flags?.['met:june'] && p.flags?.['met:alder']);
+    case 'finn': return p.quests?.[TUTORIAL_QUEST]?.status === 'turned_in' && !p.flags?.['met:finn'];
     case 'cabin': return p.quests?.[TUTORIAL_QUEST]?.status === 'turned_in' && shown('finn');
     case 'nest': return (p.journal?.nests || []).length > 0;
     case 'forage': return !!s.nearForage;
@@ -50,11 +90,16 @@ export function nextNudge(s = {}, available = () => true) {
   return null;
 }
 
-/** Where a nudge points (for the compass tick): Finn's stall, or null. */
-export function nudgeTarget(id, pois) {
-  if (id !== 'finn') return null;
+/**
+ * Where a nudge points (for the compass tick): Finn's stall, Mara on the porch, June's
+ * station (Alder's lab once June is met), or null. `flags` = profile.flags.
+ */
+export function nudgeTarget(id, pois, flags) {
   const list = Object.values(pois || {});
-  return list.find((p) => p?.kind === 'shop') || list.find((p) => p?.id === 'finn') || null;
+  if (id === 'finn') return list.find((p) => p?.kind === 'shop') || list.find((p) => p?.id === 'finn') || null;
+  if (id === 'mara') return pois?.npc_mara || null;
+  if (id === 'guide') return (flags?.['met:june'] ? pois?.npc_alder : pois?.npc_june) || null;
+  return null;
 }
 
 /** Compass bearing from the player to a nudge target, or null. */

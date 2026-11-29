@@ -215,3 +215,29 @@ test('saveSummary', () => {
   assert.deepEqual(s, { level: 5, rank: 'Observer', species: 1, day: 9, seed: 'moss' });
   assert.equal(L.saveSummary(null, ranks, {}), null);
 });
+
+/* ------------------------------------------------------------------ [P5] factions and reputation */
+
+test('one faction table: the kit names, the same as core.FactionName', async () => {
+  const kit = await import('../kit.js');
+  assert.equal(L.FACTION_NAMES, kit.FACTIONS);
+  assert.deepEqual(L.FACTION_ORDER, ['naturalists', 'research', 'rangers', 'outfitters']);
+  assert.equal(L.FACTION_NAMES.outfitters, "Finn's Outfitters");
+  assert.equal(L.FACTION_NAMES.research, 'Research Society');
+});
+
+test('repOutlook names the next unlock per faction', () => {
+  const quests = {
+    long_watch: { id: 'long_watch', name: 'The Long Watch', reqRep: { naturalists: 60 } },
+    secret: { id: 'secret', name: 'Secret', hidden: true, reqRep: { naturalists: 40 } },
+    finn_errand: { id: 'finn_errand', name: "Finn's Errand", reqRep: { outfitters: 40 } },
+  };
+  const items = { rangefinder: { id: 'rangefinder', name: 'Vintage Rangefinder', price: 480, reqRep: 40 } };
+  assert.equal(L.repOutlook('naturalists', 30, quests, items).line, 'at 60: The Long Watch');
+  assert.equal(L.repOutlook('naturalists', 60, quests, items).line, '');
+  const o = L.repOutlook('outfitters', 28, quests, items);
+  assert.equal(o.now, "5% off at Finn's");
+  assert.equal(o.line, "5% off at Finn's · at 40: Finn sells you the Vintage Rangefinder, Finn's Errand");
+  assert.equal(L.repOutlook('outfitters', 0, quests, items).line, "at 25: 5% off at Finn's");
+  assert.equal(L.repOutlook('outfitters', 130, quests, items).line, "15% off at Finn's");
+});

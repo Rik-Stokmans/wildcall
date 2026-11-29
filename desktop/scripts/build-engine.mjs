@@ -44,7 +44,12 @@ for (const key of targets) {
   const outFile = path.join(desktop, 'build', 'bin', key, t.exe);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   console.log(`engine ${key}: go build -> ${path.relative(repoRoot, outFile)}`);
-  const r = spawnSync('go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', outFile, './cmd/wildcall'], {
+  // WILDCALL_BUILD (CI: the 7-character commit) names the build shown on the title
+  // screen and in the log; without it Go stamps the VCS revision itself (proto.BuildInfo).
+  let build = (process.env.WILDCALL_BUILD || '').replace(/[^0-9A-Za-z._+-]/g, '');
+  if (/^[0-9a-f]{40}$/.test(build)) build = build.slice(0, 7); // a full commit hash
+  const ldflags = '-s -w' + (build ? ` -X github.com/Rik-Stokmans/wildcall/internal/proto.BuildOverride=${build}` : '');
+  const r = spawnSync('go', ['build', '-trimpath', '-ldflags', ldflags, '-o', outFile, './cmd/wildcall'], {
     cwd: repoRoot,
     stdio: 'inherit',
     env: { ...process.env, CGO_ENABLED: '0', GOOS: t.goos, GOARCH: t.goarch },

@@ -165,8 +165,14 @@ export default {
         fx.puff(new THREE.Vector3(node.x, node.y + info.pickY * node.scale, node.z), cropColors(m.got?.[0]?.item));
       }
       const text = gotText(m.got, state.items);
-      if (text) bus.emit('toast', { kind: 'item', title: 'Picked', text, icon: 'leaf' });
-      if (m.first && plant) cards.newPlant(plant, m.learned || []);
+      if (m.first && plant) {
+        // Phase 3: a first pick is one herbarium card (what was picked, the XP, the
+        // recipe it brings to mind, a Natural History entry), not a burst of toasts.
+        const lore = (m.lore || []).map((id) => state.lore?.[id]?.title).filter(Boolean);
+        cards.newPlant(plant, m.learned || [], { got: text, xp: m.xp | 0, lore });
+      } else if (text) {
+        bus.emit('toast', { kind: 'item', title: 'Picked', text, icon: 'leaf', group: 'picked' });
+      }
     });
 
   },

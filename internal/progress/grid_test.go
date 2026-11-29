@@ -495,10 +495,18 @@ func TestBackpackSwapResizesTheGrid(t *testing.T) {
 	if w, h := PackSize(p); w != 5 || h != 4 || !PackGrid(p).Valid() || Carried(p, "headphones") != 1 || Stored(p, "expedition_pack") != 1 {
 		t.Errorf("back to the satchel: %dx%d %+v", w, h, p.Inventory)
 	}
-	// Unequipping the satchel itself: the base grid is the same size, the satchel
-	// must find room in it too.
+	// Unequipping the satchel itself: the base grid is the 3×3 of your pockets, so
+	// a full satchel is refused; once only the satchel has to fit, it goes in.
+	if err := Unequip(p, SlotBackpack); !errors.Is(err, ErrPackFull) {
+		t.Errorf("unequip a full satchel into 3×3 pockets: %v", err)
+	}
+	p.Inventory = nil
+	Recompute(p)
 	if err := Unequip(p, SlotBackpack); err != nil || Carried(p, "canvas_satchel") != 1 {
 		t.Errorf("unequip satchel: %v", err)
+	}
+	if w, h := PackSize(p); w != 3 || h != 3 {
+		t.Errorf("pockets: %dx%d, want 3x3", w, h)
 	}
 }
 

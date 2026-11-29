@@ -524,7 +524,8 @@ export function collectGaps(out, cam, birds, airborne, heightAt, nests, feet, ou
   // Keep the nearest candidates (one slot stays for the feet, PRONE_LANE.length more
   // for a prone player's sight lane).
   const useLane = !!(feet && lane && Number.isFinite(lane.dx) && Number.isFinite(lane.dz));
-  const cap = MAX_GAPS - (feet ? 1 : 0) - (useLane ? PRONE_LANE.length : 0);
+  const reach = useLane ? laneReach(lane.reach) : 0;
+  const cap = MAX_GAPS - (feet ? 1 : 0) - (useLane ? PRONE_LANE.length : 0) - (reach > 0 ? 1 : 0);
   const consider = (x, y, z, scale, keep) => {
     const dx = x - cam.x, dz = z - cam.z, d2 = dx * dx + dz * dz;
     if (!(d2 <= r2)) return;
@@ -558,9 +559,38 @@ export function collectGaps(out, cam, birds, airborne, heightAt, nests, feet, ou
         outY[n] = NO_SIGHT;
         n++;
       }
+      // With an optic raised the lane runs on to the focus distance: one sight point
+      // low over the ground there. The shaders' sight cone (sightCap) keeps every plant
+      // between the eye and that point under the line - a narrow, low lane, end-on.
+      if (reach > 0) {
+        const x = feet.x + lane.dx * reach, z = feet.z + lane.dz * reach;
+        out[n * 4] = x; out[n * 4 + 1] = z; out[n * 4 + 2] = LANE_END_SCALE; out[n * 4 + 3] = 1;
+        outY[n] = heightAt(x, z) + LANE_SIGHT;
+        n++;
+      }
     }
   }
   return n;
+}
+
+/** Longest the prone lane runs with an optic raised (m). */
+export const LANE_REACH_MAX = 25;
+/** Below this the short PRONE_LANE already covers it (m). */
+export const LANE_REACH_MIN = 3.5;
+/**
+ * Height of the lane's sight point above the ground there (m). Low, so the plants
+ * along the line are kept under a ground bird's feet, not just under its back: lying
+ * flat, the whole bird shows at the end of the lane.
+ */
+export const LANE_SIGHT = 0.03;
+/** The lane's end point shrinks nothing around itself (keep 1). */
+const LANE_END_SCALE = 0.5;
+
+/** Metres the optic lane reaches for a focus distance: 0 (none) or LANE_REACH_MIN..LANE_REACH_MAX. */
+export function laneReach(focus) {
+  const f = Number(focus);
+  if (!(f > LANE_REACH_MIN)) return 0;
+  return Math.min(f, LANE_REACH_MAX);
 }
 /** Prone sight lane: [metres ahead of the feet, radius scale, height kept]. */
 export const PRONE_LANE = Object.freeze([[0.45, 1.2, 0.22], [1.7, 1.4, 0.34], [3.1, 1.6, 0.5]]);

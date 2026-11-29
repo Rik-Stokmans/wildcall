@@ -120,3 +120,56 @@ func trailName(seed int64, id string, region core.RegionID, hidden bool) string 
 }
 
 func pick(r *noise.RNG, opts ...string) string { return opts[r.Intn(len(opts))] }
+
+// nameRange is how many structure cells around a place are checked for a clash of
+// names (±2 cells: about 400 m each way).
+const nameRange = 2
+
+// uniqueName returns a generated main feature's name, re-rolled when a nearby place
+// already has it ([P7]: two "The Twisted Oak"s side by side). Every cell's first-
+// choice name is a pure function of its id, so the rule is pure too: of two places
+// with the same first choice, the one with the smaller cell key (or a home place)
+// keeps it and the other takes the first salted name no neighbour uses.
+func (w *World) uniqueName(cx, cz int, p core.POI) string {
+	taken := map[string]bool{}
+	clash := false
+	for _, hp := range w.hl.pois {
+		taken[hp.Name] = true
+		if hp.Name == p.Name {
+			clash = true
+		}
+	}
+	self := cellKey{cx, cz}
+	for dz := -nameRange; dz <= nameRange; dz++ {
+		for dx := -nameRange; dx <= nameRange; dx++ {
+			if dx == 0 && dz == 0 {
+				continue
+			}
+			o, ok := w.cell(cx+dx, cz+dz).mainPOI()
+			if !ok {
+				continue
+			}
+			taken[o.Name] = true
+			if o.Name == p.Name && keyLess(cellKey{cx + dx, cz + dz}, self) {
+				clash = true
+			}
+		}
+	}
+	if !clash {
+		return p.Name
+	}
+	for salt := 1; salt <= 12; salt++ {
+		n := poiName(w.seed, p.ID+"#"+itoaSmall(salt), p.Kind, p.Data["landmark"], p.Region)
+		if !taken[n] {
+			return n
+		}
+	}
+	return p.Name
+}
+
+func itoaSmall(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return string(rune('0'+n/10)) + string(rune('0'+n%10))
+}

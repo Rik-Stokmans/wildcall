@@ -27,8 +27,9 @@ func TestFollowFlyingBird(t *testing.T) {
 				p = lookAt(withBinoculars(p, tc.bino), b.Pos)
 				return w.Tick(c, dt, p, []core.BirdState{b})
 			}
-			// Watch it perched for a moment, then it is flushed.
-			for i := 0; i < 8; i++ {
+			// Watch it perched until its size and outline are noted, then it is
+			// flushed ([P2]: a bird on the wing shows size and shape before flight).
+			for i := 0; i < 16; i++ {
 				step(0.25)
 			}
 			if w.Target() != id {

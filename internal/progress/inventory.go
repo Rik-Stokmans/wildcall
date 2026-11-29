@@ -623,7 +623,8 @@ func RepairGrids(p *proto.Profile) bool {
 
 // UseItem consumes one unit of a supply carried in the backpack and returns its
 // action (ItemDef.Use). UseFilm is fully handled here: the roll adds FilmPerRoll
-// frames to Film.Cap until the film is next developed. UseSeed only consumes the
+// frames to Film.Cap until the film is next developed; it is refused while
+// FilmPerRoll or more frames are left. UseSeed only consumes the
 // seed: the session places the lure where the player stands.
 func UseItem(p *proto.Profile, itemID string) (use string, err error) {
 	def := itemIndex[itemID]
@@ -642,6 +643,13 @@ func UseItem(p *proto.Profile, itemID string) (use string, err error) {
 			return "", fail(ErrNotOwned, "Your %s is in cabin storage.", def.Name)
 		}
 		return "", fail(ErrNotOwned, "You have no %s left.", def.Name)
+	}
+	if def.Use == UseFilm {
+		// A fresh roll only goes in once the current one runs low: the frames of a
+		// roll loaded on top are lost when the film is developed at the cabin.
+		if left := FilmLeft(p); left >= FilmPerRoll {
+			return "", fail(ErrInvalid, "You still have %d frames left: load a new roll when it runs low.", left)
+		}
 	}
 	takeFromPack(p, itemID, 1)
 	if def.Use == UseFilm {
@@ -711,7 +719,8 @@ func UpgradePriceFor(p *proto.Profile, itemID, upgradeID string) int {
 // Checked in this order: the item exists and is stocked; naturalist rank;
 // reputation with the outfitters (ItemDef.ReqRep); not already owned (gear is
 // one-of-a-kind); enough credits at the discounted price; room in the backpack
-// grid as it is packed now (the refusal says what would make room).
+// grid as it is packed now (the refusal says what would make room), except that a
+// backpack with no room is fine when it can be worn at once (WearsOnBuy).
 // It changes nothing.
 func CanBuy(p *proto.Profile, itemID string) error {
 	def := itemIndex[itemID]
@@ -725,7 +734,7 @@ func CanBuy(p *proto.Profile, itemID string) error {
 		return fail(ErrRank, "Finn keeps the %s for naturalists of %s rank.", def.Name, RankTitle(def.ReqRank))
 	}
 	if rep := p.Rep[FactionOutfitters]; rep < def.ReqRep {
-		return fail(ErrReputation, "Finn only sells the %s to customers he knows well (reputation %d of %d).", def.Name, rep, def.ReqRep)
+		return fail(ErrReputation, "Finn only sells the %s to customers he knows well (Finn's trust %d of %d: buy and upgrade your gear with him, or help with his requests).", def.Name, rep, def.ReqRep)
 	}
 	if !stackable(def) && Owned(p, itemID) {
 		return fail(ErrAlreadyOwned, "You already own the %s.", def.Name)
@@ -734,20 +743,71 @@ func CanBuy(p *proto.Profile, itemID string) error {
 		return fail(ErrCredits, "The %s costs %d Field Credits (you have %d).", def.Name, price, p.Credits)
 	}
 	if g := PackGrid(p); g.Room(itemID, 1) < 1 {
+		if _, _, ok := wearPlan(p, def); ok {
+			return nil // a bigger backpack is put on at once (WearsOnBuy)
+		}
 		return packFull(g, def)
 	}
 	return nil
 }
 
+// wearPlan is how buying a backpack that has no room in the current pack works: the
+// new pack is put on at once, and everything carried plus the pack taken off must
+// fit its grid (the same fitPack path as Equip). ok is false when it is not a
+// backpack or the things would not all fit. It changes nothing.
+func wearPlan(p *proto.Profile, def *proto.ItemDef) (pack []proto.ItemStack, equip map[string]string, ok bool) {
+	if def == nil || def.Kind != KindEquipment || def.Slot != SlotBackpack {
+		return nil, nil, false
+	}
+	equip = make(map[string]string, len(slots))
+	for k, v := range p.Equipped {
+		equip[k] = v
+	}
+	prev := equip[def.Slot]
+	equip[def.Slot] = def.ID
+	var extras []proto.ItemStack
+	if prev != "" {
+		extras = append(extras, proto.ItemStack{Item: prev, Qty: 1})
+	}
+	nw, nh := packDims(StatsFor(p, equip))
+	pack, ok = fitPack(p.Inventory, nw, nh, packLimit(equip), extras, -1, -1)
+	return pack, equip, ok
+}
+
+// WearsOnBuy reports whether buying this item right now puts it on at once: a
+// backpack with no room in the pack as it is packed, whose own grid holds
+// everything carried plus the pack taken off. The shop says "Wear it now".
+func WearsOnBuy(p *proto.Profile, itemID string) bool {
+	def := itemIndex[itemID]
+	if def == nil || PackGrid(p).Room(itemID, 1) >= 1 {
+		return false
+	}
+	_, _, ok := wearPlan(p, def)
+	return ok
+}
+
 // Buy buys one unit of an item from Finn into the backpack (see CanBuy for the
-// rules). On failure the profile is unchanged.
+// rules). A backpack that has no room in the pack is worn at once instead, with
+// the old pack and everything carried moved into it (WearsOnBuy). On failure the
+// profile is unchanged.
 func Buy(p *proto.Profile, itemID string) error {
 	if err := CanBuy(p, itemID); err != nil {
 		return err
 	}
 	def := itemIndex[itemID]
-	p.Credits -= discounted(p, def.Price)
 	g := PackGrid(p)
+	if g.Room(itemID, 1) < 1 {
+		pack, equip, ok := wearPlan(p, def)
+		if !ok { // CanBuy said yes; keep the invariant anyway
+			return packFull(g, def)
+		}
+		p.Credits -= discounted(p, def.Price)
+		p.Inventory = pack
+		p.Equipped = equip
+		Recompute(p)
+		return nil
+	}
+	p.Credits -= discounted(p, def.Price)
 	g.Add(itemID, 1)
 	p.Inventory = g.Stacks
 	Recompute(p)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Rik-Stokmans/wildcall/internal/core"
@@ -143,8 +144,10 @@ func TestUniqueItemsHaveStoryAndEffects(t *testing.T) {
 
 func TestStartingKitNeutral(t *testing.T) {
 	p := NewProfile("Test")
-	if got, want := p.Stats, BaseStats(); got != want {
-		t.Errorf("starting stats differ from base:\n got %+v\nwant %+v", got, want)
+	want := BaseStats()
+	want.PackW, want.PackH, want.Capacity = 5, 4, 20 // the satchel's pack grid; nothing else
+	if got := p.Stats; got != want || StartingStats() != want {
+		t.Errorf("starting stats differ from base + satchel grid:\n got %+v\nwant %+v", got, want)
 	}
 	if p.Level != 1 || p.Rank != 1 || p.Credits != 60 {
 		t.Errorf("new profile: level %d rank %d credits %d", p.Level, p.Rank, p.Credits)
@@ -582,14 +585,23 @@ func TestCapacityAndStacking(t *testing.T) {
 	if Where(p, "canvas_satchel") != "equipped" {
 		t.Error("satchel should be equipped")
 	}
-	// using film adds frames
+	// a full roll is still in the camera: a new one is refused, with a reason, and
+	// nothing is used up
+	if _, err := UseItem(p, "film_roll"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "12 frames left") {
+		t.Fatalf("loading film over a full roll: %v", err)
+	}
+	if Carried(p, "film_roll") == 0 || p.Film.Cap != 12 {
+		t.Fatalf("refused film load changed the profile: cap %d", p.Film.Cap)
+	}
+	// once the roll runs low (11 frames left) a new one adds frames
+	p.Film.Used = 1
 	if _, err := UseItem(p, "film_roll"); err != nil {
 		t.Fatal(err)
 	}
 	if p.Film.Cap != 24 {
 		t.Errorf("film cap after roll %d", p.Film.Cap)
 	}
-	if got := DevelopFilm(p); got != 0 || p.Film.Cap != 12 {
+	if got := DevelopFilm(p); got != 1 || p.Film.Cap != 12 {
 		t.Errorf("develop: %d cap %d", got, p.Film.Cap)
 	}
 	use, err := UseItem(p, "seed_mix")

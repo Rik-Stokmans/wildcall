@@ -63,6 +63,7 @@ type profile struct {
 	seasons       [4]bool
 	activity      [core.PhaseCount]float32
 	asleep        [core.PhaseCount]bool // phases this species spends at roost
+	nocturnal     bool                  // awake at night and asleep at midday (an owl)
 
 	feed   feedKind
 	flight flightKind
@@ -327,6 +328,7 @@ func buildProfile(sp *core.Species) profile {
 	if !sleeps && minA < 0.5*maxA {
 		p.asleep[minP] = true
 	}
+	p.nocturnal = !p.asleep[core.PhaseNight] && p.asleep[core.PhaseMidday]
 
 	p.flock = b.Sociality == "flock" && b.FlockMax > 1
 	p.pair = b.Sociality == "pair"

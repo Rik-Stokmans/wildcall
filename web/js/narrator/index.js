@@ -69,7 +69,6 @@ export default {
       bus?.on?.('ui:open', () => { try { controller.tick(0); } catch { /* ignore */ } });
       bus?.on?.('settings', ({ key, value } = {}) => {
         try {
-          if (key === 'narratorVoice') controller.refreshVoice();
           if (key === 'narrator' && value === 'off') controller.stop();
           controller.tick(0);
         } catch { /* ignore */ }

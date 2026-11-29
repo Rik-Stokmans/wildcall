@@ -54,3 +54,24 @@ test('labels: separate patches of the same region stay separate', () => {
   const s = new Map([['0,0', 0], ['30,0', 0]]);
   assert.equal(regionLabels(s, () => true).length, 2);
 });
+
+test('[P7] region names: biggest first, no overlaps, nudged inside, slivers unnamed', async () => {
+  const { placeRegionLabels } = await import('./regions.js');
+  const items = [
+    { key: 'coast', cells: 3, x: 210, y: 100, w: 160, h: 24 },
+    { key: 'marsh', cells: 9, x: 200, y: 104, w: 140, h: 24 },
+    { key: 'sliver', cells: 1, x: 600, y: 300, w: 80, h: 24 },
+    { key: 'edge', cells: 5, x: 790, y: 400, w: 120, h: 24 },
+    { key: 'under-marker', cells: 4, x: 400, y: 200, w: 100, h: 24 },
+  ];
+  const out = placeRegionLabels(items, [{ x0: 390, y0: 190, x1: 460, y1: 210 }], { w: 800, h: 600 });
+  // the coast name moves below the marsh's; the one under a marker moves off it
+  assert.deepEqual(out.map((o) => o.key), ['marsh', 'edge', 'under-marker', 'coast']);
+  assert.notEqual(out.find((o) => o.key === 'under-marker').y, 200);
+  const edge = out.find((o) => o.key === 'edge');
+  assert.ok(edge.x + 60 <= 800, 'nudged inside the map');
+  for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+    const a = out[i], b = out[j];
+    assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2);
+  }
+});

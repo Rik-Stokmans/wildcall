@@ -40,6 +40,7 @@ export const ICONS = {
   journal: p('M6.2 3.5h10.8a2 2 0 0 1 2 2V20.5H7.6A1.6 1.6 0 0 1 6 18.9V3.7M6 18.9A1.6 1.6 0 0 1 7.6 17.3H19M10 8h5M10 11.2h3.4'),
   film: '<rect x="3.5" y="5" width="17" height="14" rx="2"/>' + p('M8 5v14M16 5v14M3.5 9h4.5M3.5 12h4.5M3.5 15h4.5M16 9h4.5M16 12h4.5M16 15h4.5'),
   seed: p('M12 3c4.2 3.2 6.2 6.8 6.2 10.4a6.2 6.2 0 0 1-12.4 0C5.8 9.8 7.8 6.2 12 3zM12 20v-8.5M12 15.2l2.6-2.4M12 17.6l-2.4-2'),
+  tripod: '<rect x="8.4" y="2.8" width="7.2" height="3.6" rx="1"/>' + p('M12 6.4v3.2M12 9.6 5 21M12 9.6 19 21M12 9.6V21M8.6 15.2h6.8') + dot(12, 9.6, 1.2),
 
   /* ---------------------------------------------------------- disciplines */
   acoustics: dot(5.5, 12, 1.5) + p('M9.6 8.4a5 5 0 0 1 0 7.2M13.4 5.4a9.4 9.4 0 0 1 0 13.2M17.2 2.8a13.6 13.6 0 0 1 0 18.4'),
@@ -149,7 +150,7 @@ export const ICON_NAMES = Object.keys(ICONS);
 
 /** The pinned vocabulary from the contract (kit.js header), by group. */
 export const ICON_VOCABULARY = {
-  tools: 'binoculars camera recorder microphone headphones backpack compass map clothing lens journal film seed',
+  tools: 'binoculars camera recorder microphone headphones backpack compass map clothing lens journal film seed tripod',
   disciplines: 'acoustics observation photography knowledge fieldcraft',
   progression: 'xp level rank skillpoint credits reputation star lock check quest badge',
   nature: 'bird feather leaf tree footprint nest egg pond mountain wave snow',

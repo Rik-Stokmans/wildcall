@@ -8,7 +8,8 @@
 //
 // Public API (ctx.encounter):
 //   openIdentify(mysteryOrId?, extra?)  open the identification screen; with no argument it
-//                                       uses the bird currently under observation
+//                                       uses the bird currently under observation, else
+//                                       the voice being followed (identify by ear)
 //   showOverlay(name, data)             queue an overlay screen ('rewards'|'rareitem'|'region'|'rankup')
 //   lastSighting                        latest net:sighting with a bird (or null)
 import { createIdentify } from './identify.js';
@@ -17,7 +18,7 @@ import { createRewards } from './rewards.js';
 import { createRareItem } from './rareitem.js';
 import { createRegion } from './region.js';
 import { createRankUp } from './rankup.js';
-import { OverlayQueue } from './logic.js';
+import { OverlayQueue, earTarget } from './logic.js';
 
 const OVERLAYS = new Set(['rewards', 'rareitem', 'region', 'rankup']);
 /** Pause between queued overlays so each one lands on its own beat. */
@@ -82,7 +83,11 @@ export default {
           return ui.open('identify', { mystery: recent.mystery, sighting: null });
         }
         if (!sighting || !sighting.bird) {
-          bus.emit('toast', { kind: 'info', title: 'Nothing in view', text: 'Raise your binoculars on a bird and watch it for a moment first.' });
+          // [P2] Nothing in view: the voice being followed (Q, or the one the ring
+          // follows) can be named by ear - by day or by night - once its voice is noted.
+          const pick = earTarget(ctx.soundring?.followClue, state.profile?.journal?.mysteries);
+          if (pick.mystery) return ui.open('identify', { mystery: pick.mystery, sighting: null });
+          bus.emit('toast', { kind: 'info', title: pick.title, text: pick.text });
           return false;
         }
         if (sighting.known) {

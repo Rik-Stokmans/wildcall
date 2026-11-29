@@ -278,8 +278,14 @@ func TestEveryNPCRecipeHasATopic(t *testing.T) {
 		}
 	}
 	// The topic actually teaches it through Choose.
+	// (Mara's kitchen topics open once the player has picked something.)
+	forager := afterTutorial()
+	forager.Journal.Plants = map[string]*proto.PlantEntry{"elder": {}}
+	if hubHas(NPCMara, "t_elder", afterTutorial()) || !hubHas(NPCMara, "t_elder", forager) {
+		t.Error("t_elder should wait for the first forage")
+	}
 	for npc, topic := range map[string]string{NPCMara: "t_elder", NPCFinn: "f_flatbread"} {
-		n, acts := Choose(npc, topic, afterTutorial())
+		n, acts := Choose(npc, topic, forager)
 		if len(n.Lines) == 0 || len(acts) == 0 || acts[0].Kind != ActionLearnRecipe {
 			t.Errorf("%s/%s: %+v %+v", npc, topic, n, acts)
 		}
@@ -361,13 +367,10 @@ func TestFairShareQuestWantsTheValley(t *testing.T) {
 	if len(last) == 0 || !last[0].Done {
 		t.Fatalf("five plants: %+v", last)
 	}
-	// A meal does not satisfy "snack".
-	if ps := tr.OnEvent(p, Eaten("nettle_soup", "meal")); len(ps) != 0 {
-		t.Errorf("a meal counted as a snack: %+v", ps)
-	}
-	ps := tr.OnEvent(p, Eaten("blackberry", "snack"))
+	// In spring nothing raw bears: a drink made from picked water mint must do.
+	ps := tr.OnEvent(p, Eaten("mint_tea", "drink"))
 	if len(ps) == 0 || !ps[len(ps)-1].Complete {
-		t.Errorf("snack: %+v", ps)
+		t.Errorf("mint tea: %+v", ps)
 	}
 }
 
@@ -469,6 +472,45 @@ func TestLarderQuestsNeverNameBirds(t *testing.T) {
 			if strings.Contains(strings.ToLower(text), strings.ReplaceAll(sp, "_", " ")) {
 				t.Errorf("%s names %s", q.ID, sp)
 			}
+		}
+	}
+}
+
+// A Fair Share's last step takes any food, because every food is made from something
+// picked: every recipe has at least one foraged input (the pantry staples alone never
+// make a dish). And spring in Greenhollow has five different plants to pick.
+func TestFairShareCanFinishInSpring(t *testing.T) {
+	yields := map[string]bool{}
+	springGreen := map[string]bool{}
+	for _, pl := range Plants() {
+		for _, y := range pl.Yields {
+			yields[y.Item] = true
+			if y.Seasons[spring] {
+				for _, r := range pl.Regions {
+					if r == plantRegions.green {
+						springGreen[pl.ID] = true
+					}
+				}
+			}
+		}
+	}
+	for _, r := range Recipes() {
+		wild := false
+		for _, in := range r.Inputs {
+			wild = wild || yields[in.Item]
+		}
+		if !wild {
+			t.Errorf("recipe %s has no foraged input", r.ID)
+		}
+	}
+	if len(springGreen) < 5 {
+		t.Errorf("only %d plants bear in a Greenhollow spring: %v", len(springGreen), springGreen)
+	}
+	q, _ := QuestByID("a_fair_share")
+	hint := q.Objectives[0].Hint
+	for _, w := range []string{"nettle", "wild garlic", "water mint", "pine tips", "elderflower"} {
+		if !strings.Contains(hint, w) {
+			t.Errorf("a_fair_share hint does not name %q", w)
 		}
 	}
 }

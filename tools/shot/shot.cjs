@@ -10,6 +10,15 @@
 //   "js":   JavaScript evaluated in the page (async allowed; `wc` is window.wildcall, `S` is the helper below)
 //   "wait": milliseconds to wait afterwards (default 0)
 //   "shot": file name (without extension) to capture after the wait
+//   "keys": real key presses sent through the window, e.g. ["KeyE", {"code":"KeyW","hold":800}]
+//   "click": a real mouse click, {"x":640,"y":360,"button":"left"|"right","hold":ms} (x/y default to the centre),
+//            or {"sel": "css", "text": "New Adventure"} to click the centre of the first visible match;
+//            "down": true / "up": true send only the press or only the release (hold a button across steps)
+//   "walk": {"to": "JS expr -> {x, z}", "stop": 1.6, "max": ms, "pitch": deg} walk there with the real W key
+//   "wheel": real mouse-wheel notches, {"dy": -120, "n": 3} (dy as the page sees it: negative = zoom in)
+//   "log":  JavaScript whose return value is printed as 'log <json>'
+// --path (default '/?play=1&nolock=1') and --ready (a JS expression; default: mode === 'play')
+// let a plan start on the title screen, e.g. --path / --ready "window.wildcall?.state?.mode === 'mainmenu'".
 // Helpers available as S.* inside "js":
 //   S.pose(x, z, yawDeg, pitchDeg)        stand at x,z on the ground, facing a compass heading (0 = north, 90 = east)
 //   S.at(poiId, distance, pitchDeg)       stand `distance` metres from a POI, looking at it
@@ -149,14 +158,16 @@ app.whenReady().then(async () => {
     }
     if ((level === 'error' || level === 3 || level === 'warning' && /threw|failed/.test(message)) && !/Electron Security Warning/.test(message)) errors.push(message);
   });
-  const ev = (code) => wcn.executeJavaScript(`(async () => { const wc = window.wildcall; ${code} })()`, true);
+  // The helpers are put back when a page reload (New Adventure) dropped them.
+  const ev = (code) => wcn.executeJavaScript(`(async () => { if (!window.S) { ${HELPERS} } const wc = window.wildcall; ${code} })()`, true);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let failed = false;
   try {
-    await win.loadURL(url + '/?play=1&nolock=1');
+    await win.loadURL(url + arg('path', '/?play=1&nolock=1'));
+    const readyJs = arg('ready', "!!(window.wildcall && window.wildcall.state && window.wildcall.state.mode === 'play')");
     const t0 = Date.now();
     for (;;) {
-      const ready = await wcn.executeJavaScript("!!(window.wildcall && window.wildcall.state && window.wildcall.state.mode === 'play')");
+      const ready = await wcn.executeJavaScript('(() => { try { return !!(' + readyJs + '); } catch (e) { return false; } })()');
       if (ready) break;
       if (Date.now() - t0 > 40000) throw new Error('game did not reach play mode within 40 s');
       await wait(250);
@@ -167,6 +178,61 @@ app.whenReady().then(async () => {
     const plan = planPath ? JSON.parse(fs.readFileSync(planPath, 'utf8')) : DEFAULT_PLAN;
     for (const step of plan) {
       if (step.js) await ev(step.js);
+      if (step.keys) {
+        for (const k of step.keys) {
+          const code = typeof k === 'string' ? k : k.code;
+          const keyCode = code.replace(/^Key|^Digit/, '').replace(/^Escape$/, 'Escape');
+          wcn.sendInputEvent({ type: 'keyDown', keyCode });
+          if (keyCode.length === 1) wcn.sendInputEvent({ type: 'char', keyCode });
+          await wait((typeof k === 'object' && k.hold) || 60);
+          wcn.sendInputEvent({ type: 'keyUp', keyCode });
+          await wait(60);
+        }
+      }
+      if (step.click) {
+        const c = step.click, button = c.button || 'left';
+        let x = c.x ?? Math.round(width / 2), y = c.y ?? Math.round(height / 2);
+        if (c.sel || c.text) {
+          // the centre of the first visible element matching a selector and/or containing a text
+          const r = await wcn.executeJavaScript(`(() => { const els = [...document.querySelectorAll(${JSON.stringify(c.sel || 'button, [role=button], a, li, .btn')})]
+            .filter((e) => e.offsetParent !== null && (!${JSON.stringify(c.text || '')} || (e.textContent || '').trim().includes(${JSON.stringify(c.text || '')})));
+            const e = els[els.length - 1 > 0 && ${JSON.stringify(!!c.last)} ? els.length - 1 : 0]; if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()`);
+          if (!r) { console.log('click: nothing matches ' + JSON.stringify(c)); continue; }
+          x = r.x; y = r.y;
+        }
+        wcn.sendInputEvent({ type: 'mouseMove', x, y });
+        if (!c.up) wcn.sendInputEvent({ type: 'mouseDown', x, y, button, clickCount: 1 });
+        if (!c.up && !c.down) await wait(c.hold || 60);
+        if (!c.down) wcn.sendInputEvent({ type: 'mouseUp', x, y, button, clickCount: 1 });
+        if (c.double) { // a second click within the double-click interval
+          await wait(80);
+          wcn.sendInputEvent({ type: 'mouseDown', x, y, button, clickCount: 2 });
+          await wait(40);
+          wcn.sendInputEvent({ type: 'mouseUp', x, y, button, clickCount: 2 });
+        }
+      }
+      if (step.walk) {
+        // Walk with the real W key to a target ({x, z} from step.walk.to, a JS expression), turning
+        // toward it as a player would with the mouse, until within step.walk.stop metres.
+        const w = step.walk, stop = w.stop ?? 1.6, t0 = Date.now();
+        let down = false, last = null;
+        for (;;) {
+          last = await ev(`const t = (${w.to}); if (!t) return null; const f = wc.player.feet;
+            const d = Math.hypot(t.x - f.x, t.z - f.z); S.look(Math.atan2(t.x - f.x, -(t.z - f.z)) * 180 / Math.PI, ${w.pitch ?? 0}); return { d };`);
+          if (!last || last.d <= stop || Date.now() - t0 > (w.max ?? 90000)) break;
+          if (!down) { wcn.sendInputEvent({ type: 'keyDown', keyCode: 'W' }); down = true; }
+          await wait(last.d - stop < 3 ? 120 : 250);
+        }
+        if (down) wcn.sendInputEvent({ type: 'keyUp', keyCode: 'W' });
+        console.log('walk ' + JSON.stringify({ left: last && Math.round(last.d * 10) / 10, s: Math.round((Date.now() - t0) / 100) / 10 }));
+      }
+      if (step.wheel) { // real wheel notches at the centre; Electron's sign is the opposite of the DOM deltaY
+        for (let i = 0; i < (step.wheel.n || 1); i++) {
+          wcn.sendInputEvent({ type: 'mouseWheel', x: Math.round(width / 2), y: Math.round(height / 2), deltaX: 0, deltaY: -(step.wheel.dy ?? -120), canScroll: true });
+          await wait(120);
+        }
+      }
+      if (step.log) console.log('log ' + JSON.stringify(await ev(step.log)));
       if (step.wait) await wait(step.wait);
       if (step.shot) {
         const img = await wcn.capturePage();

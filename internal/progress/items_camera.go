@@ -3,10 +3,13 @@ package progress
 import "github.com/Rik-Stokmans/wildcall/internal/proto"
 
 // cameraItems: the camera types of spec §9.6. Base: 3× zoom, stability 0.4,
-// autofocus 1.0 /s, quality 0.5 (photo scores cap at 40 + 60·quality), 1 frame/s,
+// autofocus 1.0 /s, quality 0.6 (photo scores cap at 40 + 60·quality: the starter
+// camera tops out at 76, so a perfect shot earns four stars - phase 3 decision (g);
+// the best glass, telephoto and vintage, can reach five), 1 frame/s,
 // shutter noise 0.5, 0.6 s to raise, 12 frames of film. Each body is a different
 // answer to "what kind of photographer are you": reach, silence, speed, close
 // detail or sheer image quality — never all of them.
+
 func cameraItems() []proto.ItemDef {
 	return []proto.ItemDef{
 		{
@@ -14,8 +17,8 @@ func cameraItems() []proto.ItemDef {
 			Desc: "A plain, dependable compact with a short zoom. It will not flatter a distant bird, but it has never once failed to fire.",
 			Kind: KindEquipment, Slot: SlotCamera, Tier: 1, Rarity: proto.RarityCommon,
 			Source: "start", Icon: "camera",
-			Pros: []string{"Simple and quick to bring up", "Twelve frames to a roll"},
-			Cons: []string{"Short 3× zoom", "Modest image quality", "A clacky shutter"},
+			Pros: []string{"Simple and quick to bring up", "Twelve frames to a roll", "A perfect shot can earn four stars"},
+			Cons: []string{"Short 3× zoom", "Modest image quality", "A clacky shutter", "One frame per click"},
 			Upgrades: []proto.UpgradeDef{
 				up("starter_camera_grip", "Leather Hand Grip",
 					"Something to hold on to. Fewer frames lost to a trembling hand.", 40,

@@ -24,6 +24,24 @@ export { STAT_GROUPS, statsInGroup, formatCount as formatNumber, formatDuration 
 export { ICON_NAMES } from './kit/icons.js';
 
 /* ----------------------------------------------------------------------------
+ * Factions (phase 3, owner decision): one display name per reputation track,
+ * everywhere (toasts, reward cards, character tab, quest log, shop). Mirrors
+ * core.FactionName in Go. Keys are the wire keys of Profile.rep / Reward.rep.
+ * The shop speaks of Finn's outfitters as "Finn's trust". */
+export const FACTIONS = Object.freeze({
+  naturalists: 'Field Naturalists',
+  research: 'Research Society',
+  rangers: 'Rangers',
+  outfitters: "Finn's Outfitters",
+});
+/** Display order of the reputation tracks. */
+export const FACTION_ORDER = Object.freeze(['naturalists', 'research', 'rangers', 'outfitters']);
+/** factionName('research') → 'Research Society'; an unknown key comes back unchanged. */
+export function factionName(key) {
+  return Object.prototype.hasOwnProperty.call(FACTIONS, key) ? FACTIONS[key] : String(key ?? '');
+}
+
+/* ----------------------------------------------------------------------------
  * DOM helper
  * el('div', { class: 'x', onclick: fn, dataset: {id: 1}, style: {…}, hidden: true }, child, 'text', [more])
  * - attrs may be omitted; children may be nodes, strings, numbers, arrays, null/false (skipped).
@@ -409,9 +427,13 @@ export function confirmDialog(text, opts = {}) {
   return new Promise((resolve) => {
     const previous = document.activeElement;
     let settled = false;
+    // [foundation] counts as an open screen for ui.isOpen() / ui:open / ui:close.
+    let release = null;
+    try { release = kitCtx?.ui?.hold?.('confirm') || null; } catch { /* no ui */ }
     const done = (v) => {
       if (settled) return;
       settled = true;
+      try { release?.(); } catch { /* ignore */ }
       window.removeEventListener('keydown', onKey, true);
       wrap.classList.add('closing');
       setTimeout(() => wrap.remove(), 140);
@@ -533,9 +555,11 @@ export function tooltip(node, content, opts = {}) {
 
 // The kit is also a (trivial) module so main.js can load it and expose ctx.kit.
 import * as self from './kit.js';
+let kitCtx = null;
 export default {
   name: 'kit',
   init(ctx) {
+    kitCtx = ctx;
     ctx.kit = self;
     // Tooltips belong to the screen that spawned them: never leave one behind when it closes.
     ctx.bus?.on?.('ui:close', hideTooltip);

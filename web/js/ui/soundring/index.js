@@ -24,9 +24,9 @@
 // The following itself works with the ring switched off (the HUD card still follows).
 import {
   DEG, TAU, relAngle, lerpAngle, ease, easeAngle, arcHalfWidth, clueElevation, nearness, arcStyle,
-  viewPlacement, onTarget, lifeFade, ringRadius, pickTop, layerText, clamp01, smoothstep,
+  viewPlacement, onTarget, lifeFade, ringRadius, pickTop, layerText, clamp01, smoothstep, rederiveBearing,
 } from './ring-math.js';
-import { Follower } from './follow.js';
+import { Follower, pinStale } from './follow.js';
 import { quarryMysteries } from '../hud/quest.js';
 
 const MAX_TRACKS = 24;
@@ -47,6 +47,7 @@ function newTrack() {
     hasElev: false, elev: 0, elevShown: 0, elevSpread: 0,
     strength: 0, near: 0, expires: 0, heardAt: -1e9, ttl: 1, pulse: 0, lastPulse: -9,
     alpha: 0, angleShown: 0, trackShown: 0, quarry: false, color: '', layer: '',
+    clueAt: -1e9, ear: { x: 0, z: 0 }, hasEar: false, // [P2] when / where the last clue was heard
     score: 0, rank: -1, onT: 0, onRaw: 0, front: 0, up: 0,
     place: { flat: 0, screen: 0, front: 0, angle: 0, offset: 0, up: 0 },
   };
@@ -84,9 +85,17 @@ const sr = {
      *   pinned                  true while that voice is held with Q
      *   followLive              that voice is sounding (false = between its calls)
      *   silentFor               seconds since the followed voice was last heard
+     *   followClue              the latest clue of the followed voice (null = none): T
+     *                           identifies its mystery by ear (encounter/index.js)
+     *   followBearing           its direction now (compass rad), re-derived from that clue
+     *                           as the player moves (null = none): for the clue card
      * Bus: 'soundring:follow' {id, pinned} whenever followId or pinned changes.
      */
-    const api = { facingId: 0, facingLayer: '', followId: 0, pinned: false, followLive: false, silentFor: 0, get visible() { return view.shown; } };
+    const api = {
+      facingId: 0, facingLayer: '', followId: 0, pinned: false, followLive: false, silentFor: 0, followBearing: null,
+      get visible() { return view.shown; },
+      get followClue() { return (follower.id && byId.get(follower.id)?.clue) || null; },
+    };
     const turn = { yaw: 0, pitch: 0, at: -1e9 }; // the last time the view turned (for "facing")
     ctx.soundring = api;
     // For the screenshot harness and the console: what the ring is showing right now.
@@ -178,6 +187,10 @@ const sr = {
       t.ttl = c.ttl;
       t.expires = at + t.ttl;
       t.heardAt = at;
+      t.clueAt = at;
+      const feet = ctx.player?.feet;
+      t.hasEar = !!feet;
+      if (feet) { t.ear.x = feet.x; t.ear.z = feet.z; }
       t.quarry = !!(c.mystery && quarry.has(c.mystery));
       t.score = t.strength + (t.quarry ? 1 : 0) + (c.new ? 0.3 : 0);
       t.layer = layerText(c);
@@ -197,9 +210,24 @@ const sr = {
       if (!t || !t.live) return;
       const at = now();
       pulse(t, at);
-      // The followed voice sounding again keeps its arc and its card (at the direction
-      // last perceived), also while louder voices hold the engine's clue slots.
-      if (t.id === follower.id) { t.heardAt = at; t.expires = Math.max(t.expires, at + t.ttl); }
+      // The followed voice sounding again keeps its arc and its card, also while louder
+      // voices hold the engine's clue slots - but only while its direction is fresh
+      // ([P2] stale pinned direction): calling on with no fresh clue past its ttl, the
+      // engine no longer gives it a direction, so the pin lets go instead of pointing
+      // at where it used to be.
+      if (t.id === follower.id) {
+        if (pinStale({ clueAt: t.clueAt, calledAt: at, ttl: t.ttl })) {
+          if (follower.pinned) {
+            follower.pinned = false;
+            follower.changedAt = at;
+            note.text = 'Lost that voice';
+            note.until = at + 2.2;
+            publishFollow();
+          }
+          return;
+        }
+        t.heardAt = at; t.expires = Math.max(t.expires, at + t.ttl);
+      }
     });
     bus.on('focus', ({ on } = {}) => { focus = !!on; });
     // While the HUD's observation readout is up (a bird is being watched) it sits right
@@ -354,6 +382,7 @@ const sr = {
 
       // update tracks
       let any = false;
+      const feetNow = ctx.player?.feet || null;
       for (let i = 0; i < MAX_TRACKS; i++) {
         const t = tracks[i];
         if (!t.live) { t.score = -1; t.rank = -1; continue; }
@@ -362,6 +391,8 @@ const sr = {
         // long as the pin holds, an unpinned one dims until the follower moves on.
         const mine = t.id === follower.id;
         if (left <= 0 && t.alpha < 0.01 && !mine) { drop(t); continue; }
+        // [P2] the direction from where the player stands now, re-derived from the clue
+        if (t.clue && t.hasEar && feetNow) t.bearing = rederiveBearing(t.clue, t.ear, feetNow);
         t.bearingShown = easeAngle(t.bearingShown, t.bearing, dt, 0.35);
         t.spreadShown = ease(t.spreadShown, t.spread, dt, 0.3);
         if (t.hasElev) t.elevShown = ease(t.elevShown, t.elev, dt, 0.35);
@@ -410,6 +441,7 @@ const sr = {
       const followed = follower.id ? byId.get(follower.id) : null;
       api.silentFor = followed ? Math.max(0, at - followed.heardAt) : 0;
       api.followLive = !!followed && at < followed.expires;
+      api.followBearing = followed ? followed.bearing : null;
       dimShown = ease(dimShown, follower.pinned ? 1 : 0, dt, 0.3);
       pinShown = ease(pinShown, follower.pinned ? 1 : 0, dt, 0.15);
 

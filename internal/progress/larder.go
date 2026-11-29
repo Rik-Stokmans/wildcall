@@ -17,7 +17,10 @@ import (
 //
 // Time: the only clock in this file is the `now` argument of Eat, ExpireBuffs,
 // ActiveBuffs and ComputeStatsAt, the absolute game clock in hours,
-// (day-1)*24 + time of day, the same unit as proto.Buff.Until.
+// (day-1)*24 + time of day, the same unit as proto.Buff.Until. A food's duration is
+// given in REAL minutes (BuffDef.Minutes, Phase 3); EatFor converts it to game hours
+// at the day length in force, so a 12-minute tea runs out 12 real minutes later
+// (and a night's rest, which skips game time, lets it wear off).
 
 // XP for the firsts of the field kitchen (spec §7.4: once, never for repeats).
 const (
@@ -36,8 +39,24 @@ const MaxRegrowDays = 8
 // absurd quantity.
 const maxCookBatches = 99
 
-// startingRecipes are known from the beginning (contract §12).
-var startingRecipes = []string{"pine_tip_tea", "mint_tea", "berry_oat_bars"}
+// startingRecipes are known from the beginning (contract §12). Phase 3: all three can
+// be made from what the home valley gives in spring (pine tips, water mint, nettles);
+// Berry Oat Bars come with the first bramble pick instead (blackberries are a summer
+// and autumn crop).
+var startingRecipes = []string{"pine_tip_tea", "mint_tea", "nettle_tea"}
+
+// DefaultDayLen is the day length (real seconds per game day) Eat assumes; it
+// matches env.DefaultDayLen (this package does not import env).
+const DefaultDayLen = 2400
+
+// BuffGameHours converts a real-minute duration to game hours at a day length of
+// dayLen real seconds per game day (dayLen <= 0 means DefaultDayLen).
+func BuffGameHours(minutes, dayLen float32) float32 {
+	if !(dayLen > 0) {
+		dayLen = DefaultDayLen
+	}
+	return minutes * 60 * 24 / dayLen
+}
 
 // StartingRecipes returns the recipe ids a new naturalist knows.
 func StartingRecipes() []string { return append([]string(nil), startingRecipes...) }
@@ -61,12 +80,18 @@ func cloneBuff(b proto.Buff) proto.Buff {
 	return b
 }
 
-// Eat eats or drinks one unit of a food, or of a raw ingredient that can be eaten
-// as it is, from the backpack. It starts the item's buff, lasting its BuffDef.Hours
-// from the game clock now, replacing whatever buff is running in the same slot
-// (a new drink replaces the current drink; the slots do not affect each other).
-// The new buff is returned. On failure the profile is unchanged.
+// Eat is EatFor at the default day length.
 func Eat(p *proto.Profile, itemID string, now float64) (proto.Buff, error) {
+	return EatFor(p, itemID, now, DefaultDayLen)
+}
+
+// EatFor eats or drinks one unit of a food, or of a raw ingredient that can be eaten
+// as it is, from the backpack. It starts the item's buff, lasting its
+// BuffDef.Minutes real minutes from the game clock now (converted to game hours at
+// dayLen real seconds per game day), replacing whatever buff is running in the same
+// slot (a new drink replaces the current drink; the slots do not affect each other).
+// The new buff is returned. On failure the profile is unchanged.
+func EatFor(p *proto.Profile, itemID string, now float64, dayLen float32) (proto.Buff, error) {
 	def := itemIndex[itemID]
 	if def == nil {
 		return proto.Buff{}, fail(ErrUnknown, "There is no such item.")
@@ -81,9 +106,10 @@ func Eat(p *proto.Profile, itemID string, now float64) (proto.Buff, error) {
 		return proto.Buff{}, fail(ErrNotOwned, "You have no %s left.", def.Name)
 	}
 	takeFromPack(p, itemID, 1)
+	hours := BuffGameHours(def.Buff.Minutes, dayLen)
 	b := proto.Buff{
 		Item: def.ID, Name: def.Name, Slot: def.Buff.Slot,
-		Until: now + float64(def.Buff.Hours), Hours: def.Buff.Hours,
+		Until: now + float64(hours), Hours: hours,
 		Mods: cloneMods(def.Buff.Mods), Text: def.Buff.Text,
 	}
 	kept := p.Buffs[:0:0]

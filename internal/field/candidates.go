@@ -14,11 +14,16 @@ import (
 // Every eligible species gets score = prior × Π factor(key)^sharpness over the
 // evidence. A matching key multiplies the score up, a "close" value (adjacent
 // size, a similar colour) down a little, a miss down hard — never to zero, because
-// an observation can be a little wrong. The top entries are normalised to 100 %.
+// an observation can be a little wrong. Scores are normalised over EVERY eligible
+// species, then the table shows the top few: a table of three that does not add up
+// to 100 % says honestly that other birds are still in the running (phase 3: top-3
+// normalisation made a silhouette alone look near-certain).
 //
 // With the full visual set (size, shape, primary, secondary, marking) the true
 // species leads by orders of magnitude and sits well above the 70 % "certain"
-// line; with only a size or only a pitch the table stays flat and ambiguous.
+// line; with only a size or only a pitch the table stays flat and ambiguous. A
+// "certain" identification also needs one colour or marking key (CertainEvidence):
+// a silhouette and a habit point to a family, not to a species.
 type fitWeight struct{ match, close, miss float64 }
 
 var evidenceWeights = map[string]fitWeight{
@@ -28,7 +33,7 @@ var evidenceWeights = map[string]fitWeight{
 	"secondary": {1.8, 0.55, 0.20},
 	"marking":   {6.0, 1, 0.04}, // the key field mark is close to proof
 	"bill":      {1.6, 1, 0.20},
-	"flight":    {1.5, 1, 0.30},
+	"flight":    {1.5, 1, 0.30}, // soaring / hovering mismatches use flightWayOfLifeMiss
 	"pitch":     {1.5, 0.70, 0.30},
 	"pattern":   {2.0, 1, 0.30},
 	"behavior":  {1.6, 1, 0.40}, // only for behaviours that say something about a way of life
@@ -52,6 +57,11 @@ const (
 	rareIDSharp   = 0.4
 	audioSharp    = 0.25
 	hardSpecies   = 4 // Species.Difficulty from which RareID applies
+
+	// A soaring or hovering flight that the species never flies (or a species that
+	// soars, seen flying otherwise) is close to proof: a nuthatch does not circle on
+	// thermals. Other flight-style mismatches stay at the gentle evidenceWeights miss.
+	flightWayOfLifeMiss = 0.08
 
 	candidatesShort = 3 // table length with IDAssist < 1
 	candidatesLong  = 5 // … with IDAssist >= 1
@@ -112,7 +122,9 @@ func MysteryContext(c *Context, m *proto.Mystery) IDContext {
 // (key → raw vocabulary value, see core.EvidenceKeys). wrong lists species ids the
 // player has already ruled out by a wrong guess; they never appear. The result is
 // the top 5 species (top 3 with Stats.IDAssist < 1), most likely first, with integer
-// percentages that sum to exactly 100; entries that round to 0 % are dropped.
+// percentages of the whole field of eligible species (all of them together sum to
+// exactly 100, so the shown few sum to 100 or less); entries that round to 0 % are
+// dropped.
 // With no evidence at all the table is empty. Deterministic.
 func Candidates(evidence map[string]string, wrong []string, ic IDContext, st core.Stats, catalog []core.Species) []proto.Candidate {
 	if EvidenceCount(evidence) == 0 {
@@ -143,9 +155,7 @@ func Candidates(evidence map[string]string, wrong []string, ic IDContext, st cor
 	if st.IDAssist >= 1 {
 		n = candidatesLong
 	}
-	if len(list) > n {
-		list = list[:n]
-	}
+	// Normalise over every eligible species first, then show the top n.
 	var total float64
 	for _, s := range list {
 		total += s.score
@@ -154,7 +164,7 @@ func Candidates(evidence map[string]string, wrong []string, ic IDContext, st cor
 		return []proto.Candidate{}
 	}
 
-	// Largest-remainder rounding so the table sums to exactly 100.
+	// Largest-remainder rounding so the whole field sums to exactly 100.
 	pct := make([]int, len(list))
 	frac := make([]float64, len(list))
 	sum := 0
@@ -174,6 +184,9 @@ func Candidates(evidence map[string]string, wrong []string, ic IDContext, st cor
 		pct[best]++
 		frac[best] = -1
 		sum++
+	}
+	if len(list) > n {
+		list, pct = list[:n], pct[:n]
 	}
 	out := make([]proto.Candidate, 0, len(list))
 	for i, s := range list {
@@ -248,6 +261,9 @@ func speciesScore(sp *core.Species, evidence map[string]string, ic IDContext, st
 			continue
 		}
 		f := w.miss
+		if key == "flight" && fit == FitMiss && wayOfLifeFlight(sp, value) {
+			f = flightWayOfLifeMiss
+		}
 		switch fit {
 		case FitMatch:
 			f = w.match
@@ -261,6 +277,22 @@ func speciesScore(sp *core.Species, evidence map[string]string, ic IDContext, st
 		score *= math.Pow(f, exp)
 	}
 	return score
+}
+
+// wayOfLifeFlight reports whether a flight-style mismatch involves soaring or
+// hovering, on either side: the bird was seen soaring and the species never does,
+// or the species soars and the bird was seen flying another way.
+func wayOfLifeFlight(sp *core.Species, value string) bool {
+	soars := func(v string) bool { return v == "soaring" || v == "hover" || v == "hovering" }
+	return soars(value) || soars(sp.Traits.Flight) || soars(sp.Move.Flight)
+}
+
+// CertainEvidence reports whether the evidence holds at least one colour or marking
+// key (primary, secondary or marking): what a "certain" identification needs on top
+// of CertainConfidence. Without it an identification stays "probable" (and is
+// confirmed later by a closer look, a good photo or a good recording).
+func CertainEvidence(evidence map[string]string) bool {
+	return evidence["primary"] != "" || evidence["secondary"] != "" || evidence["marking"] != ""
 }
 
 // Fit says how well one piece of evidence agrees with a species.
@@ -468,13 +500,57 @@ func MisfitNote(sp *core.Species, evidence map[string]string) string {
 	case "flight":
 		return "Its flight was " + value + ", unlike the flight of " + name + "."
 	case "pattern":
-		return "The call you heard was " + value + ", unlike the voice of " + name + "."
+		return "The call you heard was " + patternPhrase(value) + ", unlike the voice of " + name + "."
 	case "pitch":
 		return "The call you heard was " + value + "-pitched, which does not suit " + name + "."
 	case "behavior":
 		return "You watched it " + value + ", which is not something " + name + " does."
 	}
 	return ""
+}
+
+// UnnotedMarkNote is the gentle line for a wrong guess the notes do not contradict
+// (MisfitNote == ""): it names what the guessed species would show that the player
+// has not noted yet, so they know what to look for. It only ever describes the
+// species the player guessed. "" if there is nothing useful to say.
+func UnnotedMarkNote(sp *core.Species, evidence map[string]string) string {
+	if sp == nil {
+		return ""
+	}
+	name := withArticle(sp.Name)
+	lead := capitalise(name)
+	switch {
+	case evidence["marking"] == "" && sp.Traits.Marking != "":
+		return lead + " would show its " + sp.Traits.Marking + ". You have not made out its markings yet: a longer, closer look will tell."
+	case evidence["primary"] == "" && sp.Traits.Primary != "":
+		return lead + " is mostly " + sp.Traits.Primary + ". You have not seen its colours yet: a look in better light will tell."
+	case (evidence["pitch"] == "" || evidence["pattern"] == "") && len(sp.Calls) > 0 && sp.Calls[0].Pattern != "":
+		return lead + " has a " + sp.Calls[0].Pitch + ", " + sp.Calls[0].Pattern + " voice. Hold F and listen: its call will tell."
+	}
+	if tip := firstSentence(sp.IDTips); tip != "" {
+		return "The field guide on " + name + ": " + tip
+	}
+	return ""
+}
+
+// firstSentence returns s up to and including its first full stop ("" for "").
+func firstSentence(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, ". "); i >= 0 {
+		return s[:i+1]
+	}
+	return s
+}
+
+// patternPhrase reads a call-pattern word in a sentence: "a trill", "repeated".
+func patternPhrase(p string) string {
+	switch p {
+	case "trill", "whistle", "chatter":
+		return "a " + p
+	case "single":
+		return "a single note"
+	}
+	return p
 }
 
 func withArticle(noun string) string {

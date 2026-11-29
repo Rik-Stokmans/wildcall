@@ -21,6 +21,7 @@ export default {
   name: 'journal',
   init(ctx) {
     const mapWorld = createMapWorld(ctx);
+    memory.useStorage?.(() => ctx.store?.adventure?.storage); // [P7 hook] region memory per adventure in ctx.store
     ctx.bus.on('welcome', (w) => {
       memory.bind(w?.world?.seed ?? w?.seed ?? 'world');
       memory.addLocations(w?.profile?.journal?.locations);

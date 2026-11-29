@@ -2,6 +2,7 @@ package content
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func profileVariants() map[string]*proto.Profile {
 	}
 	tr := NewTracker()
 	steps := []Event{
-		Heard(tutorialSpecies, false, noPlace), Observed(tutorialSpecies, "perched", noPlace),
+		Heard(tutorialSpecies, false, noPlace).Within(10), Observed(tutorialSpecies, "perched", noPlace),
 		Recorded(tutorialSpecies, 2, noPlace), Identified(tutorialSpecies, "sound", 0, noPlace),
 	}
 	for n := 1; n <= len(steps); n++ {
@@ -364,9 +365,9 @@ func TestFinnOpensTheShop(t *testing.T) {
 func TestEveryNPCTeachesSeveralTopics(t *testing.T) {
 	for _, npc := range npcIDs {
 		n := Talk(npc, afterTutorial())
-		hub, _ := Choose(npc, nodeHub, afterTutorial())
+		menu, _ := Choose(npc, nodeTopics, afterTutorial()) // the first page of the submenu
 		topics := 0
-		for _, c := range hub.Choices {
+		for _, c := range menu.Choices {
 			if c.Kind == choiceAsk && !strings.HasPrefix(c.ID, pfxOffer) && c.ID != nodeProgress {
 				topics++
 			}
@@ -458,10 +459,16 @@ func TestQuestOffersDoNotPutNarrationInTheGiversMouth(t *testing.T) {
 	}
 }
 
-// hubHas reports whether the NPC's main menu lists a choice id.
+// hubHas reports whether the NPC's main menu, or its "Can I ask you about…"
+// submenu, lists a choice id.
 func hubHas(npc, id string, p *proto.Profile) bool {
 	hub, _ := Choose(npc, nodeHub, p)
-	for _, c := range hub.Choices {
+	all := hub.Choices
+	for page := 0; page < 4; page++ {
+		menu, _ := Choose(npc, nodeTopics+":"+strconv.Itoa(page), p)
+		all = append(all, menu.Choices...)
+	}
+	for _, c := range all {
 		if c.ID == id {
 			return true
 		}

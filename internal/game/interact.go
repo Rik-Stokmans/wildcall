@@ -45,6 +45,9 @@ func (s *Session) msgInteract(d []byte) {
 	case "shop":
 		s.talk(content.NPCFinn)
 	case "cabin":
+		if content.OpenBoard(s.p) { // [P1 hook] the board's contracts appear on the first visit after the tutorial
+			s.changed()
+		}
 		s.send(proto.SBase, proto.BaseMsg{FilmDeveloped: s.developed})
 		s.developed = 0
 		s.narrate(narrator.Event{Kind: narrator.CabinReturn})
@@ -203,7 +206,9 @@ func (s *Session) turnIn(id string) (proto.RewardsMsg, error) {
 				_ = progress.Equip(s.p, it, true)
 			}
 			if unique(def) {
-				s.send(proto.SRareItem, proto.RareItemMsg{Item: it})
+				// The card says where it is: a full pack sends it to the cabin storage,
+				// where gadgets and keepsakes do nothing until carried.
+				s.send(proto.SRareItem, proto.RareItemMsg{Item: it, Stored: progress.Where(s.p, it) == progress.ToStorage})
 			} else if progress.Where(s.p, it) == progress.ToStorage {
 				// A full pack sends it home: say so, as giveItems does.
 				s.toast("item", def.Name, "Your pack is full, so it went to the cabin storage.", 0, def.Icon)

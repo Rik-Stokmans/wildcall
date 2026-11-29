@@ -183,3 +183,24 @@ test('quiet line words', () => {
   assert.equal(silentText(12.4), 'silent for 12 s');
   assert.equal(silentText(33), 'silent for 35 s');
 });
+
+import { pinStale } from './follow.js';
+import { rederiveBearing, headingTo } from './ring-math.js';
+
+test('[P2] a pinned voice that keeps calling without fresh clues goes stale', () => {
+  assert.equal(pinStale({ clueAt: 10, calledAt: 14, ttl: 8 }), false, 'within its ttl');
+  assert.equal(pinStale({ clueAt: 10, calledAt: 22, ttl: 8 }), true, 'calling, but no fresh direction');
+  assert.equal(pinStale({ clueAt: 10, calledAt: NaN, ttl: 8 }), false);
+});
+
+test('[P2] the followed direction is re-derived from the clue as the listener moves', () => {
+  // Heard due north (bearing 0), 18-22 m away, from the origin.
+  const clue = { bearing: 0, distMin: 18, distMax: 22 };
+  assert.equal(rederiveBearing(clue, { x: 0, z: 0 }, { x: 0.5, z: 0 }), 0, 'barely moved: unchanged');
+  // Walk 20 m east: the source (0, -20) is now to the north-west.
+  const b = rederiveBearing(clue, { x: 0, z: 0 }, { x: 20, z: 0 });
+  assert.ok(Math.abs(b - headingTo(20, 0, 0, -20)) < 1e-9);
+  assert.ok(Math.abs(b - (7 * Math.PI / 4)) < 1e-6, `north-west, got ${b}`);
+  // No distance band: keep the clue's bearing.
+  assert.equal(rederiveBearing({ bearing: 1 }, { x: 0, z: 0 }, { x: 30, z: 0 }), 1);
+});

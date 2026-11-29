@@ -3,7 +3,9 @@
 /* ----------------------------------------------------------------------------
  * Units.  '%' stats are stored as 0..1 fractions and shown as percentages;
  * 'flag' stats are unlock thresholds (>= 1 means unlocked); 'lvl' stats are small
- * integer tiers; everything else is shown as the number plus its unit suffix. */
+ * tiers (whole numbers, but a fraction such as +0.4 shows with one decimal); 'pts'
+ * stats are stored as 0..1 and mean points out of 100; everything else is shown as
+ * the number plus its unit suffix. */
 
 /** Group display names, in the order a stat sheet should list them. */
 export const STAT_GROUPS = {
@@ -58,7 +60,7 @@ export const STAT_INFO = {
   camNoise: { label: 'Shutter noise', unit: '%', better: 'low', group: 'camera', desc: 'How much each shot disturbs wildlife.' },
   camReady: { label: 'Raise time', unit: 's', better: 'low', group: 'camera', desc: 'Seconds to bring the camera up.' },
   filmCap: { label: 'Film capacity', unit: '', better: 'high', group: 'camera', desc: 'Photos per expedition.' },
-  composition: { label: 'Composition', unit: '%', better: 'high', group: 'camera', desc: 'Bonus to composition scoring.' },
+  composition: { label: 'Composition', unit: 'pts', better: 'high', group: 'camera', desc: 'Points added to the composition score (out of 100) of every photograph.' },
   longLens: { label: 'Long-lens steadiness', unit: '%', better: 'high', group: 'camera', desc: 'Removes zoom-induced shake.' },
   momentBonus: { label: 'Moment bonus', unit: '%', better: 'high', group: 'camera', desc: 'Bonus score for behaviour photos.' },
   // --- Observation
@@ -92,6 +94,8 @@ export const STAT_INFO = {
   rainProof: { label: 'Rain protection', unit: '%', better: 'high', group: 'field', desc: 'Share of rain penalties ignored.' },
   // --- Pack, navigation, general
   capacity: { label: 'Capacity', unit: '', better: 'high', group: 'backpack', desc: 'Inventory slots.' },
+  packW: { label: 'Pack columns', unit: '', better: 'high', group: 'backpack', desc: 'Width of your pack grid, in cells.' },
+  packH: { label: 'Pack rows', unit: '', better: 'high', group: 'backpack', desc: 'Height of your pack grid, in cells.' },
   compass: { label: 'Compass detail', unit: 'lvl', better: 'high', group: 'backpack', desc: 'Detail shown on the compass strip.' },
   mapDetail: { label: 'Map detail', unit: 'lvl', better: 'high', group: 'backpack', desc: 'Landmarks, trails, then habitats.' },
   lensInspect: { label: 'Close inspection', unit: 'flag', better: 'high', group: 'backpack', desc: 'Feathers and signs yield extra clues.' },
@@ -127,7 +131,8 @@ export function formatStat(key, value) {
   switch (info.unit) {
     case '%': return Math.round(v * 100) + '%';
     case 'flag': return v >= 1 ? 'Yes' : 'No';
-    case 'lvl': return String(Math.round(v));
+    case 'lvl': return Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toFixed(1);
+    case 'pts': return Math.round(v * 100) + ' pts';
     default: return trimNumber(v) + info.unit;
   }
 }
@@ -137,7 +142,8 @@ export function formatMod(key, delta) {
   const d = Number(delta);
   const info = STAT_INFO[key];
   if (!Number.isFinite(d)) return '–';
-  if (info?.unit === 'flag') return d > 0 ? 'Unlocks' : d < 0 ? 'Removes' : '–';
+  // A flag only switches on at 1: a smaller step (a skill rank of 0.5) is progress toward it.
+  if (info?.unit === 'flag') return d >= 1 ? 'Unlocks' : d > 0 ? 'Toward' : d < 0 ? 'Removes' : '–';
   const s = formatStat(key, Math.abs(d));
   // A change that rounds to nothing in display units reads as "0", never as "+0%".
   if (d === 0 || parseFloat(s) === 0) return s;

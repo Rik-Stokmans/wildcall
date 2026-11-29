@@ -16,7 +16,7 @@ const electron = require('electron');
 const { tokenize, parseListening, buildCommand } = require('../src/engine.js');
 const standin = path.join(here, 'standin-engine.mjs');
 
-function runShell(env) {
+function runShell(env, { inspect } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'wildcall-smoke-'));
   return new Promise((resolve) => {
     // The stand-in writes its pid so we can prove it is gone afterwards.
@@ -37,8 +37,9 @@ function runShell(env) {
     const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
     child.on('close', (code) => {
       clearTimeout(timer);
+      const seen = inspect ? inspect(userData) : null;
       fs.rmSync(userData, { recursive: true, force: true });
-      resolve({ code, out, err });
+      resolve({ code, out, err, seen });
     });
   });
 }
@@ -90,4 +91,24 @@ test('engine failure exits non-zero with captured output and no dialog', async (
   assert.match(r.err, /stand-in: fatal: boom/);
   assert.match(r.err, /stand-in: about to fail/);
   assert.deepEqual(standinPids(), []);
+});
+
+// [P8] The tester's log: engine output, shell notes and the page's own errors all land
+// in <userData>/logs/engine.log, and the bridge offers log() and openLogs().
+test('engine output and page errors are written to logs/engine.log', async () => {
+  const r = await runShell({
+    WILDCALL_SMOKE_JS: `window.wildcallDesktop.log('error', 'page says boom'); return await window.wildcallDesktop.openLogs();`,
+  }, { inspect: (dir) => {
+    try { return fs.readFileSync(path.join(dir, 'logs', 'engine.log'), 'utf8'); } catch { return ''; }
+  } });
+  assert.equal(r.code, 0, `exit ${r.code}\n${r.out}\n${r.err}`);
+  const info = JSON.parse(r.out.split('SMOKE_OK ')[1].split('\n')[0]);
+  assert.equal(info.api.log, 'function');
+  assert.equal(info.api.openLogs, 'function');
+  assert.equal(info.log.engineLog, true);
+  assert.match(r.out, /SMOKE_JS true/);
+  assert.match(r.seen, /\[engine\] some startup noise/);
+  assert.match(r.seen, /\[shell\] Wildcall \S+ starting/);
+  assert.match(r.seen, /\[client\] error: page says boom/);
+  assert.match(r.seen, /open log folder \(smoke run: not opened\)/);
 });

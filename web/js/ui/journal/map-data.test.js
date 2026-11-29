@@ -30,9 +30,45 @@ const quests = {
 };
 const base = { npcs, pois, quests, home: { x: 0, y: 0, z: 0 }, locations: {}, flags: {}, questStates: {}, isExplored: () => false };
 
-test('cabin is always on the map; nothing else without discovery', () => {
+test('cabin is always on the map; of the rest only the Trail Map home places, faint', () => {
   const m = buildMarkers(base);
-  assert.deepEqual(m.map((x) => x.key), ['home']);
+  assert.deepEqual(m.map((x) => x.key), ['home', 'loc:old_watchtower']);
+  const t = m[1];
+  assert.equal(t.unvisited, true);
+  assert.equal(t.sub, 'Not yet visited');
+  assert.ok(!m.some((x) => x.key === 'loc:hidden_pond'), 'secret places stay secret');
+});
+
+test('[P7] home places beyond the valley are not on the starting map; a visited one is a normal place', () => {
+  const far = new Map([...pois, ['far_tower', { id: 'far_tower', kind: 'watchtower', hidden: false, pos: { x: 900, y: 0, z: 0 } }]]);
+  assert.ok(!buildMarkers({ ...base, pois: far }).some((x) => x.key === 'loc:far_tower'));
+  const m = buildMarkers({ ...base, locations: { old_watchtower: { name: 'Old Watchtower', kind: 'watchtower', pos: { x: 200, z: -200 } } } });
+  const t = m.filter((x) => x.key === 'loc:old_watchtower');
+  assert.equal(t.length, 1);
+  assert.ok(!t[0].unvisited);
+});
+
+test('[P7] every quest giver is marked from the start; others only once met', () => {
+  const q = { ...quests, qm: { id: 'qm', name: 'M', giver: 'mara', objectives: [] }, qb: { id: 'qb', name: 'B', giver: 'board', objectives: [] } };
+  const m = buildMarkers({ ...base, quests: q });
+  assert.deepEqual(m.filter((x) => x.type === 'npc').map((x) => x.key), ['npc:mara']);
+});
+
+test('[P7] a complete quest gets a turn-in marker at its giver, a board contract at the cabin', () => {
+  const q = {
+    qf: { id: 'qf', name: 'Finn job', giver: 'finn', objectives: [{ id: 'a', kind: 'photo', target: 'any', count: 1, text: 'x' }] },
+    qf2: { id: 'qf2', name: 'Finn job 2', giver: 'finn', objectives: [] },
+    qb: { id: 'qb', name: 'Census', giver: 'board', objectives: [] },
+    qa: { id: 'qa', name: 'Still going', giver: 'finn', objectives: [] },
+  };
+  const m = buildMarkers({ ...base, quests: q, questStates: { qf: { status: 'complete' }, qf2: { status: 'complete' }, qb: { status: 'complete' }, qa: { status: 'active' } } });
+  const t = m.filter((x) => x.turnIn);
+  assert.equal(t.length, 2, 'two quests at Finn share one pin');
+  const finn = t.find((x) => x.x === 100);
+  assert.equal(finn.label, 'Hand in 2 quests');
+  assert.equal(finn.rim, true);
+  const board = t.find((x) => x.x === 0 && x.z === 0);
+  assert.ok(board, 'board contracts point at the cabin');
 });
 
 test('discovered places and met NPCs appear', () => {
@@ -48,7 +84,12 @@ test('quest markers: only tracked quests, only known targets, never secret place
   const q = tracked.filter((x) => x.type === 'quest').map((x) => x.key).sort();
   assert.deepEqual(q, ['quest:q1:a', 'quest:q1:c'], 'hidden pond and kind: targets are not revealed');
   const unexplored = buildMarkers({ ...base, questStates: { q1: { status: 'active', tracked: true, progress: {} } } });
-  assert.ok(!unexplored.some((x) => x.type === 'quest'), 'unexplored ground reveals nothing');
+  // [P7] the home-valley tower is on the starting Trail Map, so its quest target shows;
+  // a far place on unexplored ground still reveals nothing
+  assert.deepEqual(unexplored.filter((x) => x.type === 'quest').map((x) => x.key), ['quest:q1:a']);
+  const farPois = new Map([...pois, ['old_watchtower', { ...pois.get('old_watchtower'), pos: { x: 2000, y: 0, z: 0 } }]]);
+  const far = buildMarkers({ ...base, pois: farPois, questStates: { q1: { status: 'active', tracked: true, progress: {} } } });
+  assert.ok(!far.some((x) => x.type === 'quest'), 'unexplored ground beyond the valley reveals nothing');
 });
 
 test('discovered hidden place gets a quest marker; finished objectives do not', () => {
@@ -107,7 +148,7 @@ test('tile cache never loads anything it is not asked for', () => {
   assert.equal(FakeImage.all.length, 0);
 });
 
-test('map labels never overlap: the home label wins, people give way', async () => {
+test('map labels never overlap: a quest label wins, then home, people give way', async () => {
   const { quietLabels } = await import('./map-data.js');
   const q = quietLabels([
     { key: 'npc:mara', type: 'npc', x: 100, y: 100, label: 'Mara' },
@@ -115,4 +156,41 @@ test('map labels never overlap: the home label wins, people give way', async () 
     { key: 'loc:far', type: 'place', x: 400, y: 300, label: 'Old Oak' },
   ]);
   assert.deepEqual([...q], ['npc:mara']);
+});
+
+test('[P7] people\'s labels win over places beside them', async () => {
+  const { quietLabels } = await import('./map-data.js');
+  const q = quietLabels([
+    { key: 'loc:lab', type: 'place', x: 100, y: 100, label: 'Creekside Field Lab' },
+    { key: 'npc:alder', type: 'npc', x: 104, y: 112, label: 'Professor Alder' },
+  ]);
+  assert.deepEqual([...q], ['loc:lab']);
+});
+
+test('[P7] a label never runs under another marker\'s icon; generated places are not on the Trail Map', async () => {
+  const { quietLabels, isHomePlace } = await import('./map-data.js');
+  const q = quietLabels([
+    { key: 'loc:a', type: 'place', x: 100, y: 100, label: 'Creekside Field Lab' },
+    { key: 'npc:alder', type: 'npc', x: 160, y: 104, label: 'Alder' },
+  ]);
+  assert.ok(q.has('loc:a'), 'the lab label would run under Alder\'s pin');
+  assert.ok(!isHomePlace({ id: 'landmark@1,1', kind: 'landmark', pos: { x: 10, z: 10 } }, { x: 0, z: 0 }));
+  assert.ok(isHomePlace({ id: 'old_oak', kind: 'landmark', pos: { x: 10, z: 10 } }, { x: 0, z: 0 }));
+});
+
+test('[P7] a turn-in label at the cabin is shown, not hidden by the cabin pin under it', async () => {
+  const { quietLabels } = await import('./map-data.js');
+  const q = quietLabels([
+    { key: 'home', type: 'home', x: 300, y: 300, label: 'Naturalist Cabin' },
+    { key: 'npc:mara', type: 'npc', x: 303, y: 302, label: 'Mara' },
+    { key: 'turnin:t', type: 'quest', x: 303, y: 302, label: 'Return to Mara' },
+  ]);
+  assert.ok(!q.has('turnin:t'));
+});
+
+test('[P7] someone on the cabin porch is named on the cabin label', () => {
+  const near = new Map([...pois, ['npc_mara', { id: 'npc_mara', pos: { x: 5, y: 0, z: 5 } }]]);
+  const m = buildMarkers({ ...base, pois: near, quests: { qm: { id: 'qm', name: 'M', giver: 'mara', objectives: [] } } });
+  assert.equal(m.find((x) => x.key === 'home').label, 'Naturalist Cabin · Mara');
+  assert.ok(m.some((x) => x.key === 'npc:mara'));
 });

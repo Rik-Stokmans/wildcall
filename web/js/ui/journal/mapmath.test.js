@@ -68,3 +68,15 @@ test('viewFor fits a radius', () => {
   const v = viewFor(5, 6, 1000, 600, 300);
   near(v.scale, 1); assert.equal(v.cx, 5);
 });
+
+test('[P7] the map opens centred on the player, fitting explored land and quest markers', async () => {
+  const { fitOpenView, OPEN_MIN_SCALE, OPEN_MAX_SCALE } = await import('./mapmath.js');
+  const early = fitOpenView({ x: 10, z: 10 }, { x0: -40, z0: -40, x1: 60, z1: 60 }, [], 1200, 640);
+  assert.equal(early.cx, 10);
+  assert.equal(early.scale, OPEN_MAX_SCALE, 'a small charted area opens close up, not as a dot');
+  const quest = fitOpenView({ x: 0, z: 0 }, { x0: -40, z0: -40, x1: 60, z1: 60 }, [{ x: 380, z: -200 }], 1200, 640);
+  assert.ok(Math.abs(380 * quest.scale) <= 600 - 70 + 1e-6, 'quest marker inside the view');
+  assert.ok(Math.abs(200 * quest.scale) <= 320 - 70 + 1e-6);
+  const huge = fitOpenView({ x: 0, z: 0 }, { x0: -20000, z0: 0, x1: 0, z1: 10 }, [], 1200, 640);
+  assert.equal(huge.scale, OPEN_MIN_SCALE);
+});

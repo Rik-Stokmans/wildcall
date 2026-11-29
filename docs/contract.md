@@ -258,8 +258,8 @@ explored cell.
 
 ### 3.1 Time, seasons, weather (`internal/env`)
 
-- One in-game day = `dayLen` real seconds (default 1440 → 1 game hour per real minute).
-- A new game starts Day 1, 06:30, Spring, Sunny. A season lasts 4 days; year = 16 days.
+- One in-game day = `dayLen` real seconds (default 2400 = 40 real minutes, so one game hour is 100 real seconds; `env.DefaultDayLen`).
+- A new game starts Day 1, 06:00, Spring, Sunny. A season lasts 4 days; year = 16 days.
 - Weather changes on a Markov schedule in 2–5 hour blocks; Rain is less likely than
   Sunny/Cloudy; `Wind`, `Rain`, `Cloud`, `Mist` ease towards their targets (no pops).
   Mist forms at dawn and after rain. `Light` follows the sun (season-dependent day length).
@@ -760,7 +760,12 @@ while focus listening, and hides under screens.
 | `action:<name>` / `action-up:<name>` | `{code}` | input |
 | `mouse:down` / `mouse:up` / `mouse:wheel` | `{button}` / `{dy}` | input |
 | `pointerlock` | `{locked}` | input |
-| `ui:open` / `ui:close` | `{name, data}` | ui |
+| `ui:open` / `ui:close` | `{name, data}` / `{name, anyOpen}` (phase 3, §17.6) | ui |
+| `store:adventure` | `{id}` (phase 3, §17.3) | store (main) |
+| `soundring:follow` | `{id, pinned}` | soundring |
+| `waypoints` | `{list, selected}` | minimap |
+| `minimap:zoom` | `{zoom}` | minimap |
+| `capture:before` / `capture:after` | `{}` (around a photograph's render, §18) | main |
 | `game:start` | `{fresh}` | main / main menu |
 | `toast` | Toast | main (server toasts) and any module (local toasts) |
 | `world:ready`, `world:chunk` | — / `{cx, cz, lod}` | world |
@@ -775,7 +780,10 @@ while focus listening, and hides under screens.
 
 See `KEYMAP` in `js/core/input.js` (pinned). Mouse: move = look, RMB hold = raise
 tool, LMB = primary action, wheel = zoom. `?nolock=1` = drag-to-look without pointer
-lock; `?play=1` = skip the main menu.
+lock; `?play=1` = skip the main menu; `?noprobe=1` = no first-run quality probe.
+Q = follow the faced voice (again to let go). Phase 3: the mouse is captured again when
+play resumes from a key press or click, and a "Click to look around" pill shows while
+it is not (§17.5).
 
 ### 5.7 Look and feel
 
@@ -790,7 +798,7 @@ animation. Class prefixes: `kit-`, `tool-`, `hud-`, `enc-`, `menu-`, `jr-`, `bas
 ## 6. Engine binary (stage 2)
 
 `go run ./cmd/wildcall [-addr 127.0.0.1:8080] [-seed <text>] [-save <dir>]
-[-daylen 1440] [-dev] [-open] [-parent-stdin]` — serves the embedded `web/` at `/`,
+[-daylen 0 (= the default day)] [-dev] [-open] [-parent-stdin] [-version]` — serves the embedded `web/` at `/`,
 the WebSocket at `/ws`, map tiles at `/map/<tx>/<tz>.png`, photos at
 `/photos/<id>.jpg`. `-seed` only sets the seed used when no save exists yet.
 
@@ -1036,7 +1044,7 @@ Pantry staples sold by Finn: `oats`, `honey`, `flour`.
 
 **Food** (pinned ids; `larder` decides inputs, durations and effects within these
 bounds: every effect is a modest additive change to existing `core.Stats` fields that
-makes sense for the food; drinks 2–3 in-game hours, snacks 2–4, meals 4–6; one active
+makes sense for the food; durations are real minutes (`BuffDef.Minutes`): raw 2–5, snacks 5–8, drinks 12–15, meals 20–25; one active
 buff per slot `drink | meal | snack`): teas `pine_tip_tea`, `mint_tea`,
 `chamomile_tea`, `thyme_honey_tea`, `nettle_tea`; cordials and syrups
 `elderflower_cordial`, `elderberry_syrup`, `rosehip_syrup`, `sea_buckthorn_juice`;
@@ -1057,7 +1065,7 @@ long walks; a hot meal makes rain and cold matter less.
   and teaches the recipes whose `Learn` is `plant:<id>`.
 - Cooking: `cook {recipe, qty}` at the cabin (kettle and stove recipes) or within
   12 m of any `camp` POI (kettle recipes) when the recipe is known and the inputs are
-  in the pack. Starting recipes: `pine_tip_tea`, `mint_tea`, `berry_oat_bars`.
+  in the pack. Starting recipes: `pine_tip_tea`, `mint_tea`, `nettle_tea` (`berry_oat_bars` is learned on the first bramble pick).
 - Eating/drinking: `use {item}` on a food or edible ingredient applies its `BuffDef`
   as a `proto.Buff` (replacing the current buff in that slot); `ComputeStats`
   includes active buffs; expired buffs are removed on the tick and the profile pushed.
@@ -1141,3 +1149,301 @@ user to approve; `--fetch` runs only when explicitly invoked. Journal playback
 (`ctx.audio.playCall`) uses the same recordings. Only recordings whose licence
 permits redistribution with attribution may be used; note any non-commercial terms
 prominently in the plan.
+
+---
+
+# Phase 3 — one game
+
+Phase 3 turns the pieces into one game a friend can be handed: one guidance spine,
+one HUD material, numbers that mean what the engine does, a night that is playable,
+side systems that pay back into birding, and a shell that survives relaunches. The
+rules for parallel work at the top still apply. The lead's foundation (this section's
+interfaces) landed first; eight packages build on it.
+
+## 15. Ownership (phase 3)
+
+| Package | Owns |
+|---|---|
+| P1 Guidance spine: quests, dialogue, onboarding | `internal/content/**` (all files: dialogue_*.go, dialogue.go, quests*.go, tracker.go, validate.go, regions.go, npcs.go, recipes.go); `internal/game/singer.go`; `web/js/ui/journal/quest-logic.js`, `quests-screen.js`; `web/js/ui/hud/quest.js`, `hints.js`, `nudges.js`, `search-area.js`; `web/js/ui/encounter/dialog.js` |
+| P2 Hear and identify (by day and by night) | `internal/field/` hearing.go, candidates.go, observe.go, evidence.go, knowledge.go, clarity.go, clueboard.go, nest.go (and their tests); `internal/game/journal.go`, `actions.go`, `nests.go`; `internal/eco/lure.go`; `web/js/ui/encounter/index.js`, `identify.js`, `logic.js`; `web/js/ui/soundring/**`; `web/js/world/trees/leafWindows.js`; `web/js/ui/journal/journal-species.js`, `species-logic.js`, `journal-screen.js` |
+| P3 Camera, optics, tools and stances | `internal/field/photo.go`, `recording.go` (and tests); `internal/progress/items_camera.go`, `items_optics.go`, `items_misc.go`; `web/js/player/**`; `web/css/tools.css`; `web/js/viewmodel/**`; `web/js/world/groundField.js`; `web/js/ui/toolkeys/**`; `web/css/toolkeys.css` |
+| P4 Day rhythm, night life and side systems | `internal/env/**`; `internal/eco/**` except lure.go; `internal/species/greenhollow.go`; `internal/game/tick.go`, `larder.go`; `internal/progress/items_larder.go`, `larder.go`; `internal/world/forage.go`; `web/js/forage/**`; `web/css/forage.css` |
+| P5 Progression, pack, shop and cabin screens | `internal/progress/**` except items_camera.go, items_optics.go, items_misc.go, items_larder.go, larder.go; `internal/game/interact.go`; `web/js/ui/base/**`; `web/css/base-screen.css`; `web/js/ui/menu/**` except mainmenu.js, gamemenu.js, tab-settings.js, controls.js; `web/css/menu.css`; `web/js/ui/kit/**`; `web/css/kit.css`; `web/js/ui/encounter/rewards.js`, `rewardlogic.js`, `rareitem.js`, `rankup.js`, `itemlogic.js` |
+| P6 One HUD and feedback layer | `web/js/ui/hud/index.js`, `toasts.js`, `sighting.js`, `clues.js`, `compass.js`, `weather.js`, `visibility.js`; `web/css/hud.css`; `internal/game/standing.go` |
+| P7 World, map and 3D look | `internal/world/**` except forage.go; `internal/game/player.go`, `moments.go`; `web/js/world/**` except groundField.js and trees/leafWindows.js; `web/js/props/**`; `web/js/fx/**`; `web/js/sky/**`; `web/js/ui/journal/` map-data.js, map-screen.js, map-world.js, regions.js, region-memory.js, fog.js, mapmath.js, tile-cache.js; `web/js/ui/minimap/**`; `web/css/minimap.css`, `web/css/journal.css`; `web/js/ui/encounter/portrait.js`, `region.js` |
+| P8 Friend-ready shell: install, persistence, reporting, title and settings | `desktop/**`; `.github/workflows/**`; `README.md`; `cmd/wildcall/**`; `internal/game/session.go`; `internal/save/**`; `internal/server/**`; `web/js/ui/menu/mainmenu.js`, `gamemenu.js`, `tab-settings.js`, `controls.js`; `web/js/narrator/**` (settings removal only) |
+| lead (shared; use, do not restructure) | `web/js/core/*` (bus, net, state, store, input, ui, quality-probe), `web/js/main.js`, `web/index.html`, `web/css/base.css`, `web/js/ui/kit.js`, `internal/core`, `internal/proto`, `internal/game/identity.go`, `docs/contract.md` |
+
+A change in a file you do not own: only a few lines, marked with a comment naming your
+package (`// [P3 hook]`), after re-reading the file; list it in your report. The
+foundation's own hooks are marked `[foundation]` / `[foundation hook]`.
+
+Integration order: proto + core + store first (done). Then P1/P7 (`turnInTarget` → map
+markers), P2/P6 (`Clue.familiar`), P3/P6 (`tools:raised` compact card) and P3/P2 (nest
+visibility in photo scoring) agree on their small interfaces. Finally a whole-build play
+pass of the friend-test checklist by the lead.
+
+## 16. Decision record (phase 3)
+
+Settled by the owner's defaults: a game day lasts **40 real minutes** and a new game
+starts at **06:00**; faction display names are **Field Naturalists, Research Society,
+Rangers, Finn's Outfitters** (the shop says "Finn's trust"); New Adventure asks for an
+**optional name** (empty → screens show only the rank, never "Naturalist" as a name);
+the **rank gates** around the valley stay. The spoken narrator stays **off** by default
+and nothing may depend on it. The finding aids (larger birds, outline, leaf windows, song
+ripples, sound ring, one clue card, Q) stay **on** by default. Popups are few and calm.
+Nothing is published (no tags, releases or uploads): prepare, do not ship.
+
+- **(a) Photo grading by apparent size with a weak-link cap.** Stars are capped by the
+  weakest of focus, visibility, light and apparent size (`Photo.apparentScale`, what the
+  player saw in the frame), so a speck or a dark frame cannot earn 3–4 stars. This
+  resolves BL (lower the minimum size / scale by enlargement) against TC (raise the
+  minimum size): scoring what the player sees keeps the aids and the stars in agreement.
+- **(b) Buffs in real minutes:** snack 5, drink 12–15, meal 20–25. Resolves PR (×4–6)
+  against WO (×8–10): lengths tied to the walk scale, not a multiplier on game hours.
+  Every duration shown is the one the engine uses, and says "minutes".
+- **(c) Hint memory per adventure in ctx.store, not in server flags.** Resolves FH/TC/FR:
+  one fix covers the desktop port reset and the second friend on the same machine, with
+  no engine message.
+- **(d) Toast rules:** at most 2 visible; same `group` merges into one card with a count;
+  reputation is a suffix on the toast that caused it, never a card of its own; toasts are
+  held while `ui.isOpen()` and released on the last `ui:close`. Client-side merging was
+  chosen over Go-side folding because it covers every source at once.
+- **(e) Night:** visual identification fades with light; identification by ear is always
+  allowed. The spec's sound-led identity is how the night stays playable.
+- **(f) Dialogue hubs list all available quests and put topics in a submenu,** rather than
+  keeping the two-pitch cap: the quest log must never point to a pitch that does not exist.
+- **(g) Starter camera `CamQuality` 0.6,** rather than rewording Field Test, so effort is
+  rewarded.
+- **(h) Locked regions:** the modal card once per region type, then a quiet toast.
+
+## 17. Foundation interfaces (phase 3)
+
+### 17.1 Wire format 0.2.0 (`internal/proto`)
+
+`proto.Version` is now `"0.2.0"` (the wire format, not the app). All new fields are
+additive and optional (omitted when empty), so older code paths see the same messages.
+
+| message | field | type | meaning | filled by |
+|---|---|---|---|---|
+| `Welcome` | `build` | string | engine build for bug reports: VCS revision (7 hex, `+dirty`), else module version, else `dev`; `proto.BuildInfo()`, overridable at link time with `-X github.com/Rik-Stokmans/wildcall/internal/proto.BuildOverride=…` | foundation |
+| `Welcome` | `adventureId` | string | stable for one adventure (kept in `save.File.AdventureID`), new for every New Adventure (`"a"` + 16 hex); a save from before ids gets `"seed-<seed base36>"` | foundation |
+| `Welcome` | `saveNotice` | string, omitempty | one calm sentence when the previous save could not be opened and was moved aside (names the kept file and the save folder); cleared when a New Adventure starts; `""` otherwise | foundation; P8 shows it on the title |
+| `Clue` | `familiar` | bool, omitempty | the player has identified this species and knows the voice as "a familiar voice", even when `known` is `""`; never names a species by itself | P2 |
+| `Toast` | `group` | string, omitempty | merge key for the client (`"quest:<id>"`, `"buy"`, `"level"`, `"rep:<faction>"`…); `""` = the client groups by kind + title | engine senders (P1/P5/P6…); P6 merges |
+| `RareItemMsg` | `stored` | bool, omitempty | the pack was full, the item went to cabin storage | P5 (interact.go) / P2 (journal.go) |
+| `Photo` (client → server) | `apparentScale` | float, omitempty | [P3] how much larger than life the client drew the bird nearest the middle of the frame (`birds/visibility.js` exaggeration, 1..3, clamped by the engine); the engine grades size × apparentScale, i.e. what the player saw. `fov`/`aspect` are the viewfinder frame's (82 % of the screen). 0 / absent = no bird in frame, true size | P3 sends and grades |
+| `LureMsg` | `radius` | float, omitempty | metres from which seed-eaters come (30) | foundation (`lure.msg`) |
+| `LureMsg` | `life` | float, omitempty | real seconds of seed left when sent; 0 = lasts (garden feeder) or gone | foundation; P4/P7 draw it |
+
+### 17.2 Core (`internal/core`)
+
+- `core.BaseStats()`: `TrackSigns` **20** (feathers and signs glint from 20 m; skills and
+  the Explorer's Lens add to it); `PackW × PackH` **3 × 3** (the pockets of your clothes),
+  `Capacity` 9. The **Canvas Satchel** now has mods `{packW: 2, packH: 1}`, so a new player
+  still carries a 5 × 4 grid; every other pack gained the same +2/+1, so their grids are
+  unchanged (Explorer 6×5, Expedition 7×6, Research 8×6). Validation allows a tier-1
+  backpack's mods only when they are `packW`/`packH`. `progress.StartingStats()` is the
+  stats of a new profile (base + satchel grid); compare a fresh profile against it, not
+  against `BaseStats()`.
+- `core.FactionName(key string) string` → `"Field Naturalists"`, `"Research Society"`,
+  `"Rangers"`, `"Finn's Outfitters"`; unknown keys come back unchanged. Constants
+  `core.FactionNaturalists|FactionResearch|FactionRangers|FactionOutfitters` and
+  `core.Factions` (display order). Use it for headings and toast titles;
+  `content.FactionTitle` stays for use inside a sentence.
+
+### 17.3 The persistent client store: `ctx.store` (`web/js/core/store.js`)
+
+The desktop app starts the engine on a random port, and browsers key `localStorage` by
+origin, so nothing kept there survives a relaunch. `ctx.store` is a **synchronous**
+key-value store backed by `window.wildcallDesktop.store` (`<userData>/store.json`) when the
+shell provides it, else `localStorage` (every access in try/catch, keys prefixed
+`wildcall:`), else memory. Values are JSON.
+
+```js
+ctx.store.machine                 // namespace 'machine': this computer
+ctx.store.adventure               // namespace 'adventure:<welcome.adventureId>' (follows the bound adventure)
+ctx.store.ns(name)                // any namespace by name
+ctx.store.adventureId             // '' before the first welcome
+ctx.store.backend                 // 'desktop' | 'local' | 'memory'
+ctx.store.bindAdventure(id, { seed, hasSave })  // main.js, on every net:welcome, before any module
+
+ns.get(key, fallback = null)      // the stored JSON value, or fallback (also on corrupt data)
+ns.set(key, value) → boolean      // true when it reached persistent storage (the value is kept for the session either way)
+ns.remove(key)
+ns.keys() → string[]
+ns.storage                        // localStorage-like {getItem, setItem, removeItem} over raw strings
+```
+
+Bus: `'store:adventure' {id}` when the bound adventure changes (it is bound inside
+`net:welcome` handling, before `welcome`). Before the first welcome `store.adventure` is a
+scratch map that is never persisted: read per-adventure memory on `store:adventure` or
+`welcome`, not in `init`.
+
+Keys in use:
+
+| namespace | key | value | owner |
+|---|---|---|---|
+| machine | `settings` | `state.settings` object (loaded by `createState(bus, store)`, saved by `setSetting`) | lead / P8 |
+| machine | `qualityProbe` | `{fps, switched, at}` once the first-run probe ran | lead |
+| machine | `migrated.settings`, `migrated.adventure` | one-time migration markers | lead |
+| adventure | `wildcall.hud.hints.v1` | hint memory (`HintTracker`) | P1 / P6 (switch from localStorage) |
+| adventure | `wildcall.waypoints.<seed>` | waypoints (`createWaypointStore`) | P7 (switched: `[foundation hook]` in minimap/index.js) |
+| adventure | `wildcall.regions.<seed>` | region memory | P7 (switch `region-memory.js` from localStorage) |
+
+One-time migration of the pre-store `localStorage` keys: `wildcall.settings.v1` →
+machine `settings`; `wildcall.hud.hints.v1`, `wildcall.waypoints.<seed>`,
+`wildcall.regions.<seed>` → the same key names in the first adventure bound with
+`hasSave` (the adventure that existed before the store). So a module switches by passing
+`ctx.store.adventure.storage` where it passed `localStorage`.
+
+Desktop side (`desktop/src/store.js`, `preload.js`, `main.js`): `window.wildcallDesktop.store`
+= `{ get(key) → string|null, set(key, value: string) → boolean, remove(key) → boolean,
+keys() → string[] }`, synchronous IPC (`wildcall:store-get|set|remove|keys`, answered only
+for the game's own page). The map lives in the main process; writes reach
+`<userData>/store.json` within 250 ms and on quit, atomically (temp file, fsync, rename).
+An unreadable file is kept aside as `store.corrupt-<ms>.json`. Limits: key ≤ 512 chars,
+value ≤ 4 MB, total ≤ 32 MB. `window.wildcallDesktop.version` is the app version.
+
+### 17.4 Shared client state and boot (`main.js`, `core/state.js`)
+
+- `createState(bus, store)`; `loadSettings(store)` → the saved settings object (or `{}`).
+- `state.app = { version, build, desktop, platform }`: the app version from
+  `wildcallDesktop.version` (`''` in a browser), the engine build from `welcome.build`.
+  The title footer (P8) shows `v<version> · <build>`.
+- `ctx.store` (above). `ctx` keeps every earlier field.
+- Boot text "Waking the forest…". On `net:close` (outside boot) a persistent paper card
+  "The forest has gone quiet" with **Reconnect** (reloads the page) replaces the old
+  fading toast; `#conn-lost` in `base.css`.
+- `module:error` {path, error}, frame errors, `window.onerror` and unhandled rejections
+  go to the console and to `window.wildcallDesktop.log?.(level, message)` — **P8 adds
+  `log(level: 'error'|'warn'|'info', message: string)` to the preload** (writing the log
+  file); until then the call is a no-op.
+- First-run quality probe (`core/quality-probe.js`): when the player never chose a quality
+  and the probe never ran on this machine, 5 s of play (after 2 s to settle) are measured;
+  below 40 fps the quality switches to `low` with one quiet toast ("Graphics set to Low"),
+  and `machine/qualityProbe` records it. Skipped with `?nolock` or `?noprobe` (harnesses).
+
+### 17.5 Input: re-capture and the look pill (`core/input.js`)
+
+- When play resumes from a screen (`mode` → `play` from `ui` or `mainmenu`) within 1 s of a
+  key press or click (a user gesture; Esc is not one), the mouse is captured again
+  (`input.lock()`). Pure rule: `shouldRelock({mode, prev, locked, noLock, now, lastGesture,
+  gestureKey})`.
+- While `mode === 'play'` and the mouse is not captured (and not `?nolock`), a small cream
+  pill **"Click to look around"** shows (`#look-pill`, `.look-pill` in base.css, after
+  350 ms; clicks pass through it). `input.pillShown` reports it; pure rule `showLookPill`.
+- The click that captures the mouse is delivered as a normal `mouse:down` once the
+  capture succeeds (and its `mouse:up` on release); if the button was released before,
+  neither is sent. So a held right button raises the tool on the capturing click.
+- `input.lock()` sends at most one request per 400 ms.
+
+### 17.6 Screens: `ui:open` / `ui:close` / `ui.isOpen()` (`core/ui.js`)
+
+Guaranteed for every registered screen: `'ui:open' {name, data}` after it is shown (also
+when brought back to the top) and `'ui:close' {name, anyOpen}` after it is hidden, with
+`anyOpen === ui.isOpen()` at that moment. When a screen replaces another, the new one is
+on the stack before the old one closes, so `ui.isOpen()` never blinks false in between:
+hold toasts while `ui.isOpen()`, release them on a `ui:close` with `anyOpen === false`.
+Modals that are not screens count too: `const release = ctx.ui.hold('confirm')` emits
+`ui:open {name, held: true}` and `release()` emits `ui:close {name, anyOpen, held: true}`;
+the kit's `confirmDialog` does this. `ui.isOpen(name)` also answers for held names.
+
+### 17.7 HUD materials (`css/base.css`)
+
+One HUD material: every raised HUD panel (quest tracker, key legend, clue cards, toasts,
+prompts) is cream paper; dark glass only for the thin compass strip (with clock and
+region on its pill). Tokens: `--hud-paper` (= `rgba(var(--hud-paper-rgb),
+var(--hud-paper-alpha))`, alpha `.86`), `--hud-paper-rgb`, `--hud-paper-alpha`,
+`--hud-paper-solid`, `--hud-ink`, `--hud-ink-soft`, `--hud-edge`, `--hud-shadow`,
+`--hud-blur`, `--hud-glass` (compass only), `--hud-glass-ink`. `--z-toast` stays above
+`--z-screen`; the HUD holds toasts while a screen is open (17.6) instead.
+
+### 17.8 Factions in the client (`web/js/ui/kit.js`)
+
+`FACTIONS` (frozen) `{naturalists: 'Field Naturalists', research: 'Research Society',
+rangers: 'Rangers', outfitters: "Finn's Outfitters"}`, `FACTION_ORDER` (display order) and
+`factionName(key) → string` (unknown keys unchanged). Mirrors `core.FactionName`. Every
+screen and toast reads names from here (P5 replaces the local tables in menu/logic.js,
+encounter/logic.js and journal/quest-logic.js).
+
+## 18. Features added since the contract was last edited
+
+- **Sound ring and following (`web/js/ui/soundring/`, `ctx.soundring`).** A thin ring
+  around the centre of the view shows each heard voice (the strongest five) as a soft
+  arc at its perceived bearing relative to the view (top = ahead); arc width is the
+  clue's `spread`, outer track with "^" = above the line of sight, inner with "v" =
+  below (`clue.elev`/`elevSpread`); a voice inside the view homes to its screen
+  direction and the ring tightens when the gaze is inside the uncertainty. One voice is
+  **followed** (`follow.js`): a voice pinned with **Q** (Q again lets go; kept through
+  silences up to 45 s), else the tracked quest's target when audible, else the voice
+  faced for about a second, else the loudest. `ctx.soundring = {facingId, facingLayer,
+  followId, pinned, followLive, silentFor, visible, debug()}`; bus `'soundring:follow'
+  {id, pinned}`. Driven only by clues, never by true positions; never names an unknown
+  bird. Settings `soundRing`, `soundRingSize` (small|normal|large); following works with
+  the ring off.
+- **Clue card modes (`ui/hud/index.js`).** `settings.clueCards`: `'one'` (default) shows a
+  single clue card on the left, for `ctx.soundring.followId`; other voices are a count
+  ("2 other voices"). `'all'` shows a card per live clue. The followed card dims between
+  calls and says how long it has been silent while pinned.
+- **Song ripples (`web/js/songsight/`, `ctx.songsight`).** When a bird within 35 m (45 m
+  with a live clue) sings, two or three thin soft rings open from its bill and fade within
+  a second, depth-tested so they never show through terrain or foliage; a singer that
+  first comes within a few degrees of the crosshair gets one brighter ring. No names or
+  species colours. Setting `songRipples`. `ctx.songsight = {count, pulse(birdId,
+  strength?), dispose()}`.
+- **Bird outline and leaf windows.** `birds/outline.js`: an inverted-hull, warm-cream rim
+  around birds the player has a line of sight to, depth-tested (hidden wherever the bird
+  is), strength per bird from `birds/visibility.js outlineStyle()`; setting
+  `birdOutline`. `world/trees/leafWindows.js`: leaf cards in a slim sight-line cone
+  between the camera and a nearby visible bird are dithered away so it sits in a small
+  window in its own crown (plus a pinhole near the camera); trunks, limbs and terrain are
+  never opened; the birds module writes up to `MAX_LEAF_WINDOWS` birds into shared
+  uniforms; maths mirrored in `birds/visibility.js leafCut()`. Setting `leafFade`.
+- **Flight message (`proto.FlightMsg`, `internal/game/followflight.go`).** For flushes
+  within sight, the engine sends `flight` `{bird, phase: 'flush'|'land', from, to, dur,
+  flock}` at take-off and landing, and acknowledges (narrator) a player who keeps the bird
+  in sight to its landing; never XP. The client's flight visuals (`birds/flightfx.js`:
+  take-off/landing pose, faint trail of dabs — setting `flightTrails`, drifting leaf or
+  feather, wing sound via `ctx.audio.wings`, ~10 s stronger outline after landing,
+  distant flapping silhouettes) are derived from the birds snapshot; nothing subscribes
+  to `net:flight` yet.
+- **Quest search area.** `QuestState.area: {name, x, z, radius}` (`proto.SearchArea`) is a
+  named circle a quest points to (e.g. "the low bushes beside the old trail"), never a
+  bird. `ui/hud/search-area.js` draws it as a soft amber band on the compass strip with
+  the distance, a line under the tracker ("Search …"), and a marker on the minimap and
+  the big map (`journal/map-data.js`). The tracked quest's area wins, else the first
+  active quest with one.
+- **Grid inventory.** The pack is a `Stats.packW × packH` grid; `ItemStack` carries `x, y,
+  r` (cell, turned). Client → server `place` (`PlaceItem {from, fx, fy, to, x, y, r}`:
+  moves the stack whose top-left cell is (fx, fy) between `inventory` and `storage` (cabin
+  only); same item merges up to the stack limit; overlap or out of bounds is refused with
+  an `error` and nothing changes) and `tidy` (`TidyMsg {where}`: merge and re-pack,
+  largest first). Changing backpacks re-fits the grid or refuses with "would not fit in
+  W×H"; rewards that do not fit go to storage.
+- **Minimap and waypoints (`web/js/ui/minimap/`).** `ctx.minimap = {zoom, setZoom(i),
+  rangeM, el}` (bus `'minimap:zoom'`): a round map top-left showing exactly what the big
+  map shows (explored tiles, 32 m fog, trails per `mapDetail`, discovered places, met NPCs,
+  tracked-quest targets and search areas, the cabin, waypoints) — never birds or sounds.
+  Settings `minimap`, `minimapRotate` (heading up / north up). `ctx.waypoints` = the
+  player's own pins: `list()`, `add({x, z, name?, color?})`, `remove(id)`, `rename`,
+  `recolor`, `clear()`, `nearest(x, z, r)`, `get(id)`, `select(id)`, `selectedId`,
+  `size`, `full`; bus `'waypoints' {list, selected}`; up to twelve, lettered A…; stored in
+  `ctx.store.adventure` under `wildcall.waypoints.<seed>` (17.3).
+- **Photo capture events.** `ctx.capture(width, quality)` sets `ctx.capturing = true` and
+  emits `'capture:before' {}` before rendering the frame and `'capture:after' {}` after it,
+  so on-screen aids (outline, song ripples, flight trails, the held tool) hide from the
+  photograph; a module with a visible aid must honour both.
+- **Settings keys (`state.settings`, defaults in `core/state.js`).** `volMaster` 0.8,
+  `volBirds` 1, `volAmbient` 0.7, `volMusic` 0.35, `volUI` 0.6, `volNarrator` 0.9,
+  `narrator` `'off'` (off|sparse|normal|chatty), `narratorOptIn`, `narratorVoice` (dead;
+  P8 removes), `sensitivity` 1, `invertY` false, `fov` 70, `quality` `'medium'`
+  (low|medium|high; the first-run probe may set low), `hints` true, `subtitles` (unused;
+  P8 removes or wires), `soundRing` true, `soundRingSize` `'normal'` (not in the defaults
+  table; read with a fallback), `clueCards` `'one'`, `songRipples` true, `birdOutline`
+  true, `leafFade` true, `flightTrails` true, `minimap` true, `minimapRotate` true.
+  Persisted in `ctx.store` machine `settings`; bus `'settings' {key, value, settings}`.
+
+New bus events in phase 3 so far: `store:adventure {id}`; `ui:close` gains `anyOpen`;
+`ui:open`/`ui:close` with `held: true` for `ui.hold`; existing `soundring:follow`,
+`waypoints`, `minimap:zoom`, `capture:before`, `capture:after` are documented above.

@@ -1,7 +1,8 @@
 'use strict';
 // Engine supervisor: starts the Go engine, waits for its WILDCALL_LISTENING
-// line and keeps the tail of its output for error dialogs. No Electron imports,
-// so it can be unit-tested with plain node.
+// line, keeps the tail of its output for a failed start, and appends every line to
+// the log file (opts.log, a RotatingLog: <userData>/logs/engine.log). No Electron
+// imports, so it can be unit-tested with plain node.
 
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
@@ -40,7 +41,8 @@ function buildCommand(base, saveDir) {
 
 class Engine {
   /**
-   * @param {{base: string[], saveDir: string, cwd?: string, timeoutMs?: number}} opts
+   * @param {{base: string[], saveDir: string, cwd?: string, timeoutMs?: number,
+   *          log?: {write(source: string, line: string): unknown}}} opts
    */
   constructor(opts) {
     this.opts = opts;
@@ -53,6 +55,7 @@ class Engine {
   }
 
   pushLine(line) {
+    try { this.opts.log?.write('engine', line); } catch { /* logging never stops the engine */ }
     this.tail.push(line);
     if (this.tail.length > TAIL_LINES) this.tail.shift();
   }

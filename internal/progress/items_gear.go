@@ -13,8 +13,12 @@ func backpackItems() []proto.ItemDef {
 			Desc: "A shoulder bag of waxed canvas. Room for the day's essentials and nothing to slow you down.",
 			Kind: KindEquipment, Slot: SlotBackpack, Tier: 1, Rarity: proto.RarityCommon,
 			Source: "start", Icon: "backpack",
-			Pros: []string{"Light: no effect on your pace or stamina"},
-			Cons: []string{"A small 5×4 grid: bulky gear soon fills it", "Room for a single roll of film"},
+			// [foundation] The base pack (core.BaseStats) is the 3×3 of your pockets; the
+			// satchel brings it to 5×4. Every other pack adds the same +2/+1 on top of its
+			// old mods, so their grids are unchanged.
+			Mods: mods{"packW": 2, "packH": 1},
+			Pros: []string{"A 5×4 grid for the day's essentials", "Light: no effect on your pace or stamina"},
+			Cons: []string{"Bulky gear soon fills it"},
 			Upgrades: []proto.UpgradeDef{
 				up("canvas_satchel_pocket", "Sewn-on Side Pocket",
 					"A row of pockets down one side, stitched on by Finn while you wait: the satchel grows to 6×4.", 50,
@@ -29,7 +33,7 @@ func backpackItems() []proto.ItemDef {
 			Desc: "A two-strap day pack with a proper lid. Room for gadgets, spare film and whatever you find on the way.",
 			Kind: KindEquipment, Slot: SlotBackpack, Tier: 2, Rarity: proto.RarityUncommon,
 			Price: 170, ReqRank: 2, Source: "shop", Icon: "backpack",
-			Mods: mods{"packW": 1, "packH": 1, "filmCap": 4, "stamina": -1},
+			Mods: mods{"packW": 3, "packH": 2, "filmCap": 4, "stamina": -1},
 			Pros: []string{"A 6×5 grid: room for a spare lens and a gadget or two", "Sixteen frames of film per outing"},
 			Cons: []string{"The extra weight shortens your sprint"},
 			Upgrades: []proto.UpgradeDef{
@@ -46,7 +50,7 @@ func backpackItems() []proto.ItemDef {
 			Desc: "A tall framed pack for days in the far country. It carries everything, and you carry it.",
 			Kind: KindEquipment, Slot: SlotBackpack, Tier: 3, Rarity: proto.RarityRare,
 			Price: 420, ReqRank: 3, Source: "shop", Icon: "backpack",
-			Mods: mods{"packW": 2, "packH": 2, "filmCap": 8, "moveSpeed": -0.06, "stamina": -2, "stealth": 0.05},
+			Mods: mods{"packW": 4, "packH": 3, "filmCap": 8, "moveSpeed": -0.06, "stamina": -2, "stealth": 0.05},
 			Pros: []string{"A big 7×6 grid: carries a whole second kit", "Twenty frames of film per outing"},
 			Cons: []string{"Slows your walking pace", "Tiring: a much shorter sprint", "The frame creaks: birds notice you a little sooner"},
 			Upgrades: []proto.UpgradeDef{
@@ -60,7 +64,7 @@ func backpackItems() []proto.ItemDef {
 			Desc: "A field researcher's pack: labelled sleeves, a padded instrument bay, a film safe in the lid. Everything has a place, and you can find it without looking.",
 			Kind: KindEquipment, Slot: SlotBackpack, Tier: 4, Rarity: proto.RarityEpic,
 			Source: "loot", Icon: "backpack",
-			Mods: mods{"packW": 3, "packH": 2, "filmCap": 12, "camReady": -0.1, "stamina": -1},
+			Mods: mods{"packW": 5, "packH": 3, "filmCap": 12, "camReady": -0.1, "stamina": -1},
 			Pros: []string{"The biggest grid of all, 8×6", "Labelled sleeves: stacks hold half as much again", "A film safe: twenty-four frames per outing", "The camera comes to hand faster"},
 			Cons: []string{"Old leather and brass: the weight shortens your sprint"},
 			History: "Made to order for a coastal research station that closed when its funding did. Whoever packed up last left this behind, " +
@@ -86,7 +90,7 @@ func navigationItems() []proto.ItemDef {
 			Kind: KindEquipment, Slot: SlotNavigation, Tier: 1, Rarity: proto.RarityCommon,
 			Source: "start", Icon: "map",
 			Pros: []string{"Shows the places you have discovered", "Fits in a shirt pocket"},
-			Cons: []string{"Landmarks only: no trails or habitats", "Compass points, not bearings"},
+			Cons: []string{"Footpaths only with the Trail Overlay", "Compass points, not bearings"},
 			Upgrades: []proto.UpgradeDef{
 				up("trail_map_overlay", "Trail Overlay",
 					"A tracing-paper overlay of the footpaths, inked by the rangers.", 60,
@@ -182,8 +186,10 @@ func clothingItems() []proto.ItemDef {
 			},
 		},
 		{
-			ID: "sturdy_boots", Name: "Sturdy Boots",
-			Desc: "Field outfit built around a pair of nailed leather boots and gaiters. Scree, bog and stream bed stop being obstacles; tiptoeing stops being possible.",
+			// [P5] Named for the whole outfit: it is worn in the Clothing slot, so it
+			// replaces a rain shell or smock (there is no separate footwear slot).
+			ID: "sturdy_boots", Name: "Hiking Outfit",
+			Desc: "Hard-wearing trousers, gaiters and a pair of nailed leather boots: a whole outfit for rough ground. Scree, bog and stream bed stop being obstacles; tiptoeing stops being possible.",
 			Kind: KindEquipment, Slot: SlotClothing, Tier: 2, Rarity: proto.RarityUncommon,
 			Price: 160, ReqRank: 2, Source: "shop", Icon: "footprint",
 			Mods: mods{"terrain": 0.4, "stamina": 2, "moveSpeed": 0.03, "stealth": 0.08, "settle": -0.1},

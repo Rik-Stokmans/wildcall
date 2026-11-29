@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -94,6 +95,19 @@ type Session struct {
 	p        *proto.Profile
 	seq      save.Seq
 	hasSave  bool
+	// [foundation] adventureID is stable per save, new for every New Adventure
+	// (Welcome.AdventureID). saveNotice tells the player once per engine run that
+	// the previous save could not be opened (Welcome.SaveNotice).
+	adventureID string
+	saveNotice  string
+	// [P8] repacked lists what an old save's migration moved from the pack to cabin
+	// storage; one toast tells the player once play begins. milestone is the last
+	// milestone signature seen, so an identification, hand-in, purchase or level-up
+	// is saved at once instead of at the next 30 s autosave.
+	repacked  []string
+	milestone milestoneSig
+	msAcc     float64
+
 	worldPtr atomic.Pointer[world.World]
 
 	// Explored map tiles (for the map-tile endpoint, read by other goroutines).
@@ -184,6 +198,7 @@ type Session struct {
 	trailBuf                        []core.Trail
 	bytesOut                        int64
 	dev                             devStats // -dev soak metrics (devstats.go)
+	day                             dayWatch // [P4 hook] season and hide notices (tick.go)
 }
 
 type birdRef struct {
@@ -220,15 +235,18 @@ func New(cfg Config) (*Session, error) {
 	case save.Loaded:
 		s.logf("save: loaded %s (seed %d)", cfg.Store.Path(), f.Seed)
 		s.adopt(f)
-		s.hasSave = true
+		s.hasSave = !f.Unstarted // [P8] a title-only visit is not an adventure yet
 	default:
 		if err != nil {
 			s.logf("save: %v; starting a new adventure", err)
 		}
 		if aside != "" {
 			s.logf("save: the unusable save was kept as %s", aside)
+			s.saveNotice = saveNoticeText(aside, cfg.Store.Dir())
 		}
-		s.newAdventure("Naturalist", cfg.Seed)
+		// No name yet: the client asks for one (optional) on New Adventure, and shows
+		// only the rank while there is none.
+		s.newAdventure("", cfg.Seed)
 		if err := s.Save(); err != nil {
 			s.logf("save: %v", err)
 		}
@@ -300,6 +318,7 @@ func (s *Session) newAdventure(name, seedText string) {
 	p.Flags[regionFlag(core.RegionGreenhollow)] = true
 	clock := env.New(sd, s.cfg.DayLen)
 	s.install(sd, txt, p, clock, nil, save.Seq{})
+	s.adventureID = newAdventureID() // [foundation]
 	spawn, yaw := s.world.Spawn()
 	// Wake facing Mara, who waits by the cabin to begin the tutorial (spec §27).
 	if mara, ok := s.world.POI("npc_mara"); ok && mara.Pos.DistXZ(spawn) > 1 {
@@ -309,11 +328,16 @@ func (s *Session) newAdventure(name, seedText string) {
 	s.feet = spawn
 	s.explore(spawn) // the player stands here: the map around the cabin is known
 	s.hasSave = false
+	s.repacked = nil
+	s.milestone = s.milestoneNow()
 }
 
 // adopt installs a loaded save.
 func (s *Session) adopt(f *save.File) {
+	before := packCounts(f.Profile.Inventory)
+	storeBefore := packCounts(f.Profile.Storage)
 	progress.Normalize(f.Profile)
+	s.repacked = movedToStorage(before, storeBefore, packCounts(f.Profile.Inventory), packCounts(f.Profile.Storage))
 	s.sanitize(f.Profile)
 	s.sanitizeLarder(f.Profile)
 	clock := env.New(f.Seed, s.cfg.DayLen)
@@ -322,6 +346,12 @@ func (s *Session) adopt(f *save.File) {
 	// Saves from before the credit ledger: open it with the balance brought forward.
 	progress.MigrateLedger(f.Profile, clock.Env().Day)
 	s.install(f.Seed, f.SeedText, f.Profile, clock, f.Narrator, f.Seq)
+	// [foundation] Saves from before adventure ids get a stable one from their seed.
+	s.adventureID = f.AdventureID
+	if s.adventureID == "" {
+		s.adventureID = "seed-" + strconv.FormatInt(f.Seed, 36)
+	}
+	s.milestone = s.milestoneNow()
 }
 
 func (s *Session) install(sd int64, seedText string, p *proto.Profile, clock *env.Clock, ns *narrator.State, seq save.Seq) {
@@ -401,6 +431,9 @@ func (s *Session) File() *save.File {
 		Clock:    s.clock.State(),
 		Narrator: &ns,
 		Seq:      s.seq,
+		// [foundation]
+		AdventureID: s.adventureID,
+		Unstarted:   !s.hasSave, // [P8]
 	}
 }
 
@@ -494,8 +527,115 @@ func (s *Session) Handle(t string, d json.RawMessage) {
 	s.holdNarr = true
 	h(s, d)
 	s.afterChange()
+	if t == proto.CPose {
+		s.enteredPlay()
+	} else {
+		s.saveOnMilestone()
+	}
 	s.releaseNarration()
 	s.flush()
+}
+
+// enteredPlay runs once the client's first pose arrives: the player is in the world
+// (the title screen sends no poses). Only from now on does the adventure exist, so
+// a friend who opens the app and quits from the title is not offered "Continue".
+func (s *Session) enteredPlay() {
+	if !s.havePose {
+		return
+	}
+	if !s.hasSave {
+		s.hasSave = true
+	}
+	if len(s.repacked) > 0 {
+		s.repacked = nil
+		s.toast("info", "Your pack was repacked",
+			"The pack has a new layout; what did not fit is in your cabin storage.", 0, "backpack")
+	}
+}
+
+// milestoneSig is what must never be lost to a crash: identifications, quests
+// handed in, purchases and credits, levels, ranks, skills and cabin upgrades.
+type milestoneSig struct {
+	species, confirmed, quests, level, rank, credits, skills, cabin, upgrades int
+}
+
+func (s *Session) milestoneNow() milestoneSig {
+	p := s.p
+	if p == nil {
+		return milestoneSig{}
+	}
+	m := milestoneSig{level: p.Level, rank: p.Rank, credits: p.Credits, cabin: len(p.Cabin)}
+	for _, e := range p.Journal.Species {
+		if e != nil {
+			m.species++
+			if !e.Probable {
+				m.confirmed++
+			}
+		}
+	}
+	for _, q := range p.Quests {
+		switch {
+		case q == nil:
+		case q.Status == content.StatusComplete:
+			m.quests++
+		case q.Status == content.StatusTurnedIn:
+			m.quests += 1000 // a hand-in changes the sum even when the quest was complete
+		}
+	}
+	for _, r := range p.Skills {
+		m.skills += r
+	}
+	for _, u := range p.Upgrades {
+		m.upgrades += len(u)
+	}
+	return m
+}
+
+// saveOnMilestone writes the save at once (off the simulation goroutine) when a
+// milestone changed since the last check. Called after every client message and,
+// once a second, from the tick.
+func (s *Session) saveOnMilestone() {
+	m := s.milestoneNow()
+	if m == s.milestone {
+		return
+	}
+	s.milestone = m
+	if s.hasSave {
+		s.autosave()
+	}
+}
+
+// tickMilestones is the tick's once-a-second milestone check (XP from watching
+// birds can level the player up between messages).
+func (s *Session) tickMilestones(dt float64) {
+	s.msAcc += dt
+	if s.msAcc < 1 {
+		return
+	}
+	s.msAcc = 0
+	s.saveOnMilestone()
+}
+
+// packCounts sums item quantities by id.
+func packCounts(stacks []proto.ItemStack) map[string]int {
+	m := map[string]int{}
+	for _, st := range stacks {
+		m[st.Item] += st.Qty
+	}
+	return m
+}
+
+// movedToStorage lists the item ids that a migration moved from the pack into cabin
+// storage (fewer in the pack, more in storage afterwards), sorted.
+func movedToStorage(packBefore, storeBefore, packAfter, storeAfter map[string]int) []string {
+	var out []string
+	for id, n := range packBefore {
+		if packAfter[id] < n && storeAfter[id] > storeBefore[id] {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (s *Session) recoverMsg(t string) {
@@ -547,6 +687,7 @@ func decode(d []byte, v any) error {
 func (s *Session) hello(h proto.Hello) {
 	resumed := s.hasSave
 	if h.NewGame {
+		s.saveNotice = "" // [foundation] the player has moved on
 		s.newAdventure(h.Name, h.Seed)
 		if err := s.cfg.Store.ClearPhotos(); err != nil {
 			s.logf("save: clear photos: %v", err)
@@ -555,8 +696,8 @@ func (s *Session) hello(h proto.Hello) {
 			s.logf("save: %v", err)
 		}
 		resumed = false
-	} else if h.Name != "" && s.p.Name == "Naturalist" {
-		s.p.Name = trim(h.Name, 40)
+	} else if n := trim(h.Name, 40); n != "" && n != "Naturalist" && (s.p.Name == "" || s.p.Name == "Naturalist") {
+		s.p.Name = n
 	}
 	s.greeted = true
 	s.resetPerception()
@@ -566,10 +707,10 @@ func (s *Session) hello(h proto.Hello) {
 	cabin, _ := s.world.POI("cabin")
 	s.atCabin = cabin.Pos.DistXZ(s.feet) <= cabinEnter
 	s.send(proto.SWelcome, s.welcome())
-	// From now on the adventure exists: a later connection offers "Continue".
-	s.hasSave = true
+	// [P8] The adventure only counts as existing ("Continue") once play begins: see
+	// enteredPlay, run on the first pose. The title screen sends no poses.
 	for _, l := range s.lures {
-		s.send(proto.SLure, proto.LureMsg{ID: l.id, Pos: l.pos, Kind: l.kind, Active: true})
+		s.send(proto.SLure, l.msg(true)) // [foundation] carries radius and life
 	}
 	s.dirty = false
 	s.lastPush = s.now
@@ -650,12 +791,18 @@ func (s *Session) welcome() proto.Welcome {
 		Env:         s.envMsg(),
 		Spawn:       proto.Teleport{Pos: s.feet, Yaw: spawnYaw},
 		Trees:       s.world.TreeModels(),
+
+		// [foundation] phase 3 identity fields
+		Build:       proto.BuildInfo(),
+		AdventureID: s.adventureID,
+		SaveNotice:  s.saveNotice,
 	}
 }
 
 func (s *Session) envMsg() proto.EnvMsg {
 	e := s.clock.Env()
-	return proto.EnvMsg{Env: e, Phase: e.Phase().String(), Forecast: s.clock.Forecast(), DayLen: s.clock.DayLen()}
+	// [P4 hook] the HUD phase follows the light (Night whenever it is dark).
+	return proto.EnvMsg{Env: e, Phase: env.LightPhase(e).String(), Forecast: s.clock.Forecast(), DayLen: s.clock.DayLen()}
 }
 
 func trim(s string, n int) string {

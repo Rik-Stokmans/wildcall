@@ -185,10 +185,16 @@ test('NPC turns to face a nearby player and back to rest when they leave', () =>
 });
 
 test('glint only within trackSigns, windows glow at night', () => {
-  assert.equal(glintAmount(7, 6), 0);
+  // [P7] full within trackSigns, a faint glint out to twice that, nothing beyond
+  assert.equal(glintAmount(13, 6), 0);
+  assert.ok(glintAmount(7, 6) > 0 && glintAmount(7, 6) <= 0.4, 'faint beyond trackSigns');
   assert.equal(glintAmount(2, 6), 1);
-  assert.ok(glintAmount(5.5, 6) > 0 && glintAmount(5.5, 6) < 1);
+  assert.ok(glintAmount(5.5, 6) > 0.4 && glintAmount(5.5, 6) < 1);
   assert.equal(glintAmount(1, 0), 0);
+  // base trackSigns 20: a feather is noticed from about 15 m (full glint), faintly to 40 m
+  assert.equal(glintAmount(15, 20), 1);
+  assert.ok(glintAmount(30, 20) > 0.1);
+  assert.equal(glintAmount(40, 20), 0);
   assert.equal(windowGlow(1), 0);
   assert.equal(windowGlow(0), 1);
 });
@@ -259,6 +265,27 @@ test('small props stand on decks above the ground but never float', () => {
   assert.equal(seatSmall(3, 2.0), 3, 'a lower surface does not pull it down');
 });
 
+test('[P7] the torn page seats on the Old Watchtower platform, not under it', async () => {
+  const { smallSeatLimit, isElevated } = await import('./logic.js');
+  const ground = 13.9;
+  const t = towerLayout('old_watchtower');
+  assert.ok(near(t.height, 7.931, 0.01), 'server oldTowerPlatform matches the client tower');
+  const set = { x: 0, z: 0, yaw: 0, base: ground, surfaces: t.surfaces, reach: surfaceReach(t.surfaces) };
+  const poiY = ground + 7.93;
+  assert.ok(isElevated(ground, poiY));
+  // the old rule (a step above the ground) never found the boards
+  assert.equal(platformHeightAt([set], 0.4, 0.4, ground + STEP_UP - STEP_UP), null);
+  const limit = smallSeatLimit(ground, poiY);
+  const plat = platformHeightAt([set], 0.4, 0.4, limit - STEP_UP);
+  assert.ok(near(plat, ground + t.height));
+  assert.ok(near(seatSmall(ground, plat, poiY), ground + t.height));
+  // before the tower is built the page waits at the server height (not on the grass)
+  assert.equal(seatSmall(ground, null, poiY), poiY);
+  // a normal item still ignores the server height
+  assert.equal(smallSeatLimit(3, 3.4), 3 + STEP_UP);
+  assert.equal(seatSmall(3, null, 3.4), 3);
+});
+
 test('chunk overlap for re-seating', () => {
   assert.equal(chunkOf(-0.5), -1);
   assert.equal(chunkOf(64), 1);
@@ -272,4 +299,25 @@ test('taken flags', () => {
   assert.ok(isTaken('cache_camp', { 'taken:cache_camp': true }));
   assert.ok(!isTaken('cache_camp', { 'taken:cache_camp': false }));
   assert.ok(!isTaken('cache_camp', null));
+});
+
+test('[P7] signpost arms point at their places in the prop frame', async () => {
+  const { signArms, localToWorld } = await import('./logic.js');
+  for (const yaw of [0, 0.7, 2.5, 4.4]) {
+    const arms = signArms('Meadow Clearing@1.571;Naturalist Cabin@3.142;Bad;@2', yaw);
+    assert.deepEqual(arms.map((x) => x.name), ['Meadow Clearing', 'Naturalist Cabin']);
+    for (const [arm, h] of [[arms[0], 1.571], [arms[1], 3.142]]) {
+      // the board's local direction (cos a, −sin a) seen in the world
+      const [wx, wz] = localToWorld(0, 0, yaw, Math.cos(arm.a), -Math.sin(arm.a));
+      assert.ok(Math.abs(wx - Math.sin(h)) < 1e-3 && Math.abs(wz + Math.cos(h)) < 1e-3, `yaw ${yaw}`);
+    }
+  }
+});
+
+test('[P7] a far glint floats clear of the grass and stays a few pixels across', async () => {
+  const { glintRise, glintScale } = await import('./logic.js');
+  assert.equal(glintRise(3), 0);
+  assert.ok(glintRise(15) >= 0.6 && glintRise(40) <= 0.7);
+  assert.equal(glintScale(3), 1);
+  assert.ok(glintScale(15) > 2 && glintScale(60) === 3);
 });

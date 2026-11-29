@@ -2,7 +2,22 @@
 // unless sighting.known is set by the server.
 
 const BLOCKED = { foliage: 'foliage', distance: 'too far', dark: 'too dark', rain: 'rain', motion: 'movement' };
-export function blockedWord(b) { return BLOCKED[b] || ''; }
+/** What to do instead of "too far" when the bird is only far for the naked eye. */
+export const RAISE_BINOCULARS = 'Raise binoculars (1, hold right mouse)';
+/**
+ * The word for what blocks the view. With no optic raised (`optic === false`), a bird
+ * that is too far for the naked eye says how to bring it closer instead.
+ */
+export function blockedWord(b, optic, light) {
+  if (b === 'distance' && optic === false) return RAISE_BINOCULARS;
+  // [integration] The engine names light whenever it is the weakest view factor, which in
+  // a bright evening (light 0.6) is still not dark: say "low light" until it really is.
+  if (b === 'dark' && Number.isFinite(light) && light >= DARK_LIGHT) return 'low light';
+  return BLOCKED[b] || '';
+}
+
+/** Below this ambient light the marks really are lost (P2's colour cut, nudges.darkForMarks). */
+export const DARK_LIGHT = 0.15;
 
 /** Display order of evidence keys, matching the order the server reveals them. */
 export const EVIDENCE_ORDER = ['size', 'shape', 'primary', 'flight', 'secondary', 'bill', 'marking', 'behavior', 'habitat'];
@@ -51,8 +66,10 @@ export function canIdentify(s) {
 /**
  * @param s net:sighting payload
  * @param speciesName (id) => string  resolves state.speciesById
+ * @param isQuarry    (mysteryId) => bool  the bird an active quest is about
+ * @param opts        { optic: bool }  binoculars or camera raised (undefined = unknown)
  */
-export function sightingView(s, speciesName = () => '', isQuarry = () => false) {
+export function sightingView(s, speciesName = () => '', isQuarry = () => false, opts = {}) {
   if (!s || !s.bird) return null;
   const known = s.known ? speciesName(s.known) : '';
   const marks = !s.known && s.mystery ? watchMarks(s.evidence) : { have: 0, total: WATCH_KEYS.length, keys: [] };
@@ -66,7 +83,8 @@ export function sightingView(s, speciesName = () => '', isQuarry = () => false) 
     bird: s.bird,
     clarity: Math.max(0, Math.min(1, s.clarity || 0)),
     progress: Math.max(0, Math.min(1, s.progress || 0)),
-    blocked: blockedWord(s.blocked),
+    blocked: blockedWord(s.blocked, opts.optic, opts.light),
+    hint: s.blocked === 'distance' && opts.optic === false,
     chips: evidenceChips(s.evidence, s.newKey),
     behavior: s.behavior ? words(s.behavior) : '',
     identify,

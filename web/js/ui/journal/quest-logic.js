@@ -3,6 +3,7 @@
 // player has a QuestState for them.
 
 import { capital } from './format.js';
+import { FACTIONS, factionName } from '../kit.js';
 
 export const CATEGORIES = [
   { id: 'research', label: 'Research', icon: 'knowledge' },
@@ -124,7 +125,7 @@ export function requirementRows(def, profile, { ranks, quests } = {}) {
   for (const [f, need] of Object.entries(def.reqRep || {})) {
     if (!(need > 0)) continue;
     const have = profile?.rep?.[f] || 0;
-    const name = FACTION_NAMES[f] || capital(f);
+    const name = factionName(f);
     rows.push({ kind: 'rep', faction: f, text: `${name} reputation ${need}`, short: `Needs ${need} ${name} reputation`, met: have >= need, have, need });
   }
   for (const id of def.requires || []) {
@@ -162,22 +163,99 @@ export function questProgress(def, state) {
   return { done, total: rows.length, frac: rows.length ? done / rows.length : 0 };
 }
 
+// The four quest givers, for when the welcome's NPC table is not at hand, and where
+// each of them stands (their places are pinned in the home valley: content/npcs.go).
+const GIVER_NAMES = { mara: 'Mara', finn: 'Finn', june: 'June', alder: 'Professor Alder' };
+export const GIVER_PLACES = Object.freeze({
+  mara: 'on the cabin porch',
+  finn: 'at his stall by the Woodland Entrance',
+  june: 'at the Ranger Station',
+  alder: 'at the Creekside Field Lab',
+});
+
 /** NPC id / "board" -> display name of the quest giver. */
 export function giverName(giver, npcs) {
   if (giver === 'board') return 'Cabin research board';
-  return npcs?.[giver]?.name || (giver ? capital(giver) : 'Unknown');
+  return npcs?.[giver]?.name || GIVER_NAMES[giver] || (giver ? capital(giver) : 'Unknown');
+}
+
+const COMPASS_WORDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+/** Eight-point compass word from one ground point to another (north is -z, as on the compass strip). */
+export function compassWord(fx, fz, tx, tz) {
+  const a = Math.atan2(tx - fx, -(tz - fz)); // 0 = north, clockwise
+  return COMPASS_WORDS[(Math.round((a / (2 * Math.PI)) * 8) + 8) % 8];
+}
+
+const poiOf = (pois, id) => (pois instanceof Map ? pois.get(id) : pois?.[id]) || null;
+const poiValues = (pois) => (pois instanceof Map ? [...pois.values()] : Object.values(pois || {}));
+const cabinOf = (pois) => poiOf(pois, 'cabin') || poiValues(pois).find((p) => p?.kind === 'cabin') || null;
+
+/**
+ * Where a quest giver stands, in words: "at the Ranger Station, south-west of the cabin".
+ * The direction is added for June and Alder (whose places are off the main trail) when
+ * their POI and the cabin are known and more than 40 m apart.
+ */
+export function giverWhere(giver, { npcs, pois } = {}) {
+  const place = GIVER_PLACES[giver] || '';
+  if (giver === 'mara' || giver === 'finn') return place; // the porch and the Entrance name themselves
+  const at = poiOf(pois, npcs?.[giver]?.poi || 'npc_' + giver);
+  const cabin = cabinOf(pois);
+  if (!at?.pos || !cabin?.pos || Math.hypot(at.pos.x - cabin.pos.x, at.pos.z - cabin.pos.z) < 40) return place;
+  const dir = `${compassWord(cabin.pos.x, cabin.pos.z, at.pos.x, at.pos.z)} of the cabin`;
+  return place ? `${place}, ${dir}` : dir;
+}
+
+/** The hand-in in one short line: "Return to Mara to hand it in" / "Hand it in at the Research Desk". */
+export function turnInLine(def, npcs) {
+  if (def?.giver === 'board') return 'Hand it in at the Research Desk';
+  return `Return to ${giverName(def?.giver, npcs)} to hand it in`;
+}
+
+/**
+ * Where a finished quest is handed in, for the map and minimap markers (P7's
+ * map-data.js): {npc, poi, text} for a person (their POI), {poi: 'cabin', text} for
+ * the research board.
+ */
+export function turnInTarget(def, npcs) {
+  if (!def?.giver) return null;
+  if (def.giver === 'board') return { poi: 'cabin', text: turnInLine(def, npcs) };
+  return { npc: def.giver, poi: npcs?.[def.giver]?.poi || 'npc_' + def.giver, text: turnInLine(def, npcs) };
 }
 
 /** The turn-in reminder for a finished quest. */
 export function turnInText(def, npcs) {
   if (def.giver === 'board') return 'Complete: submit it at the Research Desk in your cabin.';
-  return `Complete: return to ${giverName(def.giver, npcs)} to turn it in.`;
+  const where = GIVER_PLACES[def.giver];
+  return `Complete: return to ${giverName(def.giver, npcs)}${where ? ' ' + where : ''} to hand it in.`;
 }
 
-/** What a "board" or NPC giver tells an available quest's reader. */
-export function availableText(def, npcs) {
+/** How to start a quest, as one line: "Talk to June at the Ranger Station, south-west of the cabin". */
+export function startLine(def, world = {}) {
+  if (def?.giver === 'board') return 'Pick it up at the Research Desk in your cabin';
+  const where = giverWhere(def?.giver, world);
+  return `Talk to ${giverName(def?.giver, world.npcs)}${where ? ' ' + where : ''}`;
+}
+
+/** What a "board" or NPC giver tells an available quest's reader; `world.pois` adds the direction. */
+export function availableText(def, npcs, world = {}) {
   if (def.giver === 'board') return 'Pick this contract up at the Research Desk in your cabin.';
-  return `Talk to ${giverName(def.giver, npcs)} to take this on.`;
+  const line = startLine(def, { ...world, npcs });
+  return `${line}${line.includes(', ') ? ',' : ''} to take this on.`;
+}
+
+/**
+ * The one quest the log marks "Suggested", and the tracker offers when nothing is
+ * under way: the first available quest in this order (Finn, then June's tower and
+ * creek, the dawn count, then Mara's next errands). Null when none of them is open.
+ */
+export const SUGGESTED_ORDER = Object.freeze([
+  'perfect_moment', 'old_watchtower', 'quiet_creek', 'dawn_count',
+  'familiar_voice', 'tea_at_the_cabin', 'golden_hour', 'harrows_places',
+]);
+export function suggestedQuest(profileQuests) {
+  for (const id of SUGGESTED_ORDER) if (profileQuests?.[id]?.status === 'available') return id;
+  return null;
 }
 
 /** Human line for an unlock id ("region:murmur_marsh", "quest:x", "feature:y"). */
@@ -200,7 +278,9 @@ export function unlockLine(u, regions, quests) {
   return capital(u);
 }
 
-export const FACTION_NAMES = { naturalists: 'Naturalists', outfitters: 'Outfitters', research: 'Research', rangers: 'Rangers' };
+// One display name per faction: the kit table (mirrors core.FactionName). (P5's hook,
+// folded into the module's imports by P1.)
+export const FACTION_NAMES = FACTIONS;
 
 /** Reward as display lines [{icon, text}] (items are rendered separately as cards). */
 export function rewardLines(reward, { regions, quests, lore, rep, items } = {}) {
@@ -212,7 +292,7 @@ export function rewardLines(reward, { regions, quests, lore, rep, items } = {}) 
     if (!n) continue;
     // With the player's standing when it is known: "+30 Rangers reputation (you have 45)".
     const have = rep ? (rep[f] || 0) : null;
-    lines.push({ icon: 'reputation', kind: 'rep', text: `+${n} ${FACTION_NAMES[f] || capital(f)} reputation`, note: have != null ? `you have ${have}` : '' });
+    lines.push({ icon: 'reputation', kind: 'rep', text: `+${n} ${factionName(f)} reputation`, note: have != null ? `you have ${have}` : '' });
   }
   // Upgrades for equipment (when the server sends them): "Upgrade: Coated lenses".
   for (const u of r.upgrades || []) {

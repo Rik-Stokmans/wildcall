@@ -2,6 +2,7 @@ package progress
 
 import (
 	"encoding/json"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestLarderItemsExistAndAreWellFormed(t *testing.T) {
 	}
 	// Raw berries and nuts can be eaten; elderberries and rosehips cannot.
 	for _, id := range []string{"blackberry", "wild_strawberry", "bilberry", "hazelnut", "cloudberry", "sea_buckthorn"} {
-		if it, _ := Item(id); it.Use != UseEat || it.Buff.Slot != SlotSnack || it.Buff.Hours > 1.5 {
+		if it, _ := Item(id); it.Use != UseEat || it.Buff.Slot != SlotSnack || it.Buff.Minutes > 5 {
 			t.Errorf("%s should be a short raw snack: %+v", id, it.Buff)
 		}
 	}
@@ -82,12 +83,57 @@ func TestBuffsAreModestAndHonest(t *testing.T) {
 	if it, _ := Item("chamomile_tea"); it.Buff.Mods["stealth"] >= 0 {
 		t.Error("chamomile should make the approach quieter (stealth down)")
 	}
-	slots := map[string][2]float32{SlotDrink: {2, 3}, SlotSnack: {2, 4}, SlotMeal: {4, 6}}
+	// Phase 3, decision b: real minutes tied to the walk scale, and the text says so.
+	slots := map[string][2]float32{SlotDrink: {12, 15}, SlotSnack: {5, 8}, SlotMeal: {20, 25}}
 	for _, id := range FoodItems() {
 		it, _ := Item(id)
 		r := slots[it.Buff.Slot]
-		if it.Buff.Hours < r[0] || it.Buff.Hours > r[1] {
-			t.Errorf("%s: %g hours in slot %s", id, it.Buff.Hours, it.Buff.Slot)
+		if it.Buff.Minutes < r[0] || it.Buff.Minutes > r[1] || it.Buff.Hours != 0 {
+			t.Errorf("%s: %g minutes (%g hours) in slot %s", id, it.Buff.Minutes, it.Buff.Hours, it.Buff.Slot)
+		}
+		if !strings.Contains(it.Buff.Text, "minutes") || strings.Contains(it.Buff.Text, "hour") {
+			t.Errorf("%s: text %q should give real minutes", id, it.Buff.Text)
+		}
+	}
+	if it, _ := Item("pine_tip_tea"); it.Buff.Minutes != 12 || it.Buff.Text != "Steadier hands for 12 minutes" {
+		t.Errorf("pine-tip tea: %+v", it.Buff)
+	}
+	// Effects big enough to feel (Phase 3): the snacks' stamina and movement sense,
+	// chamomile's settle and mint's hearing about doubled.
+	for id, want := range map[string]map[string]float32{
+		"blackberry":      {"stamina": 1.5},
+		"wild_strawberry": {"moveSense": 4},
+		"chamomile_tea":   {"settle": 0.4},
+		"mint_tea":        {"hearRange": 0.2},
+	} {
+		it, _ := Item(id)
+		for k, v := range want {
+			if it.Buff.Mods[k] < v {
+				t.Errorf("%s: %s %v, want at least %v", id, k, it.Buff.Mods[k], v)
+			}
+		}
+	}
+}
+
+// A buff lasts its real minutes whatever the day length: 12 real minutes of
+// Pine-Tip Tea are 7.2 game hours in a 40-minute day and 12 in a 24-minute day.
+func TestBuffMinutesFollowTheDayLength(t *testing.T) {
+	if got := BuffGameHours(12, 2400); math.Abs(float64(got)-7.2) > 1e-4 {
+		t.Errorf("12 min at 2400 s/day = %v game hours, want 7.2", got)
+	}
+	if got := BuffGameHours(12, 0); got != BuffGameHours(12, DefaultDayLen) {
+		t.Errorf("default day length: %v", got)
+	}
+	for _, dayLen := range []float32{2400, 1440, 600} {
+		p := NewProfile("t")
+		AddItem(p, "pine_tip_tea", 1)
+		b, err := EatFor(p, "pine_tip_tea", 10, dayLen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		realMin := float64(b.Hours) * float64(dayLen) / 24 / 60
+		if math.Abs(realMin-12) > 1e-3 || math.Abs(b.Until-10-float64(b.Hours)) > 1e-6 {
+			t.Errorf("day %v s: buff %+v lasts %.2f real minutes, want 12", dayLen, b, realMin)
 		}
 	}
 }
@@ -96,7 +142,7 @@ func TestEatAppliesBuffAndExpires(t *testing.T) {
 	p := NewProfile("t")
 	base := p.Stats
 	AddItem(p, "pine_tip_tea", 2)
-	b, err := Eat(p, "pine_tip_tea", 30)
+	b, err := EatFor(p, "pine_tip_tea", 30, slowDay) // 12 real minutes = 3 game hours
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,21 +183,21 @@ func TestBuffsReplaceWithinSlotAndStackAcrossSlots(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	Eat(p, "pine_tip_tea", 10)
+	EatFor(p, "pine_tip_tea", 10, slowDay)
 	steady := p.Stats
-	Eat(p, "mint_tea", 11) // a second drink replaces the first
+	EatFor(p, "mint_tea", 11, slowDay) // a second drink replaces the first
 	if len(p.Buffs) != 1 || p.Buffs[0].Item != "mint_tea" {
 		t.Fatalf("drink slot: %+v", p.Buffs)
 	}
 	if p.Stats.CamStability != core.BaseStats().CamStability || p.Stats.HearRange <= steady.HearRange {
 		t.Errorf("old drink still counts: %+v", p.Stats)
 	}
-	Eat(p, "berry_oat_bars", 11)
-	Eat(p, "nettle_soup", 11)
+	EatFor(p, "berry_oat_bars", 11, slowDay) // 6 min: until 12.5
+	EatFor(p, "nettle_soup", 11, slowDay)    // 20 min: until 16
 	if len(p.Buffs) != 3 {
 		t.Fatalf("slots should stack: %+v", p.Buffs)
 	}
-	b := BaseStats()
+	b := StartingStats()
 	if p.Stats.HearRange <= b.HearRange || p.Stats.MoveSpeed <= b.MoveSpeed || p.Stats.RainProof <= b.RainProof {
 		t.Errorf("stacked stats: %+v", p.Stats)
 	}
@@ -160,8 +206,12 @@ func TestBuffsReplaceWithinSlotAndStackAcrossSlots(t *testing.T) {
 		t.Errorf("stamina %v, want %v", p.Stats.Stamina, want)
 	}
 	// Buffs expire one by one.
-	ExpireBuffs(p, 14.5) // drink (3h from 11) is over
+	ExpireBuffs(p, 13) // the snack (1.5 h from 11) is over
 	if len(p.Buffs) != 2 {
+		t.Errorf("after the snack ran out: %+v", p.Buffs)
+	}
+	ExpireBuffs(p, 14.5) // the drink (3 h from 11) is over
+	if len(p.Buffs) != 1 || p.Buffs[0].Slot != SlotMeal {
 		t.Errorf("after the drink ran out: %+v", p.Buffs)
 	}
 	ExpireBuffs(p, 40)
@@ -198,8 +248,8 @@ func TestEatRules(t *testing.T) {
 	}
 	// A raw berry is a short snack.
 	AddItem(p, "bilberry", 3)
-	b, err := Eat(p, "bilberry", 5)
-	if err != nil || b.Slot != SlotSnack || b.Until != 6 {
+	b, err := EatFor(p, "bilberry", 5, slowDay) // 3 real minutes = 0.75 game hours
+	if err != nil || b.Slot != SlotSnack || b.Until != 5.75 {
 		t.Errorf("%+v %v", b, err)
 	}
 	if Carried(p, "bilberry") != 2 {
@@ -327,10 +377,10 @@ func TestLearnRecipe(t *testing.T) {
 	if got := p.Recipes; !reflect.DeepEqual(got, StartingRecipes()) {
 		t.Fatalf("starting recipes %v", got)
 	}
-	if !LearnRecipe(p, "nettle_tea") || LearnRecipe(p, "nettle_tea") || LearnRecipe(p, "") {
+	if !LearnRecipe(p, "berry_oat_bars") || LearnRecipe(p, "berry_oat_bars") || LearnRecipe(p, "") {
 		t.Error("learn should report newness once")
 	}
-	if !KnowsRecipe(p, "nettle_tea") || KnowsRecipe(p, "forager_stew") {
+	if !KnowsRecipe(p, "berry_oat_bars") || KnowsRecipe(p, "forager_stew") {
 		t.Error("KnowsRecipe")
 	}
 }
@@ -431,10 +481,10 @@ func TestMigrationOfAnOldProfile(t *testing.T) {
 		}
 	}
 	// Idempotent, and it never takes a learned recipe away.
-	LearnRecipe(&p, "nettle_tea")
+	LearnRecipe(&p, "berry_oat_bars")
 	Normalize(&p)
 	Normalize(&p)
-	if !KnowsRecipe(&p, "nettle_tea") || len(p.Recipes) != 4 {
+	if !KnowsRecipe(&p, "berry_oat_bars") || len(p.Recipes) != 4 {
 		t.Errorf("recipes %v", p.Recipes)
 	}
 }
@@ -500,5 +550,18 @@ func TestValidateLarderCatchesBadCatalogs(t *testing.T) {
 	badRecipe.Station = "oven"
 	if errs := ValidateLarder([]proto.RecipeDef{badRecipe}, nil); len(errs) < 3 {
 		t.Errorf("want several problems, got %v", errs)
+	}
+}
+
+// slowDay is a day length at which one game hour is four real minutes, so the
+// buff arithmetic in these tests stays in round numbers (12 min = 3 h).
+const slowDay = 1440 * 4
+
+// Phase 3: every starting recipe can be made from what the home valley gives in
+// spring, and Berry Oat Bars (blackberries) is no longer one of them.
+func TestStartingRecipesAreSpringRecipes(t *testing.T) {
+	want := []string{"pine_tip_tea", "mint_tea", "nettle_tea"}
+	if got := StartingRecipes(); !reflect.DeepEqual(got, want) {
+		t.Errorf("starting recipes %v, want %v", got, want)
 	}
 }

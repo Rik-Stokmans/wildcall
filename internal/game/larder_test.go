@@ -11,6 +11,7 @@ import (
 
 	"github.com/Rik-Stokmans/wildcall/internal/content"
 	"github.com/Rik-Stokmans/wildcall/internal/core"
+	"github.com/Rik-Stokmans/wildcall/internal/env"
 	"github.com/Rik-Stokmans/wildcall/internal/field"
 	"github.com/Rik-Stokmans/wildcall/internal/progress"
 	"github.com/Rik-Stokmans/wildcall/internal/proto"
@@ -208,8 +209,27 @@ func TestForaging(t *testing.T) {
 	h.standBy(elder)
 	h.tick(150)
 	h.setSeason(core.Spring)
-	if r := h.forage(elder.ID); !r.OK || r.Got[0].Item != "elderflower" || !containsStr(r.Learned, "elderflower_cordial") {
+	h.take()
+	seen := len(h.all)
+	r = h.forage(elder.ID)
+	if !r.OK || r.Got[0].Item != "elderflower" || !containsStr(r.Learned, "elderflower_cordial") {
 		t.Fatalf("spring elder: %+v", r)
+	}
+	// Phase 3: the first pick is one herbarium card on the client. The reply carries
+	// the XP and the Natural History entry; no Herbarium, Recipe learned or Natural
+	// History toasts arrive with it.
+	if r.XP < progress.XPPlant || len(content.LoreFor("forage:elder")) > 0 && !containsStr(r.Lore, content.LoreFor("forage:elder")[0]) {
+		t.Fatalf("first elder pick: xp %d lore %v", r.XP, r.Lore)
+	}
+	for _, m := range h.all[seen:] {
+		if m.T != proto.SToast {
+			continue
+		}
+		tt := decodeAs[proto.Toast](t, m.D)
+		switch tt.Title {
+		case "Herbarium", "Recipe learned", "Natural History":
+			t.Errorf("first pick still sends a %q toast: %+v", tt.Title, tt)
+		}
 	}
 	if len(content.LoreFor("forage:elder")) > 0 && !containsStr(s.p.Journal.Lore, content.LoreFor("forage:elder")[0]) {
 		t.Fatal("first elder pick unlocked no lore")
@@ -477,20 +497,27 @@ func TestBuffs(t *testing.T) {
 		t.Fatal("raw elderberries eaten")
 	}
 
-	// Expiry on the tick: the snack (1 h) runs out first.
+	// Expiry on the tick: the snack (3 real minutes = 1.8 game hours in a 40-minute
+	// day) runs out first; the tea (12 minutes = 7.2 h) runs on.
+	if d := s.clock.DayLen(); d != env.DefaultDayLen {
+		t.Fatalf("test session day length %v", d)
+	}
+	if b := s.p.Buffs[1]; b.Item != "blackberry" || math.Abs(float64(b.Hours)-1.8) > 1e-3 {
+		t.Fatalf("blackberry buff %+v, want 1.8 game hours", b)
+	}
 	e := s.clock.Env()
-	s.clock.Set(e.Time+1.2, e.Day)
+	s.clock.Set(e.Time+2, e.Day)
 	h.send(proto.CPose, standPose(feet, 0))
 	h.tick(1)
 	ms = h.take()
 	if len(s.p.Buffs) != 1 || s.p.Buffs[0].Item != "chamomile_tea" {
-		t.Fatalf("after 1.2 h: %+v", s.p.Buffs)
+		t.Fatalf("after 2 h: %+v", s.p.Buffs)
 	}
 	if countType(ms, proto.SProfile) == 0 {
 		t.Fatal("no profile push when a buff expired")
 	}
 	// Expiry through resting.
-	until := float32(math.Mod(float64(s.clock.Env().Time)+5, 24))
+	until := float32(math.Mod(float64(s.clock.Env().Time)+8, 24))
 	h.send(proto.CCabin, proto.CabinAction{Action: "rest", Until: until})
 	if len(s.p.Buffs) != 0 || s.p.Stats.Settle != obs0.Settle || s.p.Stats.HearRange != hear0 {
 		t.Fatalf("after resting: buffs %+v, settle %v", s.p.Buffs, s.p.Stats.Settle)

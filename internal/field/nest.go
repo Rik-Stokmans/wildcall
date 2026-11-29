@@ -1,6 +1,8 @@
 package field
 
 import (
+	"math"
+
 	"github.com/Rik-Stokmans/wildcall/internal/core"
 	"github.com/Rik-Stokmans/wildcall/internal/proto"
 )
@@ -26,7 +28,34 @@ const (
 	nestPhotoMinSize    = 0.015
 	nestPhotoBonus      = 5 // points for a nest in the shot (any subject)
 	nestOnlyFactor      = 0.92
+
+	// Shrub foliage (phase 3): the world's occlusion only knows tree crowns, but a
+	// nest in a bush is buried in the bush's own leaves. Its visibility is cut to
+	// shrubClosed, unless the player looks at it through raised optics with the nest
+	// near the view axis: then the client opens a leaf window onto it
+	// (web/js/world/trees/leafWindows.js, the same rule) and shrubWindow applies.
+	shrubClosed = 0.35
+	shrubWindow = 1.0 // the window takes the bush's leaves off the sight line
 )
+
+func atan32(x float32) float32 { return float32(math.Atan(float64(x))) }
+
+// nestInShrub reports the sites that sit inside a bush's own foliage.
+func nestInShrub(site string) bool {
+	return site == "cup_shrub" || site == "dome" || site == "pendant"
+}
+
+// nestCone is the evidence cone (radians) for a half field of view: the cone Watch
+// uses for birds, and the one in which the client opens a nest's leaf window.
+func nestCone(half float32) float32 {
+	return minf(rad(evidenceConeBase)+evidenceConeShare*half, rad(evidenceConeMax))
+}
+
+// opticRaised reports whether the pose looks through raised binoculars, scope or
+// camera: finding a nest needs one (a nest is not "found" with the hands free).
+func opticRaised(p proto.Pose, st core.Stats) bool {
+	return opticsOf(p, st).kind != opticsNone
+}
 
 // nestSites: how much of a nest its site hides (0..1, as Cover for a bird) and how
 // well its material blends in (0..1, as Camo). Holes and burrows are judged by their
@@ -66,7 +95,10 @@ func NestStageKey(stage uint8) string {
 // nestFoliage is the 0..1 fraction of the nest left visible from eye: terrain and
 // foliage on the line of sight, the cover of its site, its camouflage, and for a
 // hole or burrow which way the entrance faces.
-func nestFoliage(c *Context, eye core.Vec3, n core.Nest) float32 {
+//
+// window says the client has a leaf window open onto the nest (optics raised, nest
+// near the view axis): it only matters for nests in a bush (nestInShrub).
+func nestFoliage(c *Context, eye core.Vec3, n core.Nest, window bool) float32 {
 	occ := clamp01(c.Terrain.Occlusion(eye, n.Pos))
 	site, ok := nestSites[n.Site]
 	if !ok {
@@ -81,14 +113,27 @@ func nestFoliage(c *Context, eye core.Vec3, n core.Nest) float32 {
 			v *= nestBackSide + (1-nestBackSide)*clamp01(0.3+0.7*facing)
 		}
 	}
+	if nestInShrub(n.Site) {
+		if window {
+			v *= shrubWindow
+		} else {
+			v *= shrubClosed
+		}
+	}
 	return v
 }
 
 // NestView computes how clearly a nest can be seen from pose p, with the same
 // factors as Clarity (size, foliage, light, weather, the observer's own movement,
 // optics). View.Angle says how far it is off the view axis.
+//
+// A nest in a bush is only seen through its leaf window: optics raised and the nest
+// inside the evidence cone (see nestFoliage).
 func NestView(c *Context, n core.Nest, p proto.Pose) View {
-	return viewOf(c, p, n.Pos, maxf(n.Size, 0.05), nestFoliage(c, Eye(p), n), 0)
+	eye := Eye(p)
+	window := opticRaised(p, c.Stats) &&
+		angleBetween(core.LookDir(p.Yaw, p.Pitch), n.Pos.Sub(eye)) <= nestCone(halfFOV(p, c.Stats))
+	return viewOf(c, p, n.Pos, maxf(n.Size, 0.05), nestFoliage(c, eye, n, window), 0)
 }
 
 // NestSight is a nest the player can see, with how well.
@@ -101,12 +146,16 @@ type NestSight struct {
 
 // ObservedNest returns the nest the player is clearly observing right now: the one
 // nearest the view axis inside the observation cone (the same cone Watch uses for
-// birds) that is seen at clarity >= NestFoundClarity. nests should be
+// birds) that is seen at clarity >= NestFoundClarity, through raised optics (phase 3:
+// with the hands free nothing is "found"). nests should be
 // Ecosystem.Nests(eye, MaxSightRange).
 func ObservedNest(c *Context, p proto.Pose, nests []core.Nest) (NestSight, bool) {
+	if !opticRaised(p, c.Stats) {
+		return NestSight{}, false
+	}
 	eye := Eye(p)
 	axis := core.LookDir(p.Yaw, p.Pitch)
-	cone := minf(rad(evidenceConeBase)+evidenceConeShare*halfFOV(p, c.Stats), rad(evidenceConeMax))
+	cone := nestCone(halfFOV(p, c.Stats))
 	var best NestSight
 	found := false
 	for _, n := range nests {
@@ -186,7 +235,8 @@ func photoNests(c *Context, cam camera, eye core.Vec3, nests []core.Nest) []Phot
 			continue
 		}
 		size := maxf(n.Size, 0.05) / (2 * depth * cam.tanV)
-		vis := nestFoliage(c, eye, n)
+		window := angleBetween(cam.fwd, n.Pos.Sub(eye)) <= nestCone(atan32(cam.tanV))
+		vis := nestFoliage(c, eye, n, window)
 		if vis < nestPhotoMinVisible || size < nestPhotoMinSize {
 			continue
 		}

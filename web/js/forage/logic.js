@@ -141,6 +141,42 @@ export function formatHoursShort(h) {
   return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;
 }
 
+/* Phase 3: buffs are timed in REAL minutes (BuffDef.minutes). The server keeps a
+ * running buff on the game clock (until/hours in game hours, converted at the day
+ * length in force when it was eaten); the HUD shows the real time left. */
+
+/** Real seconds per game hour for an EnvMsg (40-minute days when unknown). */
+export function realSecondsPerHour(env) {
+  const dayLen = Number(env?.dayLen);
+  return (dayLen > 0 ? dayLen : 2400) / 24;
+}
+
+/** Real seconds left of a buff at game hour `nowHours` (never negative). */
+export function buffRealSeconds(buff, nowHours, env) {
+  return buffRemaining(buff, nowHours) * realSecondsPerHour(env);
+}
+
+/** Compact real clock for a chip: "12:00", "0:45" (minutes:seconds). */
+export function formatRealShort(sec) {
+  const s = Math.max(0, Math.ceil(Number(sec) || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Real time left in words: "12 minutes", "1 minute", "under a minute", "worn off". */
+export function formatRealLeft(sec) {
+  if (!(sec > 0)) return 'worn off';
+  if (sec < 60) return 'under a minute';
+  const m = Math.round(sec / 60);
+  return m === 1 ? '1 minute' : `${m} minutes`;
+}
+
+/** How long a food lasts, from its BuffDef: "12 minutes" (real time). */
+export function buffDuration(def) {
+  const m = Number(def?.minutes);
+  if (!(m > 0)) return '';
+  return m === 1 ? '1 minute' : `${+m.toFixed(1)} minutes`;
+}
+
 export const SLOT_ORDER = ['meal', 'drink', 'snack'];
 export const SLOT_LABELS = { drink: 'Drink', meal: 'Meal', snack: 'Snack' };
 

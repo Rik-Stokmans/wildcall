@@ -22,7 +22,7 @@ const TABS = [
 
 export function createShopScreen(ctx) {
   const { state, bus } = ctx;
-  const view = { tab: 'gear', sel: { gear: null, supplies: null, upgrades: null } };
+  const view = { tab: 'gear', sel: { gear: null, supplies: null, upgrades: null }, qty: 1 };
   let isOpen = false;
 
   const snd = (name) => { try { ctx.audio?.uiSound?.(name); } catch { /* audio is optional */ } };
@@ -42,7 +42,9 @@ export function createShopScreen(ctx) {
   const detail = el('div', { class: 'base-shop-detail' });
   frame.body.append(el('div', { class: 'base-shop-layout' }, el('div', { class: 'base-shop-left' }, bar, list), detail));
   const finnLine = el('div', { class: 'base-finn' });
-  frame.footer.append(finnLine, button('Done', { variant: 'primary', onClick: () => { snd('close'); ctx.ui.close('shop'); } }));
+  // One calm line for a full pack instead of a badge on every card.
+  const roomNote = el('div', { class: 'base-room-note', hidden: true });
+  frame.footer.append(finnLine, roomNote, button('Done', { variant: 'primary', onClick: () => { snd('close'); ctx.ui.close('shop'); } }));
   const root = el('div', { class: 'base-screen base-shop' }, el('div', { class: 'base-frame' }, frame.root));
 
   const stockFor = (tab) => L.shopStock(state.shop, state.items).filter((it) => L.shopTabOf(it) === tab);
@@ -53,18 +55,21 @@ export function createShopScreen(ctx) {
     const locked = chk.requirements.some((r) => !r.met);
     const noRoom = chk.noRoom && !chk.owned && !locked;
     const card = el('div', { class: 'base-shop-card' + (selected ? ' selected' : '') + (chk.owned ? ' owned' : '') + (locked ? ' locked' : '') + (!chk.canBuy && !chk.owned && !locked ? ' short' : '') + (noRoom ? ' noroom' : ''),
-      onclick: () => { snd('click'); view.sel[view.tab] = item.id; render(); } },
+      onclick: () => { snd('click'); if (view.sel[view.tab] !== item.id) view.qty = 1; view.sel[view.tab] = item.id; render(); } },
       itemCard(item, { price: chk.price, selected, owned: chk.owned }),
       footprintTag(item),
       chk.owned ? el('span', { class: 'base-ribbon' }, icon('check', 12), 'Owned') : null,
       locked ? el('span', { class: 'base-ribbon lock' }, icon('lock', 12), 'Locked') : null,
-      noRoom ? el('span', { class: 'base-ribbon room', title: L.NO_ROOM_TEXT }, icon('backpack', 12), 'No room') : null);
-    return card;
+      // a small grey pack mark; the footer says it once in words
+      noRoom ? el('span', { class: 'base-ribbon room', title: L.NO_ROOM_TEXT, 'aria-label': 'No room in your pack' }, icon('backpack', 12)) : null);
+    return { card, noRoom };
   }
 
   function renderList(stock, selId) {
-    fill(list, stock.length ? el('div', { class: 'base-shop-grid' }, stock.map((it) => shopCard(it, it.id === selId)))
+    const cards = stock.map((it) => shopCard(it, it.id === selId));
+    fill(list, stock.length ? el('div', { class: 'base-shop-grid' }, cards.map((c) => c.card))
       : emptyState('Nothing on this shelf.', 'Finn is restocking.'));
+    return cards.some((c) => c.noRoom);
   }
 
   function renderUpgradeList(owned, selId) {
@@ -85,19 +90,44 @@ export function createShopScreen(ctx) {
       deltaRows(cmp.deltas, (d) => `${formatMod(d.key, d.cur)} → ${formatMod(d.key, d.next)}`));
   }
 
+  /** − n + for supplies and food: several in one purchase (one action, one toast). */
+  function stepper(max) {
+    const n = Math.max(1, Math.min(view.qty, max));
+    view.qty = n;
+    const set = (v) => { snd('click'); view.qty = Math.max(1, Math.min(max, v)); render(); };
+    return el('div', { class: 'base-qty', role: 'group', 'aria-label': 'How many' },
+      button('', { small: true, icon: 'minus', title: 'One fewer', disabled: n <= 1, onClick: () => set(n - 1) }),
+      el('b', { class: 'base-qty-n', 'aria-live': 'polite' }, String(n)),
+      button('', { small: true, icon: 'plus', title: 'One more', disabled: n >= max, onClick: () => set(n + 1) }));
+  }
+
+  function buyMany(item, n) {
+    // Each unit is one 'buy' message, so the engine's rules apply to every one; the HUD
+    // folds the "Bought" toasts into one card, and one coin sound plays.
+    for (let i = 0; i < n; i++) ctx.net.send('buy', { item: item.id });
+    snd('coin');
+    view.qty = 1;
+  }
+
   function renderItemDetail(item) {
     const chk = L.purchaseCheck(item, state.profile, state.stats, state.ranks, state.items);
     const carried = item.kind === 'supply' ? L.countOwned(state.profile, item.id) : 0;
     const discounted = chk.price !== item.price;
+    const many = L.buysInQuantity(item) && chk.canBuy ? L.maxBuyQuantity(item, state.profile, state.stats, state.items) : 0;
+    const qty = many > 1 ? Math.max(1, Math.min(view.qty, many)) : 1;
     const buy = el('div', { class: 'base-buy' },
-      el('div', { class: 'base-buy-price' }, priceTag(chk.price, (state.profile.credits || 0) >= chk.price),
+      el('div', { class: 'base-buy-price' }, priceTag(chk.price * qty, (state.profile.credits || 0) >= chk.price * qty),
         discounted ? el('s', { class: 'base-muted' }, L.formatCredits(item.price)) : null,
         discounted ? el('span', { class: 'base-chip done' }, `${Math.round(Math.min(0.5, state.stats.discount || 0) * 100)}% off`) : null),
       chk.owned && item.kind === 'equipment' && state.profile.equipped?.[item.slot] !== item.id
         // Bought but not in use yet: let the player put it on right here.
         ? button('Equip', { variant: 'primary', icon: 'check', onClick: () => api.send('equip', { item: item.id }, 'equip') })
-        : button(chk.owned ? (state.profile.equipped?.[item.slot] === item.id ? 'Equipped' : 'Owned') : 'Buy', { variant: 'primary', icon: 'credits', disabled: !chk.canBuy,
-          onClick: () => api.send('buy', { item: item.id }, 'coin') }),
+        : button(chk.owned ? (state.profile.equipped?.[item.slot] === item.id ? 'Equipped' : 'Owned') : chk.wearNow ? 'Buy and wear it now' : qty > 1 ? `Buy ${qty}` : 'Buy',
+          { variant: 'primary', icon: chk.wearNow ? 'backpack' : 'credits', disabled: !chk.canBuy,
+            onClick: () => buyMany(item, qty) }),
+      many > 1 ? stepper(many) : null,
+      chk.wearNow ? el('div', { class: 'base-room-hint' }, icon('backpack', 14),
+        el('span', `Your pack is full, so you will wear the ${item.name} straight away: everything you carry${state.profile.equipped?.backpack ? `, and the ${state.items[state.profile.equipped.backpack]?.name || 'old pack'},` : ''} goes into it.`)) : null,
       chk.issues.length && !chk.owned ? el('div', { class: 'base-reqs' }, chk.issues.map((i) => issueRow(i.text))) : null,
       chk.noRoom && !chk.owned ? el('div', { class: 'base-room-hint' }, chk.tidyFits
         ? [el('span', 'Tidied, your pack would have room for it.'),
@@ -109,7 +139,7 @@ export function createShopScreen(ctx) {
       el('p', { class: 'base-desc' }, item.desc),
       prosCons(item),
       chk.requirements.length ? el('div', { class: 'base-block' }, sectionTitle('Requirements'), el('div', { class: 'base-reqs' }, chk.requirements.map(reqRow))) : null,
-      Object.keys(item.mods || {}).length ? el('div', { class: 'base-block' }, sectionTitle('Stat changes'), modChips(item.mods)) : null,
+      modChips(item.mods) ? el('div', { class: 'base-block' }, sectionTitle('Stat changes'), modChips(item.mods)) : null,
       comparison(item),
       carried ? el('div', { class: 'base-muted' }, `You are carrying ${carried}.`) : null),
       buy);
@@ -130,6 +160,7 @@ export function createShopScreen(ctx) {
   // --- render ------------------------------------------------------------------
   function render() {
     if (!state.profile) return;
+    let fullNote = false;
     fill(chips, creditsChip(state.profile.credits || 0, 'big'));
     bar.setActive(view.tab);
     const finn = Object.values(state.npcs).find((n) => n.id === 'finn');
@@ -145,9 +176,11 @@ export function createShopScreen(ctx) {
       const stock = stockFor(view.tab);
       if (!stock.some((s) => s.id === view.sel[view.tab])) view.sel[view.tab] = stock[0]?.id || null;
       item = stock.find((s) => s.id === view.sel[view.tab]) || null;
-      renderList(stock, view.sel[view.tab]);
+      fullNote = renderList(stock, view.sel[view.tab]);
       if (item) renderItemDetail(item); else fill(detail, emptyState('Nothing to show.'));
     }
+    roomNote.hidden = !fullNote;
+    fill(roomNote, fullNote ? [icon('backpack', 14), el('span', 'Your pack is full: tidy it, or leave something in your cabin storage.')] : null);
     fill(finnLine, icon('shop', 16), el('span', { class: 'base-hand' }, `${finn?.name || 'Finn'}: "${L.finnLine(view.tab === 'upgrades' ? null : item, view.tab)}"`));
   }
 

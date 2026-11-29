@@ -1,7 +1,8 @@
 // Remembers which region type lies where, as the player walks. The server gives the map
 // no region labels, and ctx.world.regionAt only answers for loaded chunks, so the client
-// samples around the player and keeps the answers (per world seed, in localStorage) to
-// letter region names over explored ground.
+// samples around the player and keeps the answers (per world seed) to letter region names
+// over explored ground. [P7] Kept in ctx.store.adventure (survives the desktop app's random
+// port) when the journal hands over a storage getter (useStorage); localStorage otherwise.
 
 import { samplePoints, recordSamples, recordLocations, sampleKey } from './regions.js';
 
@@ -10,22 +11,29 @@ export function createRegionMemory() {
   let storageKey = null;
   let dirty = false;
   let sinceSave = 0;
+  let getStorage = null;
+  function storage() {
+    try { const s = getStorage?.(); if (s) return s; } catch { /* fall through */ }
+    try { return globalThis.localStorage || null; } catch { return null; }
+  }
 
   function load(key) {
     storageKey = key;
     samples.clear();
     try {
-      const raw = JSON.parse(localStorage.getItem(key) || 'null');
+      const raw = JSON.parse(storage()?.getItem(key) || 'null');
       if (raw && typeof raw === 'object') for (const [k, v] of Object.entries(raw)) if (typeof v === 'number') samples.set(k, v);
     } catch { /* storage unavailable or corrupt: start fresh */ }
   }
   function save() {
     if (!storageKey || !dirty) return;
     dirty = false;
-    try { localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(samples))); } catch { /* ignore */ }
+    try { storage()?.setItem(storageKey, JSON.stringify(Object.fromEntries(samples))); } catch { /* ignore */ }
   }
   return {
     samples,
+    /** [P7] Where to keep the samples: a getter for a localStorage-like object (ctx.store.adventure.storage). */
+    useStorage(getter) { getStorage = typeof getter === 'function' ? getter : null; },
     /** Bind to a world (call on welcome). */
     bind(seed) { load(`wildcall.regions.${seed}`); },
     /** Sample around a position using ctx.world.regionAt (silently does nothing when unavailable). */

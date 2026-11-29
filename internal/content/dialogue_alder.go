@@ -16,6 +16,7 @@ func alderSpeaker() *speaker {
 			thanks:   "Thank you. This goes in the record under your name, which is more than most get.",
 			busy:     "Not that one yet. It builds on something else.",
 			nothing:  "Nothing outstanding. Which is to say I have a great many questions, but none of them are yours.",
+			topics:   "By all means. Questions are the only thing I never run short of.",
 			bye:      "Good day. Mind the creek.",
 		},
 		hub: alderHub,
@@ -43,10 +44,14 @@ func alderHub(c *dctx) []string {
 	f := c.facts()
 	var l []string
 	switch {
+	case !c.flag("met:" + NPCAlder):
+		l = append(l, "Ah, the new naturalist. I am Alder; this tent is the Creekside Field Lab. Mara tells me you can listen. Good. It is the one skill I cannot teach, and I have tried.")
 	case !c.turnedIn(TutorialQuest):
-		l = append(l, "Ah. The new naturalist. Mara tells me you can listen. Good. It is the one skill I cannot teach, and I have tried.")
+		l = append(l, "Mara's new naturalist. How is the listening coming along? Do not let her hurry you; she will pretend not to be.")
+	case f.species == 0:
+		l = append(l, "No names in your journal yet. Every one of mine started as a voice I could not place.")
 	case f.documented == 0:
-		l = append(l, "Welcome back. You have names in your journal but no evidence beneath them. A photograph or a recording turns a sighting into a record.")
+		l = append(l, "You have names in your journal but no evidence beneath them. A photograph or a recording turns a sighting into a record.")
 	default:
 		docs := fmt.Sprintf("%d of them documented", f.documented)
 		switch {
@@ -55,10 +60,14 @@ func alderHub(c *dctx) []string {
 		case f.documented >= f.species:
 			docs = "every one of them documented"
 		}
-		l = append(l, fmt.Sprintf("Welcome back. %s identified, %s. That is a respectable table of data.", capitalFirst(speciesWord(f.species)), docs))
+		l = append(l, fmt.Sprintf("%s identified, %s. That is a respectable table of data.", capitalFirst(speciesWord(f.species)), docs))
 	}
 	if c.status("quiet_creek") == StatusActive {
-		l = append(l, "June has sent you about the creek, I gather. A healthy stream announces itself through its small residents: insect-eaters that need clean, quick water. If you have found them, I am reassured. If you have not, I should very much like to know why.")
+		if st := c.p.Quests["quiet_creek"]; st != nil && st.Progress["wagtail"] > 0 {
+			l = append(l, "A grey wagtail on the stones? Then the creek is healthy. That bird will not stay where the water has gone slow or foul; it is as good as a laboratory, and a great deal prettier. Tell June, with my compliments. She worries.")
+		} else {
+			l = append(l, "June has sent you about the creek, I gather. A healthy stream announces itself through its small residents: insect-eaters that need clean, quick water. Find me the one that walks the stones and never stops wagging its tail, and I shall stop worrying.")
+		}
 	}
 	if f.rare != nil {
 		l = append(l, fmt.Sprintf("And I hear you logged \"%s\". I should like to see the notes.", f.rare.Title))

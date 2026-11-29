@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Rik-Stokmans/wildcall/internal/core"
+	"github.com/Rik-Stokmans/wildcall/internal/proto"
 )
 
 // nestAt is a nest of the test robin at pos whose entrance (for holes) faces the
@@ -148,19 +149,24 @@ func TestObservedNestNeedsTheViewOnIt(t *testing.T) {
 	n := nestAt(30, "cup_fork", core.NestChicks, north(6, 0.5), 0.2)
 	other := nestAt(31, "cup_fork", core.NestEggs, core.V(origin.X+6, origin.Y+0.5, origin.Z), 0.2)
 	nests := []core.Nest{other, n}
-	s, ok := ObservedNest(c, lookAt(p, n.Pos), nests)
+	// [P2] With the hands free nothing is "found", however clear the nest.
+	if _, ok := ObservedNest(c, lookAt(p, n.Pos), nests); ok {
+		t.Fatal("a nest was found without raised optics")
+	}
+	glass := func(q proto.Pose) proto.Pose { return lookAt(withBinoculars(q, 6), n.Pos) }
+	s, ok := ObservedNest(c, glass(p), nests)
 	if !ok || s.Nest.ID != 30 || s.View.Clarity < NestFoundClarity {
 		t.Fatalf("looking straight at a clear nest: %+v %v", s, ok)
 	}
 	// Looking 30 degrees off: the nest is in the field of view but not observed.
-	off := lookAt(p, n.Pos)
+	off := glass(p)
 	off.Yaw -= 0.5
 	if _, ok := ObservedNest(c, off, []core.Nest{n}); ok {
 		t.Error("a nest 30 degrees off the axis counted as observed")
 	}
 	// Dwell: the watch reports a nest only after the view has rested on it, and once.
 	var w NestWatch
-	aim := lookAt(p, n.Pos)
+	aim := glass(p)
 	reports := 0
 	for i := 0; i < 12; i++ { // three seconds at 4 Hz
 		if got, ok := w.Tick(c, 0.25, aim, nests); ok {
@@ -180,5 +186,30 @@ func TestObservedNestNeedsTheViewOnIt(t *testing.T) {
 	}
 	if _, ok := w.Tick(c, 0.25, off, nests); ok {
 		t.Fatal("found while looking away")
+	}
+}
+
+// [P2] A nest inside a bush is buried in the bush's own leaves: only a look through
+// raised optics, aimed at it (the client's leaf window), shows it.
+func TestShrubNestNeedsItsLeafWindow(t *testing.T) {
+	c, _ := newCtx()
+	p := standing()
+	n := nestAt(40, "cup_shrub", core.NestEggs, north(7, 0.6), 0.14)
+	bare := NestView(c, n, lookAt(p, n.Pos))
+	glass := NestView(c, n, lookAt(withBinoculars(p, 6), n.Pos))
+	if bare.Foliage >= glass.Foliage {
+		t.Fatalf("a leaf window should open the bush: bare %.2f, glass %.2f", bare.Foliage, glass.Foliage)
+	}
+	var w NestWatch
+	for i := 0; i < 12; i++ {
+		if _, ok := w.Tick(c, 0.25, lookAt(p, n.Pos), []core.Nest{n}); ok {
+			t.Fatal("a bush nest was found with the hands free")
+		}
+	}
+	// The open cup in a fork is not in a bush: unaffected.
+	fork := n
+	fork.Site = "cup_fork"
+	if nestInShrub(fork.Site) {
+		t.Fatal("cup_fork is not a shrub site")
 	}
 }

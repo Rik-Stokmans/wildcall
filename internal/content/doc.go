@@ -74,7 +74,12 @@ const (
 	ParamSpecies  = "species"  // research: the species studied / analysed / submitted
 	ParamWhat     = "what"     // research submit: photo | recording
 	ParamSlot     = "slot"     // cook | eat: drink | meal | snack
+	ParamNear     = "near"     // hear: "true" = the voice was within NearHearM of the player (Event.Within)
 )
+
+// NearHearM is how close a voice must be for a hear objective with ParamNear: the
+// tutorial's first step happens on the trail beside the singer, not on the porch.
+const NearHearM = 60
 
 // Event-only parameter keys (set by the constructors in events.go).
 const (

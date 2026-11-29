@@ -73,6 +73,10 @@ type Sim struct {
 	lures   []lure
 	lureSeq uint32
 	dbgSeq  uint32
+	// The population cell of the Old Oak, where the home valley's night birds are
+	// guaranteed (cells.go homeNightBirds); looked up on first use.
+	nightKey                cellKey
+	nightKeyOK, nightKeySet bool
 
 	circuits []*circuit // circuit residents (resident.go); nil entries are free
 

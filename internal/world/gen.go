@@ -51,7 +51,7 @@ const (
 	contScale = 4500.0 // continentalness: sea / coast / inland
 	contOct   = 3
 	contGain  = 0.4
-	climScale = 2100.0 // temperature, ruggedness, moisture, season drift
+	climScale = 3200.0 // temperature, ruggedness, moisture, season drift ([P7] was 2100: patches of 600 m and more)
 
 	seaThr      = -0.38 // continentalness below this is sea
 	frostThr    = -0.43 // temperature below this is Frostveil
@@ -59,7 +59,13 @@ const (
 	marshThr    = 0.30  // moisture above this (on gentle ground) is Murmur Marsh
 	marshRugMax = 0.16
 	amberThr    = 0.21  // season drift above this is Amberwood
-	blendDelta  = 0.045 // half-width of a region transition in noise units (~60 m)
+	blendDelta  = 0.045 // half-width of a region transition in noise units (~60 m at climScale 3200)
+
+	// [P7] the first ring around the home valley is Greenhollow, Amberwood or Marsh:
+	// never Frostveil or Windpeak within ringNear m of home (fading out by ringFar).
+	ringNear   = 900.0
+	ringFar    = 1200.0
+	ringMargin = 0.12 // noise units kept between the ring's climate and the frost / windpeak thresholds
 
 	coastWidth = 150.0 // metres of land behind the shoreline that count as Whispering Coast
 
@@ -144,7 +150,7 @@ type sample struct {
 // climate evaluates the smooth climate fields at a point, including the anchors and
 // the land forced around the home valley. sd is the signed distance to the sea
 // shoreline in metres (+ inland), estimated from the continentalness gradient.
-func (g *gen) climate(x, z, dist float64) (sd, temp, rug, moist, drift float64) {
+func (g *gen) climate(x, z, dist float64) (sd, gx, gz, temp, rug, moist, drift float64) {
 	wu, wv, jac := g.n[lWarp].WarpD(x/warpScale, z/warpScale, warpAmp/warpScale)
 	wx, wz := wu*warpScale, wv*warpScale
 
@@ -213,7 +219,34 @@ func (g *gen) climate(x, z, dist float64) (sd, temp, rug, moist, drift float64) 
 	if dist < 700 {
 		sd = math.Max(sd, 400*(1-smoothstep(520, 700, dist)))
 	}
+	// [P7] no frost or high windswept ground in the first ring around home.
+	if dist < ringFar {
+		ring := 1 - smoothstep(ringNear, ringFar, dist)
+		if lo := frostThr + ringMargin; temp < lo {
+			temp = lerp(temp, lo, ring)
+		}
+		if hi := windThr - ringMargin; rug > hi {
+			rug = lerp(rug, hi, ring)
+		}
+	}
+	gx, gz = cgx, cgz
 	return
+}
+
+// seaNear reports how surely there is real sea within reach of a point that the
+// climate puts sd metres (0 < sd) from the shoreline along the continentalness
+// gradient (gx, gz): 1 when a probe just past the estimated shoreline is sea, 0 when
+// it is land. [P7] Whispering Coast needs true sea within ~150 m, not just a dip in
+// the continentalness field (which left "coasts" beside lakes and meadows).
+func (g *gen) seaNear(x, z, sd, gx, gz float64) float64 {
+	l := hypot(gx, gz)
+	if l < 1e-9 {
+		return 0
+	}
+	step := sd + 30
+	qx, qz := x-gx/l*step, z-gz/l*step
+	qsd, _, _, _, _, _, _ := g.climate(qx, qz, hypot(qx, qz))
+	return 1 - smoothstep(-30, 0, qsd)
 }
 
 // seaFloor is the sea-bed profile seaward of the shoreline (sd <= 0): a wadeable
@@ -235,7 +268,14 @@ func (g *gen) sample(x, z float64, s *sample) {
 	*s = sample{riverD: 400, lakeD: -400}
 	dist := hypot(x, z)
 
-	sd, temp, rug, moist, drift := g.climate(x, z, dist)
+	sd, sgx, sgz, temp, rug, moist, drift := g.climate(x, z, dist)
+	// [P7] land the climate puts near a shoreline only counts (and is shaped) as
+	// coast when there really is sea there.
+	if sd > 0 && sd < coastWidth+60 {
+		if conf := g.seaNear(x, z, sd, sgx, sgz); conf < 1 {
+			sd = lerp(400, sd, conf)
+		}
+	}
 	s.seaDist = sd
 	s.sea = sd < 0
 
@@ -530,9 +570,13 @@ func (g *gen) windH(x, z, rug float64, s *sample) float64 {
 // frostH: Frostveil. Cold plateaus: stepped snowfields with wind-drifted surfaces.
 func (g *gen) frostH(x, z, rug float64) float64 {
 	v := 13 + 13*g.n[lFrost].FBM(x/560, z/560, 3, 2.1, 0.5)
-	const step = 7.0
-	k := math.Floor(v / step)
-	v = step * (k + smoothstep(0.28, 0.72, v/step-k))
+	// [P7] irregular steps: the step height and where each step breaks wander, so the
+	// snowfields never stack into a regular staircase of slabs.
+	step := 7 + 2.2*g.n[lFrost].Eval(x/330-23, z/330+41)
+	off := 5 * g.n[lFrost].Eval(x/210+31, z/210-17)
+	vv := (v + off) / step
+	k := math.Floor(vv)
+	v = step*(k+smoothstep(0.28, 0.72, vv-k)) - off
 	drift := g.n[lFrost].FBM(x/44+11, z/44+5, 2, 2.2, 0.5)
 	return 19 + v + 0.7*drift + 9*smoothstep(0.05, 0.4, rug)
 }

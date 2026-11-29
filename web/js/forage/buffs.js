@@ -5,7 +5,7 @@
 // fades away. The chips live in #hud, so the HUD's visibility levels apply to them.
 import { el, fill } from '../ui/kit.js';
 import { drawItemArt } from './art.js';
-import { sortBuffs, gameHoursNow, buffRemaining, buffFraction, formatHoursShort, formatHours, SLOT_LABELS, goneBuffs } from './logic.js';
+import { sortBuffs, gameHoursNow, buffRealSeconds, buffFraction, formatRealShort, formatRealLeft, SLOT_LABELS, goneBuffs } from './logic.js';
 
 const R = 19;
 const CIRC = 2 * Math.PI * R;
@@ -87,12 +87,13 @@ export function createBuffChips(ctx) {
   function paint() {
     const now = gameHoursNow(state.env, ctx.time - envAt);
     for (const c of chips.values()) {
-      const left = buffRemaining(c.buff, now);
+      // Real time left (Phase 3: buffs are timed in real minutes).
+      const left = buffRealSeconds(c.buff, now, state.env);
       const f = buffFraction(c.buff, now);
       c.ring.bar.style.strokeDashoffset = String(CIRC * (1 - f));
-      c.time.textContent = formatHoursShort(left);
-      c.node.title = `${c.buff.name} (${SLOT_LABELS[c.buff.slot] || c.buff.slot}): ${c.buff.text}. ${left > 0 ? formatHours(left) + ' left.' : 'Wearing off.'}`;
-      c.node.classList.toggle('low', left > 0 && left < 0.34);
+      c.time.textContent = formatRealShort(left);
+      c.node.title = `${c.buff.name} (${SLOT_LABELS[c.buff.slot] || c.buff.slot}): ${c.buff.text}. ${left > 0 ? formatRealLeft(left) + ' left.' : 'Wearing off.'}`;
+      c.node.classList.toggle('low', left > 0 && left < 60);
       c.node.classList.toggle('expanded', ctx.time - c.born < EXPAND_S);
       if (left <= 0) c.node.classList.add('ending');
     }

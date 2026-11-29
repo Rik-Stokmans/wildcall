@@ -107,6 +107,12 @@ type Photo struct {
 	Sharp  float32 `json:"sharp"`  // 0..1 focus sharpness at the moment of capture
 	Shake  float32 `json:"shake"`  // 0..1 camera shake at the moment of capture
 	Img    string  `json:"img"`
+	// ApparentScale [P3] is how much larger than life the client drew the bird
+	// nearest the middle of the frame (web/js/birds/visibility.js exaggeration,
+	// clamped 1..3 by the engine), so the engine grades the size the player saw.
+	// 0 = no bird in the frame: true size. Photo stars are capped by the weakest of
+	// focus, visibility, light and apparent size.
+	ApparentScale float32 `json:"apparentScale,omitempty"`
 }
 
 // Identify submits an identification for a mystery (spec §13).
@@ -248,7 +254,19 @@ const (
 )
 
 type Welcome struct {
-	Version      string            `json:"version"`
+	Version string `json:"version"` // wire-format version (proto.Version), not the app version
+	// Build identifies the engine build for bug reports: the VCS revision (7 hex
+	// digits, "+dirty" when built from a modified tree) or the module version, or
+	// "dev" when the binary carries neither. See proto.BuildInfo.
+	Build string `json:"build"`
+	// AdventureID is stable for one adventure (kept in the save) and new for every
+	// New Adventure. The client keys per-adventure memory by it (ctx.store
+	// namespace "adventure:<id>": hints, waypoints, region memory).
+	AdventureID string `json:"adventureId"`
+	// SaveNotice is one calm sentence when the previous save could not be opened by
+	// this build and was moved aside (it names the kept file and the save folder);
+	// "" otherwise. Shown on the title screen.
+	SaveNotice   string            `json:"saveNotice,omitempty"`
 	Seed         int64             `json:"seed"`
 	Dev          bool              `json:"dev"`
 	HasSave      bool              `json:"hasSave"` // an existing adventure was loaded
@@ -362,6 +380,10 @@ type Clue struct {
 	// uncertainty in radians; ElevSpread 0 means the player cannot tell (Elev is then 0).
 	Elev       float32 `json:"elev,omitempty"`
 	ElevSpread float32 `json:"elevSpread,omitempty"`
+	// Familiar: the player has identified this species before and knows the voice
+	// as "a familiar voice", even when Known is "" (e.g. it is too faint or too far
+	// to be sure). Never names a species on its own. Phase 3 (P2 fills it).
+	Familiar bool `json:"familiar,omitempty"`
 }
 
 // MoveCue is a subtle "something moved" hint (Sharp Eyes / Peripheral Awareness).
@@ -409,6 +431,10 @@ type Toast struct {
 	Text  string `json:"text"`
 	XP    int    `json:"xp"`
 	Icon  string `json:"icon"`
+	// Group merges toasts on the client: toasts with the same non-empty group that
+	// arrive close together become one card with a count ("quest:<id>", "buy",
+	// "level", "rep:<faction>"…). "" = the client groups by kind + title.
+	Group string `json:"group,omitempty"`
 }
 
 // RewardsMsg opens the Rewards screen (spec screen 14).
@@ -427,6 +453,9 @@ type RewardsMsg struct {
 // RareItemMsg opens the Rare Item Presentation screen (spec screen 11).
 type RareItemMsg struct {
 	Item string `json:"item"`
+	// Stored: the pack was full, so the item went to cabin storage (the card says
+	// so instead of "added to your pack").
+	Stored bool `json:"stored,omitempty"`
 }
 
 // RegionMsg opens the Region Discovery screen (spec screen 16).
@@ -488,9 +517,14 @@ type Teleport struct {
 
 type LureMsg struct {
 	ID     uint32    `json:"id"`
-	Pos    core.Vec3 `json:"pos"`
+	Pos    core.Vec3 `json:"pos"` // where the seed lies (on the ground) or the feeder stands
 	Kind   string    `json:"kind"`
 	Active bool      `json:"active"`
+	// Radius is how far (m) seed-eaters are drawn from; 0 = unknown (30 m).
+	Radius float32 `json:"radius,omitempty"`
+	// Life is the seconds of seed left when this message was sent (real time,
+	// counting down); 0 = lasts (the garden feeder) or the lure is gone.
+	Life float32 `json:"life,omitempty"`
 }
 
 // Narration is one line of the narrator: an original, warm, wry nature-documentary
@@ -528,6 +562,10 @@ type ForagedMsg struct {
 	First   bool        `json:"first"`   // first time this plant was found: added to the herbarium
 	Learned []string    `json:"learned"` // recipe ids learned from it
 	Reason  string      `json:"reason"`  // when !OK: "Nothing to pick this season", "Already picked", "Pack is full"…
+	// [P4 hook] On a first pick the herbarium card says it all (no separate toasts):
+	// the XP the pressing earned and the Natural History entries it unlocked (ids).
+	XP   int      `json:"xp,omitempty"`
+	Lore []string `json:"lore,omitempty"`
 }
 
 type ErrorMsg struct {

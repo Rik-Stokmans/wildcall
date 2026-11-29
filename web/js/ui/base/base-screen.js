@@ -9,6 +9,7 @@ import { renderResearch, researchCounts } from './station-research.js';
 import { renderEquipment } from './station-equipment.js';
 import { renderJournal, renderPhotos, renderStorage, renderUpgrades, renderRest, pinnedPhotos } from './station-misc.js';
 import { closeStorage } from './station-storage.js';
+import { playerName } from '../menu/shell-logic.js';
 
 const RENDERERS = {
   research: renderResearch, equipment: renderEquipment, journal: renderJournal,
@@ -95,7 +96,8 @@ export function createBaseScreen(ctx) {
         icon(WEATHER_ICONS[env.weather] || 'sunny', 16),
         `Day ${env.day} · ${formatClock(env.time)} · ${SEASON_NAMES[env.season] || ''}, ${(WEATHER_NAMES[env.weather] || '').toLowerCase()}`) : null,
       creditsChip(p.credits || 0));
-    frame.setTitle('Naturalist Cabin', `${p.name || 'Naturalist'}'s home base`);
+    const name = playerName(p); // '' while unnamed (the engine's placeholder is not a name)
+    frame.setTitle('Naturalist Cabin', name ? `${name}'s home base` : 'Your home base');
   }
 
   function artSignature(p, env) {

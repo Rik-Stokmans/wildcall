@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   speciesCards, filterCards, progressCounts, discoveryLadder, nextStepText, infoGates, activityBars, expectedActivity,
-  evidenceRows, mysteryCards, photosOfSpecies, recordingsOfSpecies, recordingsOfMystery, similarSpecies, habitatList, studyPercent,
+  evidenceRows, mysteryCards, mysteryTitle, groupMysteries, ownerLine, photosOfSpecies, recordingsOfSpecies, recordingsOfMystery, similarSpecies, habitatList, studyPercent,
   isUnlockedSpecies, LEVELS,
 } from './species-logic.js';
 
@@ -126,4 +126,37 @@ test('study percent clamps', () => {
   assert.equal(studyPercent({ study: 140 }), 100);
   assert.equal(studyPercent({}), 0);
   assert.equal(LEVELS.STUDIED, 6);
+});
+
+test('[P2] mysteries are titled by their best clue, not a letter', () => {
+  assert.equal(mysteryTitle({ pitch: 'high', pattern: 'trill', habitat: 'woodland' }), 'High trill in woodland');
+  assert.equal(mysteryTitle({ size: 'small', primary: 'brown', shape: 'finch' }), 'Small brown finch-like bird');
+  assert.equal(mysteryTitle({ habitat: 'marsh' }), 'A voice in the reeds');
+  assert.equal(mysteryTitle({}), '');
+  const p = profile();
+  p.journal.mysteries = [{ id: 'm1', label: 'Unknown bird A', level: 2, evidence: { pitch: 'very high', pattern: 'repeated' } }];
+  const [c] = mysteryCards(p);
+  assert.equal(c.title, 'Very high repeated call');
+  assert.equal(c.label, 'Unknown bird A', 'the HUD label is kept for reference');
+});
+
+test('[P2] voices heard with no clue fold into one row', () => {
+  const p = profile();
+  p.journal.mysteries = [
+    { id: 'm1', label: 'Unknown bird A', level: 2, evidence: {}, heard: 1 },
+    { id: 'm2', label: 'Unknown bird B', level: 2, evidence: {}, heard: 4 },
+    { id: 'm3', label: 'Unknown bird C', level: 2, evidence: { pitch: 'high' }, heard: 2 },
+    { id: 'm4', label: 'Unknown bird D', level: 3, evidence: {}, seen: 1 },
+    { id: 'm5', label: 'Unknown bird E', level: 2, evidence: {}, recs: ['r1'] },
+  ];
+  const g = groupMysteries(mysteryCards(p));
+  assert.equal(g.voices, 2);
+  assert.deepEqual(g.cards.map((c) => c.id), ['m3', 'm4', 'm5']);
+});
+
+test('[P2] the journal names its owner only when a name was given', () => {
+  assert.equal(ownerLine(''), '');
+  assert.equal(ownerLine(undefined), '');
+  assert.equal(ownerLine('Naturalist'), '', 'the old placeholder is not a name');
+  assert.equal(ownerLine('Rik'), 'of Rik');
 });

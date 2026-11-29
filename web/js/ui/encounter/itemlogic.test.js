@@ -17,3 +17,11 @@ test('rare items: concrete ability lines from their modifiers', () => {
   assert.equal(hasSpecial({ special: '  ' }), false);
   assert.match(abilityLines({ mods: { compass: 2 } })[0].text, /places you have discovered/);
 });
+
+// [P5] A unique find that went to cabin storage says so on its card.
+test('rare item card says where the item went', async () => {
+  const { rareItemWhere } = await import('./itemlogic.js');
+  assert.equal(rareItemWhere({ item: 'x', stored: true }), 'Waiting for you in the cabin storage: carry it to use it');
+  assert.match(rareItemWhere({ item: 'x' }), /added to your pack/);
+  assert.match(rareItemWhere(null), /added to your pack/);
+});

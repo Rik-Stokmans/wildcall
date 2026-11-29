@@ -18,7 +18,7 @@ export function createIdentify(ctx) {
   let submitTimer = 0;
 
   const frame = screenFrame({
-    cls: 'enc-identify', title: 'Field Notes', subtitle: 'Observation & identification', iconName: 'journal', wide: true,
+    cls: 'enc-identify', title: 'Identification', subtitle: 'What you have noted, and what it could be', iconName: 'journal', wide: true,
     onClose: () => closeScreen(),
   });
   const guide = createGuide(ctx, { onPick: (id) => select(id, true) });
@@ -129,7 +129,7 @@ export function createIdentify(ctx) {
     }
     const sel = S.selected && state.speciesById[S.selected];
     fill(candidatesPane,
-      el('div', { class: 'enc-cand-head' }, el('h4', {}, 'Possible identification'), el('span', { class: 'enc-cand-note' }, confidenceNote(top, n))),
+      el('div', { class: 'enc-cand-head' }, el('h4', {}, 'Possible identification'), el('span', { class: 'enc-cand-note' }, confidenceNote(top, n, c.evidence))),
       table,
       sel ? el('div', { class: 'enc-cand-selected' },
         el('div', {}, el('b', {}, sel.name), ' ', el('span', { class: 'enc-sci' }, sel.sci)),
@@ -210,7 +210,7 @@ export function createIdentify(ctx) {
   function render() {
     const c = current();
     const evidenceNow = c?.evidence || {};
-    frame.setTitle('Field Notes', c ? `${c.m.label || 'Unknown bird'} · observation & identification` : 'Observation & identification');
+    frame.setTitle('Identification', c ? `${c.m.label || 'Unknown bird'} · what you have noted` : 'What you have noted, and what it could be');
     renderLeft(c);
     renderCandidates(c);
     guide.set({ profile: state.profile, evidence: evidenceNow, wrong: c?.wrong || [], selected: S.selected });

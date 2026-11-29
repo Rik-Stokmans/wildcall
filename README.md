@@ -8,22 +8,102 @@ is earned: follow an unfamiliar call, find the bird in the branches, watch it th
 binoculars, work out what it is, photograph or record it, and write it into your
 field journal.
 
-**Status: playable prototype.** Game design: [`Wildcall Spec.md`](Wildcall%20Spec.md).
+**Status: playable prototype, in friend testing.** Game design: [`Wildcall Spec.md`](Wildcall%20Spec.md).
+Testers: start at [For testers](#for-testers).
 
-## Play
+## For testers
 
-**macOS / Windows app.** Every push builds both apps on GitHub Actions; download the
-`wildcall-mac` or `wildcall-windows` artifact from the latest green run under
-**Actions**. The apps are unsigned: on macOS right-click → Open the first time; on
-Windows choose "More info → Run anyway". See [`desktop/README.md`](desktop/README.md).
+Thank you for playing! Wildcall is an early test build: expect rough edges, and
+please tell me about them.
 
-**Build the app yourself** (needs Go 1.26+ and Node 22+):
+**1. Download one file** from the [Releases page](https://github.com/Rik-Stokmans/wildcall/releases)
+(the newest release, under *Assets*):
+
+| Your computer | File |
+|---|---|
+| Mac with an Apple chip (M1 or newer) | `Wildcall-<version>-mac-arm64.dmg` |
+| Mac with an Intel chip | `Wildcall-<version>-mac-x64.dmg` |
+| Windows 10 or 11 | `Wildcall-<version>-win-x64.zip` |
+
+Not sure which Mac you have? Apple menu → About This Mac: "Chip: Apple M…" means
+Apple chip, "Processor: Intel…" means Intel.
+
+**2. First launch on a Mac.** Open the `.dmg` and drag Wildcall into Applications.
+The app is not notarised by Apple, so macOS stops it the first time:
+
+1. Open Wildcall from Applications. macOS says it cannot check the app: click **Done**
+   (not *Move to Bin*).
+2. Open **System Settings → Privacy & Security**, scroll down to the message about
+   Wildcall and click **Open Anyway**, then confirm with your password.
+3. From then on it opens normally.
+
+If macOS ever says the app *is damaged*, run this once in Terminal, then open it again:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Wildcall.app
+```
+
+**2. First launch on Windows.** Unzip the file (right-click → *Extract All*), open the
+folder and start `Wildcall.exe`. SmartScreen may say "Windows protected your PC":
+click **More info → Run anyway**. Keep the whole folder together; you can pin
+`Wildcall.exe` to Start or the taskbar.
+
+**3. Play.** Choose *New Adventure*; a name and a world seed are optional. Mara, on
+the cabin porch, starts you off. Your adventure saves itself as you play (and at once
+after an identification, a quest hand-in or a purchase); *Esc* → **Quit to desktop**
+when you are done. Settings, waypoints and the tips you have seen are remembered too.
+
+**Where things live.** Everything stays on your computer; Wildcall never goes online.
+
+- macOS: `~/Library/Application Support/Wildcall` (in Finder: Go → Go to Folder…)
+- Windows: `%APPDATA%\Wildcall` (paste it into the Explorer address bar)
+
+In that folder: `save.json` (your adventure, with `save.json.bak` as the previous
+save), `photos/`, `store.json` (settings and per-adventure memory), `window.json` and
+`logs/`. Delete the folder to start completely fresh.
+
+**Something odd? Send feedback.** Send me a message with:
+
+- what you were doing and what happened (a screenshot helps),
+- the version line at the bottom left of the title screen, for example `v0.1.0 · a1b2c3d`,
+- the files from the log folder: *Esc → Settings → Game → Open log folder*
+  (`engine.log` and any `engine.log.1`, `engine.log.2`).
+
+If Wildcall stops unexpectedly it offers **Restart** and **Open log folder**. If it
+cannot open an old adventure, the title screen says so and keeps the old file safe in
+the save folder; nothing is deleted.
+
+## Controls
+
+| | |
+|---|---|
+| Move | `W A S D` or the arrow keys |
+| Look around | mouse (click the game if a *Click to look around* note shows) |
+| Run / sprint | hold `Shift` / double-tap `Shift` and hold |
+| Crouch / sit and wait / lie down | `C` or `Ctrl` / `X` / `Z` (move while lying down to crawl) |
+| Jump, climb a ledge | `Space` |
+| Listen closely | hold `F` |
+| Follow one voice (the sound you are facing) | `Q` (again to let go) |
+| Binoculars / camera / recorder / hands free | `1` / `2` / `3` / `4` or `` ` `` |
+| Raise the tool, zoom, shoot or record | hold right mouse, mouse wheel, left mouse |
+| Identify the bird you are watching | `T` |
+| Interact, talk, pick plants; open the pack | `E` |
+| Scatter seed mix / jot a field note | `G` / `N` |
+| Journal / map / quests / skills / inventory / collection | `J` / `M` / `L` / `K` / `I` / `O` |
+| Menu (pause) / close a page | `Tab` or `Esc` / `Esc` |
+| Fullscreen | `F11` (Mac: `Ctrl-Cmd-F`) |
+
+The same list, grouped by tool, is in *Esc → Settings → Controls*.
+
+## Build it yourself
+
+**Build the app** (needs Go 1.26+ and Node 22+):
 
 ```sh
 cd desktop
 npm ci
-npm run dist:mac     # → desktop/dist/…/Wildcall.app and .dmg
-npm run dist:win     # → desktop/dist/Wildcall-*.exe and .zip
+npm run dist:mac     # → desktop/dist/Wildcall-<version>-mac-<arch>.dmg (ad-hoc signed)
+npm run dist:win     # → desktop/dist/Wildcall-<version>-win-x64.zip
 ```
 
 **Run from source** (development; opens in your browser instead of the app window):
@@ -32,19 +112,9 @@ npm run dist:win     # → desktop/dist/Wildcall-*.exe and .zip
 go run ./cmd/wildcall -dev -open
 ```
 
-### Controls
-
-| | |
-|---|---|
-| Move / look | `W A S D`, mouse |
-| Run / sprint | hold `Shift` / double-tap `Shift` and hold |
-| Crouch / sit and wait | `C` / `X` |
-| Listen closely | hold `F` |
-| Binoculars / camera / recorder | `1` / `2` / `3`, hold right mouse to raise, wheel to zoom, left mouse to shoot or record |
-| Identify the bird you are watching | `T` |
-| Interact, pick plants, talk | `E` |
-| Journal / map / quests / skills / inventory | `J` / `M` / `L` / `K` / `I` |
-| Menu | `Tab` or `Esc` |
+Every push builds and smoke-tests both apps on GitHub Actions. Pushing a tag `v<version>`
+(for example `git tag v0.1.0 && git push origin v0.1.0`) publishes a release with the
+three files above; see [`desktop/README.md`](desktop/README.md).
 
 ## What is in it
 
@@ -61,7 +131,8 @@ go run ./cmd/wildcall -dev -open
   tradeoffs, rare finds, quests, a field journal, a home cabin.
 - **Foraging and a field kitchen.** 18 wild plants with real seasons; teas, snacks and
   meals that give a gentle, timed bonus.
-- **A narrator.** The naturalist's own muttered thoughts as you explore.
+- **An optional inner voice.** The naturalist's own muttered thoughts, off by default
+  (Settings → Narrator). Nothing in the game depends on it.
 
 ## How it is built
 
@@ -75,13 +146,13 @@ Three.js + Web Audio client renders it; an Electron shell packages both into one
 
 ## Voice and sound
 
-- **Narrator voice** — every line the narrator can say is pregenerated into
-  `web/voice/` by `tools/voice/generate.mjs` (text-to-speech through OpenRouter; needs
-  an API key in a git-ignored `.env`). Lines without a clip fall back to the system's
-  speech synthesis. Re-run the tool after editing narrator lines; it only voices what
-  is new.
+- **Inner voice** (optional, off by default) — every line the narrator can say is
+  pregenerated into `web/voice/` by `tools/voice/generate.mjs` (text-to-speech through
+  OpenRouter; needs an API key in a git-ignored `.env`). A line without a clip is shown
+  as a caption. Re-run the tool after editing narrator lines; it only voices what is new.
 - **Real bird recordings** — `web/birdsong/` holds 125 trimmed excerpts of openly
   licensed recordings of all 40 species, fetched and credited by `tools/birdsong/`
-  (see `web/birdsong/CREDITS.md`). Most are CC BY-SA: if you redistribute them, keep
-  the attribution and the licence. Call types without their own recording borrow the
+  (see `web/birdsong/CREDITS.md`, also shown in the game under *About* on the title
+  screen). Most are CC BY-SA: if you redistribute them, keep the attribution and the
+  licence. Call types without their own recording borrow the
   species' ordinary call.

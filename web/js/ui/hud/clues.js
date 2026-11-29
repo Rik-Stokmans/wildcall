@@ -34,6 +34,23 @@ function cap(s) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 }
 
+/** Title of a clue the player knows by voice but the engine does not name (clue.familiar). */
+export const FAMILIAR_VOICE = 'A familiar voice';
+/** The first quest's singer, on its clue card (the same words as the engine's quiet hint). */
+export const TUTORIAL_TAG = "Mara's singer";
+
+/**
+ * The quest line on a card: the quest the mystery belongs to, and for the first quest's
+ * singer "Mara's singer · The Unseen Singer", so the card confirms the voice with the
+ * narrator off. resolve.tutorial(mysteryId) says whether it is the tutorial's quarry.
+ */
+export function questLine(clue, speciesName, resolve = {}) {
+  if (!clue?.mystery || speciesName) return '';
+  const quest = resolve.quest?.(clue.mystery) || '';
+  if (quest && resolve.tutorial?.(clue.mystery)) return `${TUTORIAL_TAG} · ${quest}`;
+  return quest;
+}
+
 /**
  * Build the textual content of a clue card. Empty fields are omitted, never filled
  * with "unknown". `resolve` supplies names: { species(id) -> name|'', mystery(id) -> label|'' }.
@@ -45,6 +62,9 @@ export function clueCard(clue, resolve = {}) {
   let title, subtitle = '';
   if (speciesName) title = speciesName;
   else if (clue.new) { title = 'An unfamiliar call'; subtitle = mysteryLabel; }
+  // A species the player has identified, heard where its voice alone cannot name it
+  // (P2's clue.familiar): it stays recognisable instead of falling back to "A call".
+  else if (clue.familiar) { title = FAMILIAR_VOICE; subtitle = mysteryLabel; }
   else title = mysteryLabel || 'A call';
   const facts = [];
   const add = (key, text) => { if (text) facts.push({ key, text }); };
@@ -61,7 +81,8 @@ export function clueCard(clue, resolve = {}) {
   add('habitat', cap(clue.habitat));
   return {
     title, subtitle,
-    quest: clue.mystery && !speciesName ? (resolve.quest?.(clue.mystery) || '') : '',
+    quest: questLine(clue, speciesName, resolve),
+    familiar: !speciesName && !clue.new && !!clue.familiar,
     dir: clue.dir || '',
     new: !!clue.new && !speciesName,
     unusual: !!clue.unusual,

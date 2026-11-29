@@ -1,11 +1,25 @@
 // First-time contextual hints. Pure: storage is injected so it can be tested.
+//
+// The memory lives per adventure (docs/contract.md 16 (c)): the HUD's tracker reads
+// ctx.store.adventure.storage and is reloaded whenever the bound adventure changes, so
+// a second New Adventure on the same computer, or a second friend, sees the first-time
+// hints again.
+import { hintBlocked, eveningDue, nestMaterialDue, darkForMarks, TUTORIAL_QUEST } from './nudges.js';
+import { bindQuestWorld } from './quest.js';
+
 export const HINTS = {
-  movement: { keys: ['W', 'A', 'S', 'D'], text: 'to walk. Hold Shift to run, C to crouch. Slow steps spook fewer birds.' },
+  movement: { keys: ['W', 'A', 'S', 'D'], text: 'to walk. Hold Shift to run, double-tap Shift to sprint, C to crouch. Slow steps spook fewer birds.' },
   focus: { keys: ['F'], text: 'Hold to listen closely. It sharpens what you hear, but never shows you the bird.' },
+  follow: { keys: ['Q'], text: 'Follow this voice: its mark stays on the ring and its card stays up, even while it is quiet. Q again lets it go.', seconds: 11 },
   binoculars: { keys: ['1'], text: 'Take out the binoculars, then hold the right mouse button to raise them.' },
   journal: { keys: ['J'], text: 'Open your field journal to review what you have found.' },
-  interact: { keys: ['E'], text: 'to interact with things in the field.' },
+  interact: { keys: ['E'], text: 'to use what is in front of you. With nothing in front of you, E opens your pack.' },
   // Onboarding nudges (shown once each; see nudges.js for when they are due).
+  mara: { keys: ['E'], text: 'Mara is waiting for you on the cabin porch. Walk up to her and press E to talk.', once: true, seconds: 22, icon: 'npc' },
+  guide: { keys: [], text: 'June keeps the Ranger Station and Professor Alder the field lab at Creekside. Both have work for you, and both are on your map (M).', once: true, seconds: 20, icon: 'map' },
+  evening: { keys: [], text: 'The light is going. Listen instead: voices can be named by ear at any hour. Or rest at the cabin (E at the door, then Rest) to wake at dawn.', once: true, seconds: 20, icon: 'moon' },
+  dark: { keys: ['Q'], text: 'Too dark to make out marks. Follow a voice instead, then press T to name it by ear.', once: true, seconds: 14, icon: 'ear' },
+  nestMaterial: { keys: [], text: 'That bird is carrying nest material. Watch where it goes, and keep your distance.', once: true, seconds: 13, icon: 'nest' },
   finn: { keys: [], text: "Finn keeps an outfitter's stall at the Woodland Entrance. Follow the soft mark on your compass when you are ready.", once: true, seconds: 24, icon: 'shop' },
   cabin: { keys: ['E'], text: 'at the cabin door to use its stations: the research desk, the equipment rack and the kitchen.', once: true, seconds: 16, icon: 'cabin' },
   forage: { keys: ['E'], text: 'to pick this plant. Foraged things go in your pack and are pressed into the Herbarium.', once: true, seconds: 12, icon: 'leaf' },
@@ -14,6 +28,12 @@ export const HINTS = {
 };
 
 const KEY = 'wildcall.hud.hints.v1';
+
+// The gate every tracker consults (installGuidance sets it once): the HUD may replace
+// its tracker when the adventure changes, and the new one must wait for Mara too.
+let sharedGate = () => false;
+/** Set the rule that holds hints back (id → true while it must wait). */
+export function setHintGate(fn) { sharedGate = typeof fn === 'function' ? fn : () => false; }
 const maxShows = (id) => (HINTS[id]?.once ? 1 : MAX_SHOWS);
 const MAX_SHOWS = 3;
 
@@ -25,8 +45,15 @@ export function memoryStorage() {
 export class HintTracker {
   /** @param storage localStorage-like; @param enabled () => bool (settings.hints) */
   constructor(storage, enabled = () => true) {
-    this.storage = storage;
     this.enabled = enabled;
+    /** (id) => true while a hint must wait (the F hint until Mara's tutorial is accepted). */
+    this.gate = (id) => sharedGate(id);
+    this.rebind(storage);
+  }
+
+  /** Read (and from now on write) the memory in another storage: the adventure just bound. */
+  rebind(storage) {
+    this.storage = storage;
     this.data = { done: {}, shown: {}, count: {} };
     this.active = null; // {id, until}
     try {
@@ -40,7 +67,7 @@ export class HintTracker {
   isDone(id) { return !!this.data.done[id]; }
 
   /** Has this hint any shows left? */
-  available(id) { return !!(this.enabled() && HINTS[id] && !this.data.done[id] && (this.data.shown[id] || 0) < maxShows(id)); }
+  available(id) { return !!(this.enabled() && HINTS[id] && !this.data.done[id] && (this.data.shown[id] || 0) < maxShows(id) && !this.gate(id)); }
 
   /** Has this hint been on screen at least once? */
   wasShown(id) { return (this.data.shown[id] || 0) > 0; }
@@ -79,4 +106,65 @@ export class HintTracker {
   /** Counted tip that is not a card (the "Hold F" line on clue cards). */
   tipAvailable(id, max = 4, doneId = id) { return this.enabled() && !this.data.done[doneId] && (this.data.shown[id] || 0) < max; }
   tipShown(id) { this.data.shown[id] = (this.data.shown[id] || 0) + 1; this._save(); }
+}
+
+/**
+ * [P1] Wires the guidance hints into the HUD (hud/index.js calls this once, after its
+ * hint tracker exists). `hud` = { hints, wantHint(id, delay), wanted (Map), renderHint() };
+ * `hints` is the tracker, or a getter for it when the HUD replaces its tracker itself on
+ * 'store:adventure' (it does: P6 reloads it per adventure).
+ *   - per-adventure memory: with a tracker object, rebinds it to ctx.store.adventure.storage;
+ *   - "E: talk to Mara" ahead of the F hint until the tutorial is accepted;
+ *   - "Q: follow this voice" once, a little after the first clue card;
+ *   - the evening, too-dark and spring nest-material notes;
+ *   - the tracker's start lines read the live NPC table and POIs.
+ */
+export function installGuidance(ctx, hud) {
+  const { bus, state } = ctx;
+  const getter = typeof hud.hints === 'function';
+  const tracker = () => (getter ? hud.hints() : hud.hints);
+  if (!bus || !tracker()) return;
+  const want = (id, delay = 0) => { try { hud.wantHint?.(id, delay); } catch { /* the HUD is optional */ } };
+  const done = (id) => { if (tracker().complete(id)) hud.renderHint?.(); hud.wanted?.delete?.(id); };
+  bindQuestWorld(state);
+  setHintGate((id) => hintBlocked(id, state?.profile));
+  if (!getter) {
+    const rebind = () => {
+      const storage = ctx.store?.adventure?.storage;
+      if (!storage) return;
+      tracker().rebind(storage);
+      hud.wanted?.clear?.();
+      hud.renderHint?.();
+    };
+    if (ctx.store?.adventureId) rebind();
+    bus.on('store:adventure', rebind);
+  }
+
+  let clues = 0;
+  bus.on('net:clue', (c) => {
+    if (!(c?.ttl > 0)) return;
+    // Once the F hint has had its turn, teach Q on the next voice.
+    if (++clues > 1 && tracker().wasShown('focus')) want('follow', 4);
+  });
+  bus.on('action:follow', () => done('follow'));
+  bus.on('net:dialog', (d) => {
+    if (d?.npc === 'mara') done('mara');
+    if ((d?.npc === 'june' || d?.npc === 'alder') && tracker().wasShown('guide')) done('guide');
+  });
+  bus.on('env', (env) => { if (eveningDue(env || state?.env)) want('evening', 2); });
+  // The too-dark note waits while the evening note (which says the same) is up.
+  const dark = () => { if (tracker().active?.id !== 'evening') want('dark', 1); };
+  bus.on('net:sighting', (s) => {
+    // [integration] 'dark' only means light is the weakest factor; the note is for real dusk.
+    if (s?.blocked === 'dark' && darkForMarks(state?.env)) dark();
+    if (nestMaterialDue(s, state?.env)) want('nestMaterial', 1);
+  });
+  bus.on('tool', ({ active, raised } = {}) => {
+    if (raised && active === 'binoculars' && darkForMarks(state?.env)) dark();
+  });
+  // A tutorial already under way when the adventure loads needs no "talk to Mara".
+  bus.on('profile', () => {
+    const st = state?.profile?.quests?.[TUTORIAL_QUEST]?.status;
+    if (st && st !== 'available' && tracker().active?.id === 'mara') done('mara');
+  });
 }

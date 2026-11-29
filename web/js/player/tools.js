@@ -6,10 +6,13 @@ import {
   clampZoom, wheelZoom, fovFor, sensitivityScale, raiseTime, swayAmplitude, swayOffset,
   shakeAmount, sharpness, stepFocus, blurPx, lowLightBrightness, focusState, stepRaise,
   isRaised, burstInterval, blendFov, opticStats, breathFactor, zoomRange, proneRaiseTime,
+  frameFov, isBraced, braceSources, bracedStats,
 } from './optics.js';
 import {
   buildPhoto, outOfFilm, outOfFilmText, filmLeft, focusTarget, recorderHint, recResultText, TOOLS, FOCUS_FAR,
+  apparentScaleFor,
 } from './field.js';
+import { exaggeration } from '../birds/visibility.js';
 import { lookDir } from './look.js';
 import { windSway } from './mantle.js';
 import { toolSlot, missingToolText } from './field.js';
@@ -42,7 +45,8 @@ export function createTools(ctx, player) {
     sensScale: 1,
     recording: false, recStart: 0, recState: null, recStateAt: 0,
     focus: false,
-    nextShot: 0, pendingShots: 0,
+    nextShot: 0, pendingShots: 0, pressShot: false,
+    braced: false, raisedSent: '',
     filter: '',
     specT: 0,
     emitted: '',
@@ -80,7 +84,7 @@ export function createTools(ctx, player) {
     // Tools need their slot: a kind word instead of an empty viewfinder. The equipment
     // screen says the same next to an empty optics / camera / audio slot.
     if (!hasTool(name)) {
-      overlay.message(missingToolText(name), 2.6);
+      overlay.message(missingToolText(name, state.profile, state.items), 2.6);
       ctx.audio?.uiSound?.('error');
       return false;
     }
@@ -127,7 +131,7 @@ export function createTools(ctx, player) {
     if (state.mode !== 'play' || player.s.busy) return;
     if (button === 2) { t.rmb = true; return; }
     if (button !== 0) return;
-    t.lmb = true; t.lmbHeld = 0;
+    t.lmb = true; t.lmbHeld = 0; t.pressShot = false;
     if (t.active === 'recorder') { if (t.recording) stopRecording(); else startRecording(); }
     else if (t.active === 'camera') t.nextShot = Math.min(t.nextShot, ctx.time); // shoot this frame if ready
   });
@@ -153,12 +157,29 @@ export function createTools(ctx, player) {
     }
     const yaw = player.api.yaw + t.sway.yaw;
     const pitch = player.api.pitch + t.sway.pitch;
+    // The photo is the viewfinder frame, not the whole screen: the engine grades that
+    // rectangle and the saved picture shows exactly it (the view narrowed for one render).
+    const fov = frameFov(t.fov);
+    const aspect = camera.aspect;
+    let apparentScale = 0;
+    try {
+      apparentScale = apparentScaleFor(player.eye, yaw, pitch, fov, aspect, ctx.birds?.list?.(), (sp, dist) => {
+        const len = state.species?.[sp]?.look?.length;
+        return len > 0 ? exaggeration(len, dist, t.fov) : 0;
+      });
+    } catch { apparentScale = 0; }
     let img = '';
-    try { img = ctx.capture?.(640) || ''; } catch (err) { console.warn('[tools] capture failed', err); }
+    const screenFov = camera.fov;
+    try {
+      camera.fov = fov; camera.updateProjectionMatrix();
+      img = ctx.capture?.(640) || '';
+    } catch (err) { console.warn('[tools] capture failed', err); }
+    finally { camera.fov = screenFov; camera.updateProjectionMatrix(); }
     net.send('photo', buildPhoto({
-      eye: player.eye, yaw, pitch, fov: t.fov, aspect: camera.aspect,
-      sharp: t.sharp, shake: t.shake, img,
+      eye: player.eye, yaw, pitch, fov, aspect,
+      sharp: t.sharp, shake: t.shake, img, apparentScale,
     }));
+    t.pressShot = true;
     t.pendingShots++;
     bus.emit('photo:taken', { img });
     ctx.audio?.uiSound?.('shutter');
@@ -195,7 +216,7 @@ export function createTools(ctx, player) {
     // The server refuses recStart without an audio device and would never answer
     // with recState/recResult, leaving the panel stuck on "recording".
     if (!state.profile?.equipped?.audio) {
-      overlay.message('No recorder equipped', 1.8);
+      overlay.message(missingToolText('recorder', state.profile, state.items), 2.6);
       ctx.audio?.uiSound?.('error');
       return;
     }
@@ -272,7 +293,16 @@ export function createTools(ctx, player) {
     recWatchdog();
     const playing = state.mode === 'play' && !player.s.busy;
     if (!playing) { t.rmb = false; t.lmb = false; }
-    const stats = ctx.stats || {};
+    // A tripod (in the pack) and the spotting scope steady the view only once set up:
+    // sitting, lying down, or standing still for a moment. Until then their steadiness
+    // is taken out of the engine's stats.
+    t.braced = isBraced({
+      sitting: player.api.sitting, prone: !!player.api.prone,
+      speed: player.api.speed, stillTime: player.api.stillTime,
+    });
+    const sources = braceSources(state.profile, state.items);
+    t.braceMatters = sources.length > 0;
+    const stats = bracedStats(ctx.stats || {}, sources, t.braced);
     const o = opticStats(stats);
     const base = baseFov();
     const isOptic = optic();
@@ -323,11 +353,23 @@ export function createTools(ctx, player) {
     const clarity = t.active === 'binoculars' ? o.binoClarity : 0.65;
     setCanvasBlur(up ? Math.round(blurPx(t.sharp, clarity) * t.raiseAmt * 20) / 20 : 0);
 
-    // Burst: holding the shutter keeps shooting at camBurst frames per second.
-    if (playing && t.active === 'camera' && t.lmb && isRaised(t.raiseAmt) && ctx.time >= t.nextShot) shoot();
+    // Burst: holding the shutter keeps shooting at camBurst frames per second - only on
+    // a camera with a motor drive (camBurst >= 2). Otherwise one frame per click.
+    const burst = num(stats.camBurst, 1) >= 2;
+    if (playing && t.active === 'camera' && t.lmb && (burst || !t.pressShot) && isRaised(t.raiseAmt) && ctx.time >= t.nextShot) shoot();
 
     drawOverlays(dt, playing, stats, o, zoom);
     emitTool();
+    emitRaised();
+  }
+
+  // The HUD shows a compact sighting card while an optic is at the eye (P6 listens).
+  function emitRaised() {
+    const up = optic() && isRaised(t.raiseAmt);
+    const key = up ? t.active : '';
+    if (key === t.raisedSent) return;
+    t.raisedSent = key;
+    bus.emit('tools:raised', { tool: up ? t.active : 'none', raised: up });
   }
 
   function drawOverlays(dt, playing, stats, o, zoom) {
@@ -336,10 +378,12 @@ export function createTools(ctx, player) {
       return;
     }
     t.visible = true;
-    overlay.show(t.active, optic() ? t.raiseAmt : (raisedNow() ? 1 : 0.4), { clarity: o.binoClarity });
+    const kind = state.profile?.equipped?.optics === 'spotting_scope' ? 'scope' : 'binoculars';
+    overlay.show(t.active, optic() ? t.raiseAmt : (raisedNow() ? 1 : 0.4), { clarity: o.binoClarity, kind });
+    const braced = t.braceMatters ? t.braced : null;
     if (t.active === 'binoculars') {
       const daylight = num(ctx.sky?.daylight, num(state.env?.light, 1));
-      overlay.bino({ zoom, brightness: lowLightBrightness(daylight, o.lowLight) });
+      overlay.bino({ zoom, brightness: lowLightBrightness(daylight, o.lowLight), braced: kind === 'scope' ? braced : null });
     } else if (t.active === 'camera') {
       const film = state.profile?.film;
       overlay.camera({
@@ -348,6 +392,7 @@ export function createTools(ctx, player) {
         filmCap: num(film?.cap, 0),
         focus: focusState(t.sharp),
         noFilm: outOfFilm(film, t.pendingShots),
+        braced,
       });
     } else if (t.active === 'recorder') {
       const r = t.recording ? t.recState : null;
@@ -390,6 +435,10 @@ export function createTools(ctx, player) {
     get sharp() { return t.sharp; },
     get shake() { return t.shake; },
     get recording() { return t.recording; },
+    /** Distance (m) the lens is focusing at (the view centre). */
+    get focusDistance() { return t.targetDist; },
+    /** Sitting, lying down or still long enough for a tripod to be set up. */
+    get braced() { return t.braced; },
     get focus() { return t.focus; },
     /** Mouse-look multiplier so zoomed views pan at a comfortable rate. */
     get sensScale() { return t.sensScale; },

@@ -77,7 +77,7 @@ export function createController(ctx, getTools) {
   const sprint = createSprintState();
   // Stance: stand | crouch | prone | sit, with the eye-height path between them.
   const stance = createStance();
-  const lane = { dx: 0, dz: -1 };   // prone sight lane for the ground cover (reused)
+  const lane = { dx: 0, dz: -1, reach: 0 };   // prone sight lane for the ground cover (reused)
   const gate = { safe: null, inside: false };
   const cine = { t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, init: false, path: null, planned: false };
   let poseT = 0, interactT = 0, regionT = 0;
@@ -207,6 +207,10 @@ export function createController(ctx, getTools) {
     if (!t?.pos) return;
     teleport(t.pos.x, t.pos.y, t.pos.z, t.yaw);
   });
+  // [P8 hook] Poses start with play (game:start), not before: a screen opened over the
+  // title (Settings) must not make the engine count a never-played adventure as begun.
+  let playBegun = false;
+  bus.on('game:start', () => { playBegun = true; });
 
   // ---------------------------------------------------------------------------------
   // Actions
@@ -509,7 +513,7 @@ export function createController(ctx, getTools) {
     if (!state.welcome || !s.spawned) return;
     // On the title screen the player is not in the world yet: no pose, so the server
     // neither hears birds for them (no mysteries before play) nor runs their clock.
-    if (state.mode === 'mainmenu') return;
+    if (state.mode === 'mainmenu' || !playBegun) return; // [P8 hook] playBegun
     poseT += dt;
     if (poseT < poseInterval(state.mode)) return;
     poseT = 0;
@@ -640,6 +644,12 @@ export function createController(ctx, getTools) {
       if (!s.prone || s.eyeH > 0.6) return null;
       const d = headingDir(s.yaw);
       lane.dx = d.x; lane.dz = d.z;
+      // With an optic at the eye the lane runs on, narrow and low, to where the lens
+      // is focused (groundField.js LANE_REACH_MAX): prone is how you get close.
+      let tl = null;
+      try { tl = getTools?.(); } catch { tl = null; }
+      const optic = tl && (tl.active === 'binoculars' || tl.active === 'camera') && tl.raised;
+      lane.reach = optic ? Math.max(0, Number(tl.focusDistance) || 0) : 0;
       return lane;
     },
     get stamina() { return sprint.stamina; },

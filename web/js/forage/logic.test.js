@@ -191,3 +191,24 @@ test('the pick motion dips and comes back', () => {
   assert.ok(L.dipCurve(0.8) > 0 && L.dipCurve(0.8) < 1);
   assert.equal(L.dipCurve(NaN), 0);
 });
+
+test('Phase 3: buffs read in real minutes', () => {
+  // A Pine-Tip Tea eaten at 10:00 on a 40-minute day: 12 real minutes = 7.2 game hours.
+  const env = { day: 1, time: 10, dayLen: 2400 };
+  const tea = { until: 17.2, hours: 7.2 };
+  assert.equal(L.realSecondsPerHour(env), 100);
+  assert.equal(L.realSecondsPerHour({}), 100, '40-minute days when unknown');
+  assert.ok(Math.abs(L.buffRealSeconds(tea, 10, env) - 720) < 1e-6);
+  assert.equal(L.formatRealShort(L.buffRealSeconds(tea, 10, env)), '12:00');
+  assert.equal(L.formatRealShort(44.2), '0:45');
+  assert.equal(L.formatRealShort(-3), '0:00');
+  assert.equal(L.formatRealLeft(720), '12 minutes');
+  assert.equal(L.formatRealLeft(61), '1 minute');
+  assert.equal(L.formatRealLeft(20), 'under a minute');
+  assert.equal(L.formatRealLeft(0), 'worn off');
+  // the same tea at a 24-minute day length: 12 game hours, still 12 real minutes
+  assert.ok(Math.abs(L.buffRealSeconds({ until: 22, hours: 12 }, 10, { dayLen: 1440 }) - 720) < 1e-6);
+  assert.equal(L.buffDuration({ minutes: 12 }), '12 minutes');
+  assert.equal(L.buffDuration({ minutes: 1 }), '1 minute');
+  assert.equal(L.buffDuration({ hours: 3 }), '', 'no game-hour durations are shown');
+});

@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 
@@ -102,7 +103,11 @@ func (s *Session) applyPose(p proto.Pose) {
 }
 
 // explore marks the 32 m fog cells within 48 m of the player.
-func (s *Session) explore(pos core.Vec3) {
+func (s *Session) explore(pos core.Vec3) { s.exploreRadius(pos, fogRadius) }
+
+// exploreRadius marks the 32 m fog cells within r metres of pos ([P7]: a climbed
+// tower or a viewpoint reveals a wide circle).
+func (s *Session) exploreRadius(pos core.Vec3, fogRadius float32) {
 	const cell = core.FogCell
 	x0, x1 := floorDiv(pos.X-fogRadius, cell), floorDiv(pos.X+fogRadius, cell)
 	z0, z1 := floorDiv(pos.Z-fogRadius, cell), floorDiv(pos.Z+fogRadius, cell)
@@ -151,15 +156,28 @@ func (s *Session) checkRegion(pos core.Vec3) {
 	prev := s.region
 	s.region = r
 	if !progress.RegionUnlocked(s.p, r) {
-		if last, ok := s.lockedAt[r]; ok && s.now-last < lockedRepeat {
+		// [P7] decision (h): the full card once per region type (remembered in the
+		// profile), then one quiet toast per crossing into it, never a repeating modal.
+		switch lockedNotice(s.p.Flags[lockedFlag(r)], prev == r, s.lockedAt[r], s.now) {
+		case lockedModal:
+			s.p.Flags[lockedFlag(r)] = true
+			s.changed()
+			s.send(proto.SRegion, proto.RegionMsg{
+				Region: int(r), Species: s.speciesIn(r), Unlocked: false,
+				Reason: content.RegionLockReason(r, s.p.Rank), Hints: nonNil(content.RegionHints(r)),
+			})
+			s.narrate(narrator.Event{Kind: narrator.RegionLocked, Region: r})
+		case lockedToast:
+			need := content.RegionGate(r)
+			s.send(proto.SToast, proto.Toast{
+				Kind: "info", Title: "Closed ground: " + r.Name(),
+				Text: fmt.Sprintf("Opens at rank %d, %s. June signs the permit.", need, content.RankTitle(need)),
+				Icon: "lock", Group: "region:" + r.Key(),
+			})
+		default:
 			return
 		}
 		s.lockedAt[r] = s.now
-		s.send(proto.SRegion, proto.RegionMsg{
-			Region: int(r), Species: s.speciesIn(r), Unlocked: false,
-			Reason: content.RegionLockReason(r, s.p.Rank), Hints: nonNil(content.RegionHints(r)),
-		})
-		s.narrate(narrator.Event{Kind: narrator.RegionLocked, Region: r})
 		return
 	}
 	if s.p.Flags[regionFlag(r)] {
@@ -179,6 +197,38 @@ func (s *Session) checkRegion(pos core.Vec3) {
 	}
 	s.narrate(narrator.Event{Kind: narrator.RegionEntered, Region: r})
 	s.changed()
+}
+
+// lockedFlag remembers that the full "trail closed" card was shown for a region type.
+func lockedFlag(r core.RegionID) string { return "lockedSeen:" + r.Key() }
+
+type lockedAction int
+
+const (
+	lockedNone  lockedAction = iota
+	lockedModal              // the full card: the first time ever for this region type
+	lockedToast              // a quiet "Closed ground" line: a later crossing into it
+)
+
+// lockedQuiet is the least time between two quiet toasts for one region type, so a
+// player walking along a border that wiggles in and out is not told twice a minute.
+const lockedQuiet = 45
+
+// lockedNotice decides what entering (or standing in) a locked region type shows:
+// seen = the card was shown before (profile flag); inside = the player was already in
+// this region type on the previous pose (no new crossing); last = when the previous
+// notice for it was sent (0 = never this session).
+func lockedNotice(seen, inside bool, last, now float64) lockedAction {
+	if !seen {
+		return lockedModal
+	}
+	if inside {
+		return lockedNone
+	}
+	if last > 0 && now-last < lockedQuiet {
+		return lockedNone
+	}
+	return lockedToast
 }
 
 func nonNil(l []string) []string {
@@ -314,8 +364,8 @@ func (s *Session) addLure(pos core.Vec3, kind string, ttl float32, permanent boo
 	s.lureID++
 	l := lure{id: s.lureID, pos: pos, kind: kind, ttl: ttl, permanent: permanent}
 	s.lures = append(s.lures, l)
-	s.sim.AddLure(core.Lure{Pos: pos, Radius: 30, TTL: ttl, Kind: kind})
-	s.send(proto.SLure, proto.LureMsg{ID: l.id, Pos: pos, Kind: kind, Active: true})
+	s.sim.AddLure(core.Lure{Pos: pos, Radius: lureRadius, TTL: ttl, Kind: kind})
+	s.send(proto.SLure, l.msg(true)) // [foundation] carries radius and life
 }
 
 // addGardenFeeder places the observation garden's permanent feeder beside the cabin.
@@ -342,7 +392,7 @@ func (s *Session) tickLures(dt float32) {
 		if !l.permanent {
 			l.ttl -= dt
 			if l.ttl <= 0 {
-				s.send(proto.SLure, proto.LureMsg{ID: l.id, Pos: l.pos, Kind: l.kind, Active: false})
+				s.send(proto.SLure, l.msg(false)) // [foundation]
 				continue
 			}
 		}

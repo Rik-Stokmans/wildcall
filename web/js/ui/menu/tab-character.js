@@ -3,6 +3,7 @@
 import { el, icon, button, progressBar, STAT_INFO, formatStat, label } from '../kit.js';
 import * as L from './logic.js';
 import { stat } from './common.js';
+import { playerName } from './shell-logic.js';
 
 const GROUP_NAMES = {
   optics: 'Binoculars', camera: 'Camera', audio: 'Listening & recording',
@@ -21,7 +22,8 @@ export function renderCharacter(ctx, st) {
     el('div', { class: 'menu-hero-level' },
       el('span', { class: 'menu-hero-lv' }, 'Level'), el('span', { class: 'menu-hero-num' }, p.level || 1)),
     el('div', { class: 'menu-hero-body' },
-      el('div', { class: 'menu-hero-name' }, p.name || 'Naturalist'),
+      // A name only when the player gave one; otherwise the rank stands alone.
+      playerName(p) ? el('div', { class: 'menu-hero-name' }, playerName(p)) : null,
       el('div', { class: 'menu-rank-badge' }, icon('rank', 16), rank?.title || 'Beginner'),
       progressBar(p.xp || 0, p.xpNext || 1, { height: 12 }),
       el('div', { class: 'menu-xp-line' },
@@ -41,15 +43,18 @@ export function renderCharacter(ctx, st) {
       el('div', { class: 'menu-credits-num' }, L.formatNumber(p.credits))),
     button('Ledger', { small: true, variant: 'ghost', onClick: () => st.goTab('credits') }));
 
-  const factions = [...new Set([...Object.keys(L.FACTION_NAMES), ...Object.keys(p.rep || {})])];
+  const factions = [...new Set([...L.FACTION_ORDER, ...Object.keys(p.rep || {})])];
   const repCard = el('div', { class: 'menu-card' },
     el('h3', { class: 'menu-h3' }, icon('reputation', 16), 'Reputation'),
     el('div', { class: 'menu-rep' }, factions.map((f) => {
       const v = p.rep?.[f] || 0;
-      return el('div', { class: 'menu-rep-row' },
-        el('span', L.FACTION_NAMES[f] || label(f)),
-        progressBar(v, Math.max(100, Math.ceil(v / 50) * 50), { height: 8 }),
-        el('b', String(v)));
+      const out = L.repOutlook(f, v, state.quests, state.items);
+      return el('div', { class: 'menu-rep-item' },
+        el('div', { class: 'menu-rep-row' },
+          el('span', L.FACTION_NAMES[f] || label(f)),
+          progressBar(v, Math.max(100, Math.ceil(v / 50) * 50), { height: 8 }),
+          el('b', String(v))),
+        out.line ? el('div', { class: 'menu-rep-next' }, out.line) : null);
     })));
 
   // --- right column: unlocks, totals, stats ----------------------------------

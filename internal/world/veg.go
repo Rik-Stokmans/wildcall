@@ -193,6 +193,9 @@ func (w *World) buildVeg(cx, cz int) *vegSet {
 					if home != nil && nearHomeForage(home, x, z, 1.1) {
 						break
 					}
+					if solidDecor(o.k) && (float64(v.slope) > steepSolid || gridSlope(gr, x, z) > steepSolid) {
+						break // [P7] no boulders or bushes stuck to a cliff face
+					}
 					lo, hi := decorScale(o.k)
 					add(o.k, x, h, z, lerp(lo, hi, sc))
 					break
@@ -467,7 +470,7 @@ func groundOptions(v *gvert, h float64, o []option) []option {
 		o = append(o, option{core.VegRock, 0.12})
 	case core.HabBeach:
 		if v.seaDist < 40 {
-			o = append(o, option{core.VegDriftwood, 0.07}, option{core.VegRock, 0.02})
+			o = append(o, option{core.VegDriftwood, 0.07}, option{core.VegRock, 0.05}) // [P7] more rocks on the strand for shore birds to stand on
 		} else {
 			o = append(o, option{core.VegGrassTuft, 0.12}, option{core.VegDriftwood, 0.015})
 		}
@@ -484,6 +487,26 @@ func groundOptions(v *gvert, h float64, o []option) []option {
 		}
 	}
 	return o
+}
+
+// steepSolid is the slope (rise over run) beyond which no rock, bush, log or stump
+// is placed: the ground normal's y is then below 0.6.
+const steepSolid = 1.33
+
+// gridSlope is the ground's slope (rise over run) at a point, from the chunk grid's
+// interpolated heights 1 m either side.
+func gridSlope(gr *grid, x, z float64) float64 {
+	h := func(x, z float64) float64 { fx, fz := gr.local(x, z); return gr.heightAt(fx, fz) }
+	return hypot(h(x+1, z)-h(x-1, z), h(x, z+1)-h(x, z-1)) / 2
+}
+
+// solidDecor reports the understory kinds that would hang off a cliff face.
+func solidDecor(k core.VegKind) bool {
+	switch k {
+	case core.VegRock, core.VegShrub, core.VegLog, core.VegStump, core.VegDriftwood:
+		return true
+	}
+	return false
 }
 
 // decorScale is the scale range of an understory kind.

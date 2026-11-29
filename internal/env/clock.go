@@ -15,14 +15,15 @@ import (
 )
 
 const (
-	// DefaultDayLen is the real-time length of an in-game day in seconds
-	// (one game hour per real minute).
-	DefaultDayLen = 1440
+	// DefaultDayLen is the real-time length of an in-game day in seconds: 40 real
+	// minutes, one game hour per 100 real seconds (Phase 3, owner's default), so the
+	// first daylight stretch comfortably holds the tutorial and the first visits.
+	DefaultDayLen = 2400
 
 	// SeasonDays is the length of a season in days; a year is four seasons.
 	SeasonDays = 4
 
-	startHour = 6.5 // a new game begins on Day 1 at 06:30
+	startHour = 6.0 // a new game begins on Day 1 at 06:00
 
 	forecastSlots     = 4
 	forecastSlotHours = 3
@@ -77,7 +78,7 @@ type Clock struct {
 	blocks []Block // blocks[0] is the current weather; always covers scheduleAhead hours
 }
 
-// New returns a clock at Day 1, 06:30, Spring, Sunny. dayLen is the real-time length
+// New returns a clock at Day 1, 06:00, Spring, Sunny. dayLen is the real-time length
 // of one in-game day in seconds; values <= 0 select DefaultDayLen.
 func New(seed int64, dayLen float32) *Clock {
 	if dayLen <= 0 {

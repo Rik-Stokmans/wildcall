@@ -134,6 +134,9 @@ type Heard struct {
 	bandRel  float32 // distance band relative half-width (0 = no band)
 	bandU    float32 // -1..1 offset draw of the band centre
 	sharp    float32 // the sharpening factor last applied (1 = a single hearing)
+
+	focus   bool   // heard while listening with F
+	voiceOf string // species id of an identified ("familiar") voice, else ""; server-side only
 }
 
 // Ear is the listener's ear position for this hearing.
@@ -353,8 +356,15 @@ func Hear(c *Context, ev core.EcoEvent, bird core.BirdState, p proto.Pose, rng *
 	}
 
 	know := c.know()
+	h.focus = p.Focus
 	if know.Identified(sp.ID) {
-		if st.CallRecognise >= 1 || (st.CallMemory >= 1 && know.Recorded(sp.ID)) {
+		// A named species keeps a voice the player knows (phase 3): "a familiar voice"
+		// on the card, the name itself once they recognise it - at once with Natural
+		// Recognition, with Acoustic Memory and a recording, when it was named by ear
+		// alone, or after about FamiliarFocusSeconds of focused listening (ClueBoard).
+		cl.Familiar = true
+		h.voiceOf = sp.ID
+		if st.CallRecognise >= 1 || (st.CallMemory >= 1 && know.Recorded(sp.ID)) || know.IDMethod(sp.ID) == "sound" {
 			cl.Known = sp.ID
 		}
 	} else if m := know.Mystery(sp.ID); m != nil {

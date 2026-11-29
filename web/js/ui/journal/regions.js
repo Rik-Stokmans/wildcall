@@ -94,3 +94,36 @@ export function regionLabels(samples, isExplored) {
   }
   return labels;
 }
+
+/** [P7] Patches smaller than this many samples get no name (a sliver is not a place). */
+export const MIN_LABEL_CELLS = 2;
+
+/**
+ * [P7] Region-name layout: biggest patches first; a name whose box overlaps an earlier name
+ * or any obstacle (marker icons and their labels) is skipped; a name near the edge is
+ * nudged inside the viewport instead of being cut off.
+ * items: [{key, cells, x, y, w, h}] (box centred on x, y in screen px);
+ * obstacles: [{x0, y0, x1, y1}]. Returns the placed items with their final x.
+ */
+export function placeRegionLabels(items, obstacles, { w, h, margin = 8, minCells = MIN_LABEL_CELLS } = {}) {
+  const sorted = [...items].filter((it) => (it.cells || 0) >= minCells).sort((a, b) => (b.cells || 0) - (a.cells || 0));
+  const placed = [];
+  const boxes = [...(obstacles || [])];
+  for (const it of sorted) {
+    let x = it.x;
+    const hw = it.w / 2, hh = it.h / 2;
+    if (x + hw < 0 || x - hw > w || it.y + hh < 0 || it.y - hh > h) continue; // off screen
+    if (w > it.w + 2 * margin) x = Math.max(hw + margin, Math.min(w - hw - margin, x));
+    // the patch centre first, then a little above or below it (a cluster of pins at
+    // home should not cost the valley its name)
+    for (const dy of [0, -1.6, 1.6, -3, 3]) {
+      const y = Math.max(hh + margin, Math.min(h - hh - margin, it.y + dy * it.h));
+      const box = { x0: x - hw, x1: x + hw, y0: y - hh, y1: y + hh };
+      if (boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) continue;
+      boxes.push(box);
+      placed.push({ ...it, x, y });
+      break;
+    }
+  }
+  return placed;
+}

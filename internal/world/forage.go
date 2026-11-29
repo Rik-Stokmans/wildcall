@@ -440,24 +440,32 @@ func (w *World) cluster(k core.VegKind, x, z float64, r *noise.RNG, vs *vegSet, 
 // --- The home valley's guaranteed patches -------------------------------------
 
 // homePatch says where in the home valley each everyday plant is looked for:
-// near which place and at what distance from it.
+// near which place and at what distance from it. count patches of size plants each
+// are placed (0 = one patch of the kind's usual size).
 type homePatch struct {
-	kind   core.VegKind
-	anchor string // home POI id
-	lo, hi float64
+	kind        core.VegKind
+	anchor      string // home POI id
+	lo, hi      float64
+	count, size int
 }
 
 var homePatches = []homePatch{
-	{core.VegChamomile, "meadow_clearing", 0, 45},
-	{core.VegStrawberry, "meadow_clearing", 40, 75},
-	{core.VegBramble, "meadow_clearing", 50, 95},
-	{core.VegElder, "cabin", 12, 45},
-	{core.VegHazel, "woodland_entrance", 12, 80},
-	{core.VegNettle, "fern_valley", 8, 50},
-	{core.VegWildGarlic, "fern_valley", 0, 50},
-	{core.VegWaterMint, "creekside", 3, 70},
-	{core.VegYoungPine, "camp_survey", 8, 55},
-	{core.VegChanterelle, "old_oak", 16, 70},
+	{core.VegChamomile, "meadow_clearing", 0, 45, 0, 0},
+	{core.VegStrawberry, "meadow_clearing", 40, 75, 0, 0},
+	{core.VegBramble, "meadow_clearing", 50, 95, 0, 0},
+	{core.VegElder, "cabin", 12, 45, 0, 0},
+	{core.VegHazel, "woodland_entrance", 12, 80, 0, 0},
+	{core.VegNettle, "fern_valley", 8, 50, 0, 0},
+	{core.VegWildGarlic, "fern_valley", 0, 50, 0, 0},
+	{core.VegWaterMint, "creekside", 3, 70, 0, 0},
+	{core.VegYoungPine, "camp_survey", 8, 55, 0, 0},
+	{core.VegChanterelle, "old_oak", 16, 70, 0, 0},
+	// Phase 3 (P4): more water mint along the home creek (15+ plants with the patch
+	// above), so Water Mint Tea, a starting recipe, can be made in the first spring.
+	// Placed after the everyday patches so those stay where they were.
+	{core.VegWaterMint, "creekside", 10, 90, 2, 3},
+	{core.VegWaterMint, "research_creekside", 3, 70, 2, 3},
+	{core.VegWaterMint, "hide_creek", 3, 80, 1, 3},
 }
 
 // homeForageMax is how far from the cabin a guaranteed patch may lie.
@@ -505,9 +513,20 @@ func (w *World) buildHomeForage() []core.Veg {
 		return h, true
 	}
 	for _, hp := range homePatches {
+		for k := 0; k < max(hp.count, 1); k++ {
+			out = w.homePatchAt(hp, &r, cabin.Pos, spot, out)
+		}
+	}
+	return out
+}
+
+// homePatchAt places one patch of a homePatch and appends its plants to out.
+func (w *World) homePatchAt(hp homePatch, r *noise.RNG, cabinPos core.Vec3, spot func(core.VegKind, float64, float64) (float64, bool), out []core.Veg) []core.Veg {
+	cabin := core.POI{Pos: cabinPos}
+	{
 		a, ok := w.POI(hp.anchor)
 		if !ok {
-			continue
+			return out
 		}
 		ax, az := float64(a.Pos.X), float64(a.Pos.Z)
 		lo, hi := hp.lo, hp.hi
@@ -524,12 +543,15 @@ func (w *World) buildHomeForage() []core.Veg {
 			sy, found = spot(hp.kind, sx, sz)
 		}
 		if !found {
-			continue
+			return out
 		}
 		rule := &forageRules[hp.kind]
 		n := max(2, rule.cluster[1]-1)
 		if rule.cluster[1] <= 2 {
 			n = rule.cluster[1]
+		}
+		if hp.size > 0 {
+			n = hp.size
 		}
 		for p := 0; p < n; p++ {
 			px, pz, py := sx, sz, sy

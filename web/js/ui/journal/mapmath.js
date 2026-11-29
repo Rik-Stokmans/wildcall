@@ -72,3 +72,25 @@ export function viewFor(x, z, w, h, radiusMetres) {
   const scale = clamp(Math.min(w, h) / 2 / Math.max(1, radiusMetres), MIN_SCALE, MAX_SCALE);
   return { cx: x, cz: z, scale };
 }
+
+/** [P7] Zoom range the map opens at: never a dot of a valley, never a single field. */
+export const OPEN_MIN_SCALE = 0.15;  // ~670 m per 100 px when a lot is charted
+export const OPEN_MAX_SCALE = 1.6;   // ~60 m per 100 px early on
+
+/**
+ * [P7] The view the map opens at: centred on the player (`me`), zoomed so the explored area
+ * and the given points (active quest markers) fit with a `pad` px margin. `bounds` is the
+ * explored rectangle {x0, z0, x1, z1} (or null). Clamped to [OPEN_MIN_SCALE, OPEN_MAX_SCALE].
+ */
+export function fitOpenView(me, bounds, points, w, h, pad = 70) {
+  let rx = 40, rz = 40; // metres from the player that must be visible on each axis
+  const take = (x, z) => {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    rx = Math.max(rx, Math.abs(x - me.x));
+    rz = Math.max(rz, Math.abs(z - me.z));
+  };
+  if (bounds && Number.isFinite(bounds.x0)) { take(bounds.x0, bounds.z0); take(bounds.x1, bounds.z1); }
+  for (const p of points || []) take(p.x, p.z);
+  const sx = Math.max(1, w / 2 - pad) / rx, sz = Math.max(1, h / 2 - pad) / rz;
+  return { cx: me.x, cz: me.z, scale: clamp(Math.min(sx, sz), OPEN_MIN_SCALE, OPEN_MAX_SCALE) };
+}

@@ -1,6 +1,7 @@
 // Tool overlays inside #tool-overlay (styled by css/tools.css, class prefix "tool-"):
-// the soft twin-barrel binocular mask, the camera viewfinder, the recorder panel and the
-// focused-listening vignette. DOM only; all numbers come from tools.js.
+// the soft twin-barrel binocular mask (one round field for the spotting scope), the
+// camera viewfinder, the recorder panel and the focused-listening vignette. DOM only;
+// all numbers come from tools.js.
 import { binoMask } from './optics.js';
 import { formatTimer } from './field.js';
 
@@ -13,6 +14,16 @@ function div(cls, parent, text) {
 }
 
 
+/**
+ * The tripod tick: null = nothing to set up (hidden), true = set up, false = hand-held.
+ */
+function setBraced(el, braced) {
+  const v = braced == null ? '' : braced ? 'on' : 'off';
+  if (el.dataset.braced === v) return;
+  el.dataset.braced = v;
+  el.textContent = v === 'on' ? '✓ Braced' : v === 'off' ? 'Hand-held' : '';
+}
+
 export function createOverlay(root) {
   root = root || document.getElementById('tool-overlay') || document.body;
 
@@ -23,12 +34,13 @@ export function createOverlay(root) {
   bino.appendChild(binoCanvas);
   const binoTint = div('tool-bino-tint', bino);
   const binoZoom = div('tool-bino-zoom', bino);
+  const binoBraced = div('tool-braced tool-bino-braced', bino);
   let maskKey = '';
 
-  function drawMask(clarity) {
+  function drawMask(clarity, kind = 'binoculars') {
     const w = Math.max(1, Math.round(window.innerWidth / 2));
     const h = Math.max(1, Math.round(window.innerHeight / 2));
-    const key = `${w}x${h}:${clarity.toFixed(2)}`;
+    const key = `${w}x${h}:${clarity.toFixed(2)}:${kind}`;
     if (key === maskKey) return;
     maskKey = key;
     binoCanvas.width = w; binoCanvas.height = h;
@@ -40,9 +52,10 @@ export function createOverlay(root) {
     g.fillStyle = '#0b0f0c';
     g.fillRect(0, 0, w, h);
     // Punch two feathered circles; overlapping barrels union naturally with
-    // destination-out, giving the classic figure-of-eight view.
+    // destination-out, giving the classic figure-of-eight view. A scope has one tube:
+    // one round field.
     g.globalCompositeOperation = 'destination-out';
-    for (const cx of [w / 2 - off, w / 2 + off]) {
+    for (const cx of kind === 'scope' ? [w / 2] : [w / 2 - off, w / 2 + off]) {
       const grad = g.createRadialGradient(cx, h / 2, Math.max(0, r - f), cx, h / 2, r + f * 0.35);
       grad.addColorStop(0, 'rgba(0,0,0,1)');
       grad.addColorStop(0.7, 'rgba(0,0,0,0.55)');
@@ -66,6 +79,7 @@ export function createOverlay(root) {
   const camInfo = div('tool-cam-info', cam);
   const camFilm = div('tool-cam-film', camInfo);
   const camZoom = div('tool-cam-zoom', camInfo);
+  const camBraced = div('tool-braced tool-cam-braced', camInfo);
   const camFocus = div('tool-cam-focus', camInfo);
   const camMsg = div('tool-cam-msg', cam);
   const shutter = div('tool-cam-shutter', cam);
@@ -107,18 +121,20 @@ export function createOverlay(root) {
       const a = Math.max(0, Math.min(1, amount));
       bino.classList.toggle('tool-on', tool === 'binoculars' && a > 0.01);
       bino.style.opacity = tool === 'binoculars' ? String(a) : '0';
-      if (tool === 'binoculars' && a > 0.01) drawMask(opts.clarity ?? 0.5);
+      if (tool === 'binoculars' && a > 0.01) drawMask(opts.clarity ?? 0.5, opts.kind);
       cam.classList.toggle('tool-on', tool === 'camera' && a > 0.01);
       cam.style.opacity = tool === 'camera' ? String(a) : '0';
       rec.classList.toggle('tool-on', tool === 'recorder');
       rec.classList.toggle('tool-rec-raised', tool === 'recorder' && a > 0.5);
     },
-    bino({ zoom, brightness }) {
+    bino({ zoom, brightness, braced = null }) {
       binoZoom.textContent = `${zoom.toFixed(1)}×`;
+      setBraced(binoBraced, braced);
       // Light loss at dusk/night is a dark wash over the glass, not a filter on the HUD.
       binoTint.style.opacity = String(Math.max(0, Math.min(0.6, 1 - brightness)));
     },
-    camera({ zoom, filmLeft, filmCap, focus, noFilm }) {
+    camera({ zoom, filmLeft, filmCap, focus, noFilm, braced = null }) {
+      setBraced(camBraced, braced);
       camFilm.textContent = filmCap > 0 ? `${filmLeft} / ${filmCap}` : '';
       camFilm.classList.toggle('tool-cam-film-low', filmCap > 0 && filmLeft <= 2);
       camZoom.textContent = `${zoom.toFixed(1)}×`;

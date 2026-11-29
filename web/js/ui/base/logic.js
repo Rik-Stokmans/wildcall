@@ -1,10 +1,13 @@
-// Pure logic for the home-base and shop screens: no DOM, no three.js; the only import is
-// the pure grid-inventory logic (ui/menu/packlogic.js).
+// Pure logic for the home-base and shop screens: no DOM, no three.js; it imports only
+// pure modules (the grid-inventory logic ui/menu/packlogic.js and the day-phase table
+// of the journal's Weather & Time page, ui/journal/sky-logic.js).
 // Everything here is derived from the wire types in internal/proto (Profile, ItemDef,
 // UpgradeDef, CabinUpgradeDef, QuestDef, EnvMsg, core.Stats) so it can be tested with
 // plain node --test.
 
 import * as Pack from '../menu/packlogic.js';
+import { DAY_PHASES } from '../journal/sky-logic.js';
+import { factionName } from '../kit.js';
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -40,7 +43,7 @@ export const SLOT_INFO = {
   audio: { label: 'Audio', icon: 'recorder', empty: 'No recorder' },
   backpack: { label: 'Backpack', icon: 'backpack', empty: 'No pack' },
   navigation: { label: 'Navigation', icon: 'compass', empty: 'No map' },
-  clothing: { label: 'Clothing', icon: 'clothing', empty: 'Bare-handed' },
+  clothing: { label: 'Clothing', icon: 'clothing', empty: 'Nothing worn' },
 };
 
 export const STATIONS = [
@@ -64,18 +67,29 @@ export const LEVEL_DOCUMENTED = 5;
 export const LEVEL_STUDIED = 6;
 export const STUDY_FULL = 100;
 
-export const REST_OPTIONS = [
-  { id: 'dawn', label: 'Dawn', hour: 5.5, icon: 'dawn', // 05:00 is still near dark; the chorus is at full voice by half past
+/**
+ * The Rest presets read the same day-phase table as the journal's Weather & Time page
+ * (DAY_PHASES, mirroring core.PhaseAt), so both screens agree on when each phase runs.
+ * Each preset wakes at the start of its phase, except Dawn: its first hour is still
+ * dark, so the rest ends an hour in, when the chorus is at full voice.
+ */
+const REST_PRESETS = [
+  { id: 'dawn', phase: 'Dawn', after: 1, icon: 'dawn',
     blurb: 'Dawn: the chorus is at its loudest. The best hour for unfamiliar voices.' },
-  { id: 'morning', label: 'Morning', hour: 8, icon: 'sunny',
+  { id: 'morning', phase: 'Morning', after: 0, icon: 'sunny',
     blurb: 'Morning: birds are feeding and on the move, and the light is kind to photographs.' },
-  { id: 'midday', label: 'Midday', hour: 12, icon: 'sunny',
+  { id: 'midday', phase: 'Midday', after: 0, icon: 'sunny',
     blurb: 'Midday: the woods go quiet. Good for patient watching and for raptors on the thermals.' },
-  { id: 'evening', label: 'Evening', hour: 18.5, icon: 'dawn',
+  { id: 'evening', phase: 'Evening', after: 0, icon: 'dawn',
     blurb: 'Evening: calls ring out and flocks head home under golden light.' },
-  { id: 'night', label: 'Night', hour: 22, icon: 'moon',
-    blurb: 'Night: owls and nightjars take over. Bring good ears and a little patience.' },
+  { id: 'night', phase: 'Night', after: 0, icon: 'moon',
+    blurb: 'Night: the owls take over. You can still name a bird by its voice, so bring good ears.' },
 ];
+
+export const REST_OPTIONS = REST_PRESETS.map((r) => {
+  const p = DAY_PHASES.find((x) => x.id === r.phase);
+  return { id: r.id, label: p.id, hour: p.from + r.after, from: p.from, to: p.to, icon: r.icon, blurb: r.blurb };
+});
 
 /* ------------------------------------------------------------------ time */
 
@@ -279,28 +293,98 @@ export function itemRequirements(item, profile, ranks) {
     out.push({ code: 'rank', met: num(profile?.rank, 1) >= item.reqRank,
       text: `Rank ${item.reqRank}: ${rankTitle(ranks, item.reqRank)}` });
   }
+  // The engine checks ItemDef.ReqRep against reputation with the outfitters only
+  // (progress.CanBuy): Finn's trust.
   if (num(item?.reqRep) > 0) {
-    out.push({ code: 'rep', met: totalRep(profile) >= item.reqRep,
-      text: `Reputation ${item.reqRep}` });
+    const trust = num(obj(profile?.rep).outfitters);
+    out.push({ code: 'rep', met: trust >= item.reqRep,
+      text: `Finn's trust ${trust}/${item.reqRep}` });
   }
   return out;
 }
 
-export const NO_ROOM_TEXT = 'No room in your pack – make space or send it home';
+export const NO_ROOM_TEXT = 'No room in your pack: tidy it, or leave something in your cabin storage';
+
+/**
+ * Buying a backpack that has no room in the pack as it is packed: the engine puts it
+ * on at once when everything carried plus the pack taken off fits its grid
+ * (progress.WearsOnBuy, the fitPack path of Equip). Mirrored here with the grid rules
+ * of packlogic: the layout kept (the old pack placed anywhere), else a tidy. A hint
+ * the server confirms; never true for anything but a backpack.
+ */
+export function wearsOnBuy(item, profile, stats, items) {
+  if (!items || !item || item.kind !== 'equipment' || item.slot !== 'backpack') return false;
+  const all = withItem(items, item);
+  const curId = obj(profile?.equipped).backpack || '';
+  const cur = curId && all[curId] ? effectiveMods(all[curId], profile) : {};
+  const { w, h } = Pack.packSize(stats || profile?.stats);
+  const W = Math.max(1, Math.round(w - num(cur.packW) + num(item.mods?.packW)));
+  const H = Math.max(1, Math.round(h - num(cur.packH) + num(item.mods?.packH)));
+  const equipped = { ...obj(profile?.equipped), backpack: item.id };
+  const limit = (def) => Pack.stackLimit(def, 'inventory', equipped);
+  const stacks = arr(profile?.inventory);
+  const kept = { where: 'inventory', W, H, stacks, limit };
+  const inside = stacks.every((s) => { const r = Pack.rectOf(s, all); return Pack.inBounds(kept, r.x, r.y, r.w, r.h); });
+  if (inside && (!curId || Pack.hasRoomFor(kept, all, curId))) return true;
+  const extra = curId ? [{ item: curId, qty: 1, x: 0, y: 0 }] : [];
+  return !!Pack.tidyLayout({ ...kept, stacks: [...stacks, ...extra] }, all);
+}
+
+/**
+ * How many units of a stackable item one after another would still go into the pack
+ * as it is packed now (each one as the engine's Grid.Add places it), up to `cap`.
+ * Without `items` the answer is unknown and taken as `cap` (the server decides).
+ */
+export function packRoomUnits(profile, stats, item, items, cap = 99) {
+  if (!item) return 0;
+  if (!items) return cap;
+  const all = withItem(items, item);
+  const model = packModel(profile, stats, all);
+  const stacks = model.stacks.map((s) => ({ ...s }));
+  const m = { ...model, stacks };
+  let n = 0;
+  while (n < cap) {
+    const t = Pack.addTarget(m, all, item.id);
+    if (!t) break;
+    if (t.kind === 'merge') stacks[t.target].qty = num(stacks[t.target].qty, 1) + 1;
+    else stacks.push({ item: item.id, qty: 1, x: t.x, y: t.y, r: t.r });
+    n++;
+  }
+  return n;
+}
+
+/** Can several of this item be bought in one go (a quantity stepper)? Supplies and food. */
+export function buysInQuantity(item) {
+  const k = item?.kind;
+  return (k === 'supply' || k === 'ingredient' || k === 'food') && num(item?.stack, 1) > 1;
+}
+
+/**
+ * The most of a stackable item the player can buy at once: limited by credits (at the
+ * discounted price), by room in the pack and by `cap`. 0 when not even one.
+ */
+export function maxBuyQuantity(item, profile, stats, items, cap = 20) {
+  const price = unitPrice(item?.price, stats?.discount);
+  if (!(price > 0)) return 0;
+  const afford = Math.floor(num(profile?.credits) / price);
+  return Math.max(0, Math.min(cap, afford, packRoomUnits(profile, stats, item, items, cap)));
+}
 
 /**
  * Can the player buy this shop item right now?
- * → { canBuy, price, issues: [{code, text}], requirements: [{code, met, text}], owned, noRoom, tidyFits }
+ * → { canBuy, price, issues: [{code, text}], requirements: [{code, met, text}], owned, noRoom, tidyFits, wearNow }
  * Codes: unsold, owned, rank, rep, credits, capacity. The room check needs `items` (ItemDefs
  * by id, for the footprints already in the pack); it mirrors the server, which refuses a
  * buy when the item has no spot as the pack is packed now. tidyFits: a quick tidy would
  * make room (a hint; the player tidies, the shop never rearranges their pack).
+ * wearNow: a backpack with no room that the engine will put on at once (wearsOnBuy).
  */
 export function purchaseCheck(item, profile, stats, ranks = [], items = null) {
   const price = unitPrice(item?.price, stats?.discount);
   const requirements = itemRequirements(item, profile, ranks);
   const issues = [];
   const owned = !!item && item.kind !== 'supply' && isOwned(profile, item.id);
+  let wearNow = false;
   if (!item || !(item.price > 0)) {
     issues.push({ code: 'unsold', text: 'Not for sale' });
   } else {
@@ -308,7 +392,10 @@ export function purchaseCheck(item, profile, stats, ranks = [], items = null) {
     for (const r of requirements) if (!r.met) issues.push({ code: r.code, text: r.text });
     const credits = num(profile?.credits);
     if (credits < price) issues.push({ code: 'credits', text: `${formatCredits(price - credits)} more Field Credits needed` });
-    if (!owned && !fitsInBackpack(profile, stats, item, items)) issues.push({ code: 'capacity', text: NO_ROOM_TEXT });
+    if (!owned && !fitsInBackpack(profile, stats, item, items)) {
+      if (wearsOnBuy(item, profile, stats, items)) wearNow = true;
+      else issues.push({ code: 'capacity', text: NO_ROOM_TEXT });
+    }
   }
   const noRoom = issues.some((i) => i.code === 'capacity');
   let tidyFits = false;
@@ -316,7 +403,7 @@ export function purchaseCheck(item, profile, stats, ranks = [], items = null) {
     const all = withItem(items, item);
     tidyFits = Pack.fitsAfterTidy(packModel(profile, stats, all), all, item.id);
   }
-  return { canBuy: issues.length === 0, price, issues, requirements, owned, noRoom, tidyFits };
+  return { canBuy: issues.length === 0, price, issues, requirements, owned, noRoom, tidyFits, wearNow };
 }
 
 /** Owned equipment mods including purchased upgrades. */
@@ -603,7 +690,7 @@ export function rewardLines(reward, items) {
   if (num(r.credits) > 0) out.push(`${formatCredits(r.credits)} Field Credits`);
   for (const id of arr(r.items)) out.push(items?.[id]?.name || statWords(id));
   if (num(r.skillPoints) > 0) out.push(`${r.skillPoints} skill point${r.skillPoints > 1 ? 's' : ''}`);
-  for (const [f, n] of Object.entries(obj(r.rep))) out.push(`${n} ${f} reputation`);
+  for (const [f, n] of Object.entries(obj(r.rep))) out.push(`${n} reputation with ${factionName(f)}`);
   return out;
 }
 

@@ -179,6 +179,19 @@ func (s *Session) Debug(cmd string, args ...string) (string, error) {
 		return "rank " + itoa(r), nil
 	case "singer":
 		return s.debugSinger(args)
+	case "quest": // [P1 hook] quest <id> accept|finish: drive the guidance spine in a dev build
+		if len(args) < 2 {
+			return "", gentleErr("usage: quest <id> accept|finish")
+		}
+		if args[1] == "accept" {
+			if _, err := s.tracker.Accept(s.p, args[0], s.clock.Env().Day); err != nil {
+				return "", err
+			}
+		} else {
+			s.reportProgress(s.tracker.DebugFinish(s.p, args[0]))
+		}
+		s.changed()
+		return "quest " + args[0] + " " + args[1], nil
 	case "spawn":
 		if len(args) == 0 {
 			return "", gentleErr("usage: spawn <species id>")

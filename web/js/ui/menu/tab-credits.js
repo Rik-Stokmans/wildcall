@@ -5,10 +5,13 @@ import * as L from './logic.js';
 import { ledgerSummary, ledgerByDay, signedCredits } from './ledger.js';
 import { section, note } from './common.js';
 
-const EARN = [
+// What really pays credits in the engine: quest and contract rewards, research-board
+// submissions (internal/game/actions.go submit), and old caches and modest finds in the
+// wild (standing.go). Identifying a bird pays XP, not credits.
+export const EARN = [
   ['quest', 'Quests and research contracts'],
-  ['camera', 'Good photographs and recordings submitted at the desk'],
-  ['bird', 'First identifications and rare discoveries'],
+  ['camera', 'Photographs and recordings submitted to the research board'],
+  ['cache', 'Old caches and finds in the wild'],
 ];
 const SPEND = [
   ['shop', "Finn's stall: new gear, film and supplies"],
@@ -46,7 +49,7 @@ export function renderCredits(ctx) {
         el('b', { class: 'menu-ledger-amt' }, signedCredits(r.amount)))))))
     : el('div', { class: 'menu-card menu-ledger-empty' }, icon('credits', 28),
       el('p', 'No credits have changed hands yet.'),
-      note('Rewards from quests, photographs and discoveries will be written here, and so will anything you buy.'));
+      note('Rewards from quests, the research board and finds in the wild will be written here, and so will anything you buy.'));
 
   return el('div', { class: 'menu-cols menu-credits-tab' },
     el('div', { class: 'menu-col menu-col-narrow', 'data-scroll': 'cr-l' }, balance, ways),

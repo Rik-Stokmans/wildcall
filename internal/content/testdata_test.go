@@ -73,6 +73,7 @@ func setStatus(p *proto.Profile, status string, ids ...string) {
 func afterTutorial() *proto.Profile {
 	p := newProfile()
 	setStatus(p, StatusTurnedIn, TutorialQuest)
+	OpenBoard(p) // and has looked in at the cabin, so the board's contracts are up
 	p.Rank = 2
 	return p
 }

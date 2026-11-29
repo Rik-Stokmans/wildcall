@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import {
   DROP_DIST, STEP_UP, mergePois, distXZ, streamAction, filterInteractables,
   interactRadius, paletteFor, rngFor, localToWorld, platformHeightAt, surfaceReach, isTaken,
-  windowGlow, bob, glintAmount, feederSpot, applyLure, isFeederLure, hasGarden, seatSmall,
+  windowGlow, bob, glintAmount, glintScale, glintRise, feederSpot, applyLure, isFeederLure, hasGarden, seatSmall, smallSeatLimit,
   overlapsChunk, hashString,
 } from './logic.js';
 import { Shape, materials, solidMesh, glowMesh } from './mesh.js';
@@ -30,6 +30,8 @@ import { buildLandmark } from './landmarks.js';
 import { buildSign, buildCache, buildCollectible, buildSeedLure, buildFeeder } from './small.js';
 import { buildNPC } from './npc.js';
 import { createSmoke, createGlint } from './fx.js';
+import { NPC_RADIUS } from '../world/collision.js';
+import { signLetters } from './signtext.js';
 
 const COLLECTIBLES = new Set(['feather', 'page', 'relic']);
 // Small props keep their geometry when the terrain changes: only their height moves.
@@ -187,6 +189,13 @@ export default {
       if (sg) prop.group.add(solidMesh(sg, 'prop-solid'));
       const gg = glow.build();
       if (gg) prop.group.add(glowMesh(gg, 'prop-glow'));
+      prop.extraDispose = null;
+      if (spec.letters) { // [P7] signpost lettering
+        try {
+          const l = signLetters(spec.letters.planes, spec.letters.ink);
+          if (l) { prop.group.add(l.mesh); prop.extraDispose = l.dispose; }
+        } catch (err) { console.warn('[props] sign lettering failed', err); }
+      }
       prop.reach = Math.max(2, spec.reach || 3);
       prop.interactLocal = spec.interact || null;
       for (const s of spec.smoke || []) prop.smoke.push(createSmoke(prop.group, s.lx, s.ly, s.lz, hashString(id) % 97));
@@ -225,7 +234,7 @@ export default {
       npc.setBaseYaw(+poi.yaw || 0);
       prop.npc = npc;
       prop.group.add(npc.group);
-      return { reach: 1, blockers: [{ lx: 0, lz: 0, r: 0.3 }] };
+      return { reach: 1, blockers: [{ lx: 0, lz: 0, r: NPC_RADIUS }] }; // [P7] a person-sized capsule
     }
 
     function buildCollectibleProp(prop, b) {
@@ -251,8 +260,11 @@ export default {
       const g = groundAt(prop.x, prop.z, +prop.poi.pos?.y);
       let y = g.y;
       if (prop.small) {
-        const plat = platformHeightAtExcept(prop.set, prop.x, prop.z, g.y + STEP_UP);
-        y = seatSmall(g.y, plat);
+        // [P7] an item the server raises (page_0 on the tower) seats on its platform, no step limit
+        const poiY = COLLECTIBLES.has(prop.kind) ? +prop.poi.pos?.y : NaN;
+        const limit = g.loaded ? smallSeatLimit(g.y, poiY) : g.y + STEP_UP;
+        const plat = platformHeightAtExcept(prop.set, prop.x, prop.z, limit - STEP_UP);
+        y = seatSmall(g.y, plat, g.loaded ? poiY : NaN);
       }
       prop.base = y;
       prop.loaded = g.loaded;
@@ -278,6 +290,7 @@ export default {
 
     function disposeProp(prop) {
       for (const s of prop.smoke) s.dispose();
+      try { prop.extraDispose?.(); } catch { /* ignore */ }
       prop.glint?.dispose();
       prop.npc?.dispose();
       prop.group.traverse((o) => { if (o.isMesh) o.geometry?.dispose(); });
@@ -460,11 +473,11 @@ export default {
         const dx = prop.x - p.x, dz = prop.z - p.z;
         const d = Math.sqrt(dx * dx + dz * dz);
         if (prop.npc && d < ANIM_DIST) prop.npc.update(dt, t, p.x, p.z, eyeY);
-        if (prop.item && d < ANIM_DIST) {
+        if (prop.item && d < Math.max(ANIM_DIST, 2 * track + 5)) {
           const h = prop.item.holder;
           h.position.y = prop.item.lift + bob(t, prop.phase);
           h.rotation.y = t * 0.6 + prop.phase;
-          prop.glint.update(glintAmount(d, track), t, prop.phase);
+          prop.glint.update(glintAmount(d, track), t, prop.phase, glintScale(d), glintRise(d));
           // the interaction point follows the bobbing item
           prop.interactPos.y = prop.base + h.position.y;
         }

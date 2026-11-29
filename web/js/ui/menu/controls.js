@@ -6,7 +6,7 @@
 export const CONTROL_SECTIONS = [
   ['Moving', [
     ['forward', 'Walk forward'], ['back', 'Walk back'], ['left', 'Step left'], ['right', 'Step right'],
-    ['run', 'Run (hold)'], ['crouch', 'Crouch (toggle)'], ['jump', 'Jump · climb a ledge'], ['sit', 'Sit and wait (toggle)'],
+    ['run', 'Run (hold) · double-tap and hold to sprint'], ['crouch', 'Crouch (toggle)'], ['jump', 'Jump · climb a ledge'], ['sit', 'Sit and wait (toggle)'],
     ['prone', 'Lie down (toggle) · move to crawl'],
   ]],
   ['In the field', [
@@ -46,7 +46,32 @@ export function keysByAction(keymap) {
   return out;
 }
 
-/** [{title, rows:[{text, keys:[...]}]}] ready to draw. Actions missing from the table go in "Other". */
+/**
+ * [P8] Settings shows ONE controls reference: the equipment card from the toolkeys
+ * module (movement, senses, each tool, field actions, screens, mouse). These are the
+ * rows for KEYMAP actions that card does not mention (`covered` = the actions it
+ * names), so a key added later still shows up. Today it is empty.
+ * @returns {{text: string, keys: string[]}[]}
+ */
+export function uncoveredControls(keymap, covered) {
+  const have = covered instanceof Set ? covered : new Set(covered || []);
+  const byAction = keysByAction(keymap);
+  const wording = new Map(CONTROL_SECTIONS.flatMap(([, rows]) => rows));
+  return Object.keys(byAction).filter((a) => !have.has(a))
+    .map((a) => ({ text: wording.get(a) || a.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase()), keys: byAction[a] }));
+}
+
+/** Pure: every action a toolkeys reference (referenceGroups) names in its rows. */
+export function actionsInGroups(groups) {
+  const out = new Set();
+  for (const g of groups || []) for (const r of g.rows || []) for (const k of r.keys || []) if (k?.action) out.add(k.action);
+  return out;
+}
+
+/**
+ * The full list, used only where the toolkeys card is missing (it never is in the game).
+ * [{title, rows:[{text, keys:[...]}]}] ready to draw. Actions missing from the table go in "Other".
+ */
 export function controlsReference(keymap) {
   const byAction = keysByAction(keymap);
   const used = new Set();

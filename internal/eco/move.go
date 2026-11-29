@@ -318,3 +318,17 @@ func (s *Sim) groundAt(p *profile, x, z float32, water bool) (core.Perch, bool) 
 	}
 	return core.Perch{}, false
 }
+
+// wakeMax is the longest a night bird lies on at its roost once its active phase has
+// begun (seconds): an owl leaves its daytime roost at dusk, not minutes into the night.
+const wakeMax = 12
+
+// wakeAtDusk cuts a night bird's roost short when its own active phase begins (an
+// owl at dusk). A roost bout lasts 90-240 s, which would otherwise carry a roosting
+// owl far into the night (Phase 3: the night must have voices).
+func (s *Sim) wakeAtDusk(b *bird, p *profile) {
+	if b.mode != mRoost || !p.nocturnal || b.timer <= wakeMax || p.asleep[s.birdPhase(b)] {
+		return
+	}
+	b.timer = s.rnd(1, wakeMax)
+}

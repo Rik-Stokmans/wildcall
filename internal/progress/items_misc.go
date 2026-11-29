@@ -24,8 +24,8 @@ func gadgetItems() []proto.ItemDef {
 			Desc: "A dog-eared regional guide with plates of every bird you are likely to meet and a few you are not. It never names a bird for you; it helps you rule the wrong ones out.",
 			Kind: KindGadget, Tier: 1, Rarity: proto.RarityCommon,
 			Price: 60, ReqRank: 1, Source: "shop", Icon: "bird",
-			Mods: mods{"idAssist": 0.4},
-			Pros: []string{"A longer, better-ordered list of candidates when you identify a bird"},
+			Mods: mods{"idAssist": 0.6},
+			Pros: []string{"Sharper confidence figures when you identify a bird", "With Species Recognition, a longer list of candidates"},
 			Cons: []string{packRoomCon},
 		},
 		{
@@ -50,10 +50,10 @@ func gadgetItems() []proto.ItemDef {
 			ID: "tripod", Name: "Folding Tripod",
 			Desc: "A light tripod with a ball head. Rock-steady frames and a still view at high magnification, once you have stopped to set it up.",
 			Kind: KindGadget, Tier: 2, Rarity: proto.RarityUncommon,
-			Price: 150, ReqRank: 2, Source: "shop", Icon: "camera",
+			Price: 150, ReqRank: 2, Source: "shop", Icon: "tripod", // [P5 hook] its own icon (web/js/ui/kit/icons.js)
 			Mods: mods{"camStability": 0.25, "binoStability": 0.2, "longLens": 0.2, "camReady": 0.25, "moveSpeed": -0.03},
-			Pros: []string{"Much steadier camera and binoculars", "Tames the shake of long lenses"},
-			Cons: []string{"The camera takes longer to bring up", "Slows your walking a little", packRoomCon},
+			Pros: []string{"Much steadier camera and binoculars once set up: stand still a moment, sit or lie down", "Tames the shake of long lenses"},
+			Cons: []string{"No help while you walk", "The camera takes longer to bring up", "Slows your walking a little", packRoomCon},
 		},
 		{
 			ID: "audio_analyzer", Name: "Audio Analyzer",

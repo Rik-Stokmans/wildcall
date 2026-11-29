@@ -310,7 +310,7 @@ type Stats struct {
 	CamZoom      float32 `json:"camZoom"`      // [client] max zoom factor (base 3)
 	CamStability float32 `json:"camStability"` // [client] 0..1 (base 0.4)
 	CamFocus     float32 `json:"camFocus"`     // [client] autofocus speed 1/s (base 1.0)
-	CamQuality   float32 `json:"camQuality"`   // [field] 0..1 image quality: caps photo score (base 0.5)
+	CamQuality   float32 `json:"camQuality"`   // [field] 0..1 image quality: caps photo score (base 0.6)
 	CamBurst     float32 `json:"camBurst"`     // [client] shots per second while holding the shutter (base 1)
 	CamNoise     float32 `json:"camNoise"`     // [game] 0..1 shutter disturbance (base 0.5)
 	CamReady     float32 `json:"camReady"`     // [client] seconds to raise the camera (base 0.6)
@@ -326,7 +326,7 @@ type Stats struct {
 	Peripheral   float32 `json:"peripheral"`   // [field] metres: out-of-view movement produces an edge cue (base 0)
 	Settle       float32 `json:"settle"`       // [eco] multiplier on how fast wildlife settles (base 1)
 	PerchHint    float32 `json:"perchHint"`    // [field] >=1: clues add where the bird is likely sitting ("high canopy")
-	TrackSigns   float32 `json:"trackSigns"`   // [client] metres at which collectibles & signs glint (base 6)
+	TrackSigns   float32 `json:"trackSigns"`   // [client] metres at which collectibles & signs glint (base 20)
 	Instinct     float32 `json:"instinct"`     // [field] >=1: clues flag unusual activity (rare visitors, odd behaviour)
 
 	// --- Knowledge
@@ -352,9 +352,9 @@ type Stats struct {
 	RainProof   float32 `json:"rainProof"`   // [client][field] 0..1 fraction of rain penalties ignored (base 0)
 
 	// --- Pack, navigation, general
-	Capacity    float32 `json:"capacity"`    // [game] inventory slots (base 8)
-	PackW       float32 `json:"packW"`       // [game][client] backpack grid width in cells (base 5)
-	PackH       float32 `json:"packH"`       // [game][client] backpack grid height in cells (base 4)
+	Capacity    float32 `json:"capacity"`    // [game] derived: PackW x PackH cells (base 9)
+	PackW       float32 `json:"packW"`       // [game][client] backpack grid width in cells (base 3: your pockets; the Canvas Satchel makes it 5)
+	PackH       float32 `json:"packH"`       // [game][client] backpack grid height in cells (base 3; the Canvas Satchel makes it 4)
 	Compass     float32 `json:"compass"`     // [client] 0 = 8-point strip, 1 = degrees, 2 = landmark bearings
 	MapDetail   float32 `json:"mapDetail"`   // [client] 0 = landmarks only, 1 = trails, 2 = habitats
 	LensInspect float32 `json:"lensInspect"` // [game] >=1: inspecting feathers & signs yields extra clues (Explorer's Lens)
@@ -369,9 +369,9 @@ func BaseStats() Stats {
 		HearRange: 1, FocusBonus: 0.35, DirAccuracy: 0.25, DistAcc: 0.15, ClueSlots: 2,
 		RecRange: 25, RecQuality: 0.4,
 		BinoZoom: 6, BinoFOV: 48, BinoStability: 0.35, BinoFocus: 1.2, BinoClarity: 0.5, BinoWeight: 0.6, LowLight: 0.2,
-		CamZoom: 3, CamStability: 0.4, CamFocus: 1.0, CamQuality: 0.5, CamBurst: 1, CamNoise: 0.5, CamReady: 0.6, FilmCap: 12,
-		ObserveSpeed: 1, NakedEye: 1, MoveSense: 18, Settle: 1, TrackSigns: 6,
+		CamZoom: 3, CamStability: 0.4, CamFocus: 1.0, CamQuality: 0.6 /* [P3 hook] decision (g): 4 stars reachable */, CamBurst: 1, CamNoise: 0.5, CamReady: 0.6, FilmCap: 12,
+		ObserveSpeed: 1, NakedEye: 1, MoveSense: 18, Settle: 1, TrackSigns: 20,
 		Stealth: 1, CrouchBonus: 0.75, MoveSpeed: 1, Stamina: 6, TrailSense: 12, Familiarity: 1,
-		Capacity: 8, PackW: 5, PackH: 4, XPMult: 1, CreditMult: 1,
+		Capacity: 9, PackW: 3, PackH: 3, XPMult: 1, CreditMult: 1,
 	}
 }

@@ -326,6 +326,13 @@ func BaseStats() core.Stats {
 	return s
 }
 
+// StartingStats are the stats of a brand-new profile: BaseStats with the starting
+// kit worn. [foundation] The kit is neutral except the Canvas Satchel, which turns
+// the 3×3 base pockets into a 5×4 grid.
+func StartingStats() core.Stats {
+	return ComputeStats(NewProfile(""))
+}
+
 // Recompute refreshes everything derived in the profile: Stats, XPNext, and
 // Film.Cap (= Stats.FilmCap plus any extra rolls loaded this expedition, which
 // survive the recompute). Every mutating function in this package calls it; call it

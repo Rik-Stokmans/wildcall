@@ -12,7 +12,15 @@
 //   ctx.ui.open('journal', { section: 'species' });
 //   ctx.ui.close();         // close the top screen
 //
-// Bus events: 'ui:open' {name, data}, 'ui:close' {name}.
+// Bus events (guaranteed for every screen, phase 3):
+//   'ui:open'  {name, data}        after a screen is shown (also when an open screen is
+//                                  brought back to the top)
+//   'ui:close' {name, anyOpen}     after a screen is hidden; anyOpen = ui.isOpen() now.
+//                                  When one screen replaces another, the new one is already
+//                                  on the stack while the old one closes, so anyOpen stays
+//                                  true and ui.isOpen() never blinks false in between.
+// ui.isOpen() is true while any screen, or any modal held with ui.hold() (the kit's
+// confirmDialog), is open. Toasts are held while it is true (P6).
 import { SCREEN_ACTIONS } from './input.js';
 
 // action → [screen name, data]
@@ -42,12 +50,15 @@ export function createUI(bus, state, input) {
     }
   }
 
+  // Modals that are not screens (the kit's confirmDialog) but must count as open.
+  const holds = new Map(); // name → count
+
   function hide(name) {
     const s = screens.get(name);
     if (!s) return;
     if (s.root) s.root.hidden = true;
     try { s.close?.(); } catch (err) { console.error(`[ui] ${name}.close threw`, err); }
-    bus.emit('ui:close', { name });
+    bus.emit('ui:close', { name, anyOpen: ui.isOpen() });
   }
 
   const ui = {
@@ -60,20 +71,42 @@ export function createUI(bus, state, input) {
       screens.set(name, { closable: true, overlay: false, ...def });
     },
     has(name) { return screens.has(name); },
-    isOpen(name) { return name ? stack.includes(name) : stack.length > 0; },
+    /** Is the named screen open, or (no name) any screen or held modal? */
+    isOpen(name) { return name ? stack.includes(name) || holds.has(name) : stack.length > 0 || holds.size > 0; },
+    /**
+     * Count a modal that is not a registered screen as open (e.g. kit confirmDialog):
+     * emits 'ui:open' {name}; returns a release function that emits 'ui:close'. Does not
+     * change the game mode.
+     */
+    hold(name) {
+      holds.set(name, (holds.get(name) || 0) + 1);
+      bus.emit('ui:open', { name, data: {}, held: true });
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        const n = (holds.get(name) || 1) - 1;
+        if (n > 0) holds.set(name, n); else holds.delete(name);
+        bus.emit('ui:close', { name, anyOpen: ui.isOpen(), held: true });
+      };
+    },
     get top() { return stack[stack.length - 1] || null; },
 
     open(name, data = {}) {
       const s = screens.get(name);
       if (!s) { console.warn(`[ui] unknown screen "${name}"`); return false; }
       const at = stack.indexOf(name);
+      const replaced = [];
       if (at >= 0) stack.splice(at, 1);
       else if (!s.overlay) {
         // A normal screen replaces whatever is open — except the title screen, which
         // stays underneath so that closing the screen returns to it.
-        while (stack.length && !(stack.length === 1 && stack[0] === 'mainmenu' && name !== 'mainmenu')) hide(stack.pop());
+        while (stack.length && !(stack.length === 1 && stack[0] === 'mainmenu' && name !== 'mainmenu')) replaced.push(stack.pop());
       }
+      // The new screen is on the stack before the replaced ones close, so ui.isOpen()
+      // stays true through their 'ui:close' events.
       stack.push(name);
+      for (const r of replaced) hide(r);
       if (s.root) s.root.hidden = false;
       sync();
       try { s.open?.(data); } catch (err) { console.error(`[ui] ${name}.open threw`, err); }

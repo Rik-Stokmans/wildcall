@@ -51,12 +51,89 @@ export function clampZoom(tool, zoom, stats) {
 
 /** One wheel notch changes magnification by this ratio (feels even across the range). */
 export const ZOOM_STEP = 1.12;
+/**
+ * The camera's notch is three binocular notches: its range is short (1-3x on the
+ * starter), and "zoom in" is the answer to a bird too small to photograph, so a
+ * few notches must get there (1x to 3x in about three).
+ */
+export const CAMERA_ZOOM_STEP = ZOOM_STEP ** 3;
+
+/** Magnification ratio of one wheel notch for a tool. */
+export function zoomStep(tool) {
+  return tool === 'camera' ? CAMERA_ZOOM_STEP : ZOOM_STEP;
+}
 
 /** New zoom after a wheel delta (dy > 0 = scroll down = zoom out). */
 export function wheelZoom(tool, zoom, dy, stats) {
   if (!dy) return clampZoom(tool, zoom, stats);
   const notches = clamp(dy / 100, -3, 3);
-  return clampZoom(tool, zoom * Math.pow(ZOOM_STEP, -notches), stats);
+  return clampZoom(tool, zoom * Math.pow(zoomStep(tool), -notches), stats);
+}
+
+// ---------------------------------------------------------------------------
+// The viewfinder frame
+
+/**
+ * Share of the screen's height and width inside the viewfinder frame
+ * (css/tools.css .tool-cam-frame: inset 9vh 9vw). The photo is exactly this
+ * rectangle: the field of view sent to the engine and the saved picture both use it.
+ */
+export const FRAME_SHARE = 0.82;
+
+/** Vertical field of view (deg) of the viewfinder frame inside a view of `fovDeg`. */
+export function frameFov(fovDeg, share = FRAME_SHARE) {
+  const f = fovDeg > 0 ? fovDeg : 70;
+  return (2 * Math.atan(share * Math.tan((f * DEG) / 2))) / DEG;
+}
+
+// ---------------------------------------------------------------------------
+// Bracing: the tripod and the spotting scope help only once they are set up
+
+/** Seconds of standing still before a tripod is set up. */
+export const BRACE_STILL = 1.5;
+
+/** Is the player braced: sitting, lying down, or still for BRACE_STILL seconds? */
+export function isBraced({ sitting = false, prone = false, speed = 0, stillTime = 0 } = {}) {
+  if (sitting || prone) return true;
+  return speed <= 0.2 && stillTime >= BRACE_STILL;
+}
+
+/** Stats a tripod-mounted item gives only while it is set up. */
+export const BRACE_STATS = Object.freeze(['camStability', 'binoStability', 'longLens']);
+
+/** Items whose steadiness needs them set up: the tripod in the pack, the scope in hand. */
+export const BRACED_ITEMS = Object.freeze(['tripod', 'spotting_scope']);
+
+/**
+ * The bracing sources the player has: mods of the tripod when it is in the pack and of
+ * the spotting scope when it is the equipped optic (state.items ItemDefs).
+ * @returns {Array<object>} mods objects (empty when nothing needs setting up)
+ */
+export function braceSources(profile, items = {}) {
+  const out = [];
+  const inPack = (id) => !!profile?.inventory?.some((s) => s && s.item === id && (s.qty ?? 1) > 0);
+  if (inPack('tripod')) out.push(items?.tripod?.mods || { camStability: 0.25, binoStability: 0.2, longLens: 0.2 });
+  if (profile?.equipped?.optics === 'spotting_scope') out.push(items?.spotting_scope?.mods || { binoStability: 0.3 });
+  return out;
+}
+
+/**
+ * The stats in effect right now: while not braced, the steadiness of every bracing
+ * source is taken out again (the engine's stats always include it).
+ * @param {object} stats  core.Stats
+ * @param {Array<object>} sources  braceSources()
+ * @param {boolean} braced
+ */
+export function bracedStats(stats, sources, braced) {
+  if (braced || !sources || !sources.length) return stats;
+  const out = { ...stats };
+  for (const m of sources) {
+    for (const k of BRACE_STATS) {
+      const v = m?.[k];
+      if (typeof v === 'number' && v > 0 && typeof out[k] === 'number') out[k] = Math.max(0, out[k] - v);
+    }
+  }
+  return out;
 }
 
 /**

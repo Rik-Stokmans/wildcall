@@ -576,6 +576,12 @@
   display: none; pointer-events: none; z-index: 2;
 }
 .jr-map-markers.labels .jr-mk-label, .jr-mk:hover .jr-mk-label, .jr-mk-home .jr-mk-label, .jr-mk-quest .jr-mk-label { display: block; }
+/* [P7] places on the Trail Map not yet visited: faint, dashed, like a pencilled note */
+.jr-mk-unvisited .jr-mk-ico { background: rgba(242, 235, 221, .62); border-style: dashed; border-color: rgba(53, 92, 67, .55); color: rgba(53, 92, 67, .7); box-shadow: none; }
+.jr-mk-unvisited .jr-mk-label { font-style: italic; color: var(--ink-soft); background: rgba(242, 235, 221, .72); }
+/* [P7] where to hand a finished quest in: the quest amber, with a cream ring */
+.jr-mk-turnin .jr-mk-ico { width: 30px; height: 30px; left: -15px; top: -15px; box-shadow: 0 0 0 3px rgba(242, 235, 221, .9), 0 1px 4px rgba(40, 30, 20, .35); }
+.jr-lg-unvisited { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px dashed rgba(53, 92, 67, .55); color: rgba(53, 92, 67, .7); }
 .jr-mk:hover { z-index: 5; }
 .jr-map-markers .jr-mk-quiet:not(:hover) .jr-mk-label { display: none; }
 .jr-player { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; z-index: 4; }

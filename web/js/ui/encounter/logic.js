@@ -259,11 +259,20 @@ export function confidenceTone(pct) {
 }
 
 /** A single sentence on how sure the field notes are, for the table footer. */
-export function confidenceNote(topPct, evidenceN) {
+export function confidenceNote(topPct, evidenceN, evidence = null) {
   if (evidenceN < 2) return 'Too little evidence so far to say. Watch it a little longer.';
+  // Server rule (phase 3): "certain" also needs a colour or a mark (field.CertainEvidence).
+  if (topPct >= CERTAIN_CONFIDENCE && evidence && !hasCertainEvidence(evidence)) {
+    return 'Your notes point to one species, but without its colours or a mark it stays probable.';
+  }
   if (topPct >= CERTAIN_CONFIDENCE) return 'Your notes point clearly to one species.';
   if (topPct >= 40) return 'A likely front-runner, but it is not certain yet.';
   return 'Still several possibilities. More evidence will narrow them.';
+}
+
+/** Mirrors field.CertainEvidence: a colour or a marking key is noted. */
+export function hasCertainEvidence(evidence) {
+  return hasValue(evidence, 'primary') || hasValue(evidence, 'secondary') || hasValue(evidence, 'marking');
 }
 
 /* --------------------------------------------------------------- field guide */
@@ -378,10 +387,14 @@ export function resultView(r, ctx = {}) {
       };
     case 'wrong': {
       const guess = nameOf(r.guess);
+      // From the second wrong guess on the engine says what unlocks the next try (a
+      // note "Before the next guess, ..."); otherwise the next guess is free.
+      const locked = notes.some((n) => /^Before the next guess/.test(n));
+      const after = locked ? '' : ' Nothing is lost; look again, or try another.';
       return {
         kind: 'wrong', tone: 'gentle', title: 'Not quite, and that is part of the craft',
         lead: feedback || 'Something about that guess does not fit what you have seen.',
-        lines: [guess ? `${guess} is crossed off the list for this bird. Nothing is lost; look again, or try another.` : 'Look again, or try another species.', ...notes],
+        lines: [guess ? `${guess} is crossed off the list for this bird.${after}` : (locked ? '' : 'Look again, or try another species.'), ...notes].filter(Boolean),
         xp: 0, added: false, species: '',
       };
     }
@@ -397,6 +410,29 @@ export function resultView(r, ctx = {}) {
     default:
       return { kind: 'unknown', tone: 'gentle', title: 'Field notes updated', lead: feedback, lines: notes, xp: r?.xp | 0, added: false, species: '' };
   }
+}
+
+/* ------------------------------------------------------------ identify by ear */
+
+/** Evidence keys a voice needs before T opens identification for it (server MinEvidence). */
+export const EAR_MIN_KEYS = 2;
+
+/**
+ * What T does with nothing in view (phase 3: identification by ear, at any hour).
+ * `clue` is the latest clue of the followed voice (ctx.soundring.followClue) or null;
+ * `mysteries` the journal's open mysteries. Returns { mystery } to open identification
+ * for that voice, or { title, text } for a calm toast saying what to do instead.
+ */
+export function earTarget(clue, mysteries) {
+  if (!clue) {
+    return { mystery: '', title: 'Nothing in view', text: 'Raise your binoculars on a bird, or follow a voice with Q and press T to name it by ear.' };
+  }
+  if (clue.known || clue.familiar) {
+    return { mystery: '', title: 'A voice you have named', text: clue.known ? 'It is already in your journal.' : 'It is already in your journal. Hold F to be sure which one.' };
+  }
+  const m = clue.mystery ? (mysteries || []).find((x) => x && x.id === clue.mystery) : null;
+  if (m && evidenceCount(m.evidence) >= EAR_MIN_KEYS) return { mystery: m.id, title: '', text: '' };
+  return { mystery: '', title: 'Listen first', text: 'Hold F to note its voice, then press T.' };
 }
 
 /* ------------------------------------------------------------ place and time */
@@ -420,9 +456,9 @@ export const REP_TIERS = [
   { min: 0, name: 'Stranger' }, { min: 15, name: 'Acquaintance' }, { min: 60, name: 'Trusted' },
   { min: 150, name: 'Respected' }, { min: 300, name: 'Honoured' },
 ];
-export const FACTION_NAMES = {
-  naturalists: 'Field Naturalists', outfitters: 'Outfitters', research: 'Research Society', rangers: 'Park Rangers',
-};
+// [P5 hook] one display name per faction: the kit table (mirrors core.FactionName).
+import { FACTIONS } from '../kit.js';
+export const FACTION_NAMES = FACTIONS;
 export function factionName(id) { return FACTION_NAMES[id] || (id ? id.charAt(0).toUpperCase() + id.slice(1) : ''); }
 
 /** { name, next, nextMin, progress 0..1 } for a reputation score. */

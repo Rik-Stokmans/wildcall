@@ -217,11 +217,39 @@ export function barrel(s, x, y, z, r, h, hex) {
 
 /** Hanging or standing lantern: dark iron frame, glowing body. */
 export function lantern(s, glow, x, y, z, size = 0.18) {
-  s.box(size * 1.2, 0.04, size * 1.2, IRON, { x, y: y + size * 0.6, z });
-  s.cone(size * 0.7, size * 0.5, IRON, { x, y: y + size * 0.85, z, seg: 4, ry: Math.PI / 4 });
-  s.box(size * 1.1, 0.04, size * 1.1, IRON, { x, y: y - size * 0.55, z });
-  if (glow) glow.box(size * 0.9, size, size * 0.9, 0xffffff, { x, y, z });
-  else s.box(size * 0.9, size, size * 0.9, 0xd9c48a, { x, y, z });
+  // [P7] a round storm lantern: brass caps, a little hood and a ring, a glass chimney
+  const brass = 0x9a7a3e;
+  s.cyl(size * 0.62, size * 0.62, 0.035, brass, { x, y: y + size * 0.58, z, seg: 12 });
+  s.cyl(size * 0.12, size * 0.6, size * 0.35, brass, { x, y: y + size * 0.78, z, seg: 12 });
+  s.cyl(size * 0.12, size * 0.12, size * 0.1, IRON, { x, y: y + size * 1.0, z, rx: Math.PI / 2, seg: 8 });
+  s.cyl(size * 0.62, size * 0.66, 0.05, brass, { x, y: y - size * 0.56, z, seg: 12 });
+  for (const a of [0.4, 2.5, 4.6]) s.cyl(0.008, 0.008, size * 1.1, IRON, { x: x + Math.cos(a) * size * 0.55, y, z: z + Math.sin(a) * size * 0.55, seg: 3 });
+  if (glow) glow.cyl(size * 0.46, size * 0.5, size, 0xffffff, { x, y, z, seg: 12 });
+  else s.cyl(size * 0.46, size * 0.5, size, 0xd9c48a, { x, y, z, seg: 12 });
+}
+
+/**
+ * [P7] A shingled gable roof: courses of overlapping shingle boards down each slope,
+ * every course a touch lighter or darker, a dark ridge cap on top. Same footprint as
+ * Shape.gable(w, d, rise, eave) without ends.
+ */
+export function shingleRoof(s, w, d, rise, eave, hex, rand, o = {}) {
+  const half = d / 2;
+  const slope = Math.atan2(rise, half);
+  const len = Math.hypot(half, rise) + 0.12;
+  const rows = Math.max(4, Math.round(len / 0.32));
+  const step = len / rows;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < rows; i++) {
+      const t = (i + 0.5) / rows; // 0 at the ridge, 1 at the eave
+      const along = t * len;
+      const zc = side * (along * Math.cos(slope));
+      const yc = eave + rise - along * Math.sin(slope) + 0.09;
+      const k = (i % 2 ? 0.93 : 1.05) * (0.97 + rand() * 0.06);
+      s.box(w, 0.07, step * 1.25, shadeHex(hex, k), { x: o.x || 0, y: yc + 0.035 * (i % 2), z: (o.z || 0) + zc, rx: side * slope });
+    }
+  }
+  s.cyl(0.11, 0.11, w + 0.06, shadeHex(hex, 0.72), { x: o.x || 0, y: eave + rise + 0.12, z: o.z || 0, rz: Math.PI / 2, seg: 8 });
 }
 
 /** Clumps of moss puffs scattered over a roof slope (gable from mesh.js). */
@@ -285,13 +313,23 @@ export function bench(s, x, y, z, ry, hex, o = {}) {
   const c = Math.cos(ry), sn = Math.sin(ry);
   const P = (lx, lz) => ({ x: x + lx * c + lz * sn, z: z - lx * sn + lz * c });
   const len = o.len ?? 1.6;
-  let p = P(0, 0);
-  s.block(len, 0.08, 0.42, hex, { x: p.x, y: y + 0.42, z: p.z, ry });
-  p = P(0, 0.22);
-  if (o.back !== false) s.block(len, 0.32, 0.06, hex, { x: p.x, y: y + 0.62, z: p.z, ry, rx: 0.15 });
+  // [P7] planked seat and back with gaps (reads as wood, not a slab), darker legs
+  let p;
+  for (const [lz, k] of [[-0.11, 1.04], [0.11, 0.96]]) {
+    p = P(0, lz);
+    s.block(len, 0.07, 0.19, shadeHex(hex, k), { x: p.x, y: y + 0.42, z: p.z, ry });
+  }
+  if (o.back !== false) {
+    for (const [dy, k] of [[0.56, 1.0], [0.76, 1.06]]) {
+      p = P(0, 0.22 + (dy - 0.56) * 0.15);
+      s.block(len, 0.14, 0.05, shadeHex(hex, k), { x: p.x, y: y + dy, z: p.z, ry, rx: 0.15 });
+    }
+  }
   for (const lx of [-len / 2 + 0.15, len / 2 - 0.15]) {
     p = P(lx, 0);
-    s.block(0.1, 0.42, 0.38, shadeHex(hex, 0.85), { x: p.x, y, z: p.z, ry });
+    s.block(0.1, 0.42, 0.38, shadeHex(hex, 0.78), { x: p.x, y, z: p.z, ry });
+    p = P(lx, 0.22);
+    if (o.back !== false) s.block(0.08, 0.5, 0.06, shadeHex(hex, 0.78), { x: p.x, y: y + 0.42, z: p.z, ry, rx: 0.15 });
   }
 }
 

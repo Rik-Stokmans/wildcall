@@ -37,3 +37,10 @@ export function activationLine(item) {
 export function hasSpecial(item) {
   return !!(item && typeof item.special === 'string' && item.special.trim());
 }
+
+/** Where the find went (RareItemMsg.stored: the pack was full, so it is in cabin storage). */
+export function rareItemWhere(msg) {
+  return msg?.stored
+    ? 'Waiting for you in the cabin storage: carry it to use it'
+    : 'Unlocked: added to your pack and noted in your journal';
+}

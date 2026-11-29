@@ -16,14 +16,17 @@ func TestNewGameStart(t *testing.T) {
 		t.Fatalf("default day length = %v, want %v", c.DayLen(), DefaultDayLen)
 	}
 	e := c.Env()
-	if e.Day != 1 || !approx(e.Time, 6.5, 1e-4) || e.Season != core.Spring || e.Weather != core.WeatherSunny {
-		t.Fatalf("new game starts at %+v, want Day 1 06:30 Spring Sunny", e)
+	if DefaultDayLen != 2400 {
+		t.Fatalf("DefaultDayLen = %v, want 2400 (a 40-minute day, Phase 3)", DefaultDayLen)
+	}
+	if e.Day != 1 || !approx(e.Time, 6, 1e-4) || e.Season != core.Spring || e.Weather != core.WeatherSunny {
+		t.Fatalf("new game starts at %+v, want Day 1 06:00 Spring Sunny", e)
 	}
 	if e.Rain != 0 || e.Cloud > 0.4 || e.Wind > 0.4 {
 		t.Fatalf("a sunny start should be calm and clear, got %+v", e)
 	}
 	if e.Light <= 0.2 || e.Light > 1 {
-		t.Fatalf("light at 06:30 in spring = %v, want daylight", e.Light)
+		t.Fatalf("light at 06:00 in spring = %v, want daylight", e.Light)
 	}
 	if e.Phase() != core.PhaseDawn {
 		t.Fatalf("phase = %v, want Dawn", e.Phase())
@@ -33,13 +36,13 @@ func TestNewGameStart(t *testing.T) {
 func TestAdvanceUsesDayLength(t *testing.T) {
 	c := New(1, 1440)
 	c.Advance(60) // one real minute = one game hour
-	if e := c.Env(); !approx(e.Time, 7.5, 1e-3) {
-		t.Fatalf("after 60 s at dayLen 1440 time = %v, want 7.5", e.Time)
+	if e := c.Env(); !approx(e.Time, 7, 1e-3) {
+		t.Fatalf("after 60 s at dayLen 1440 time = %v, want 7", e.Time)
 	}
 	fast := New(1, 240)
 	fast.Advance(60)
-	if e := fast.Env(); !approx(e.Time, 12.5, 1e-3) {
-		t.Fatalf("after 60 s at dayLen 240 time = %v, want 12.5", e.Time)
+	if e := fast.Env(); !approx(e.Time, 12, 1e-3) {
+		t.Fatalf("after 60 s at dayLen 240 time = %v, want 12", e.Time)
 	}
 }
 
@@ -114,9 +117,9 @@ func TestSetSeasonKeepsCycling(t *testing.T) {
 }
 
 func TestSkipTo(t *testing.T) {
-	c := New(5, 1440) // 06:30, day 1
-	if got := c.SkipTo(12); !approx(got, 5.5, 1e-3) {
-		t.Fatalf("SkipTo(12) from 06:30 skipped %v h, want 5.5", got)
+	c := New(5, 1440) // 06:00, day 1
+	if got := c.SkipTo(12); !approx(got, 6, 1e-3) {
+		t.Fatalf("SkipTo(12) from 06:00 skipped %v h, want 6", got)
 	}
 	if e := c.Env(); e.Day != 1 || !approx(e.Time, 12, 1e-3) {
 		t.Fatalf("after SkipTo(12): day %d time %v", e.Day, e.Time)
@@ -411,5 +414,54 @@ func TestDeterministicForSeed(t *testing.T) {
 	}
 	if !differs {
 		t.Fatal("different seeds produced the same weather for 3.5 days")
+	}
+}
+
+// Phase 3: a new game at the default day length stays light for the tutorial and the
+// first visits: at least 24 real minutes of daylight (light >= 0.05) from 06:00 on a
+// fair spring day, and it is properly dark (light < 0.05) by 21:00.
+func TestFirstDaylightStretch(t *testing.T) {
+	c := New(42, 0)
+	lit := float32(0)
+	for step := float32(0); step < 40*60; step += 5 {
+		e := c.Env()
+		if e.Light < nightLight {
+			break
+		}
+		lit += 5
+		c.Advance(5)
+	}
+	if lit < 24*60 {
+		t.Fatalf("only %.1f real minutes of daylight from 06:00, want at least 24", lit/60)
+	}
+	t.Logf("%.1f real minutes of daylight from 06:00", lit/60)
+	if l := daylight(21, core.Spring, 0, 0); l >= nightLight {
+		t.Fatalf("spring light at 21:00 = %v, want night", l)
+	}
+}
+
+// The HUD phase follows the light: Night whenever it is dark, never Night while the
+// sky is still light, otherwise the clock's phase.
+func TestLightPhase(t *testing.T) {
+	at := func(h float32, s core.Season) core.Env {
+		return core.Env{Time: h, Season: s, Light: daylight(h, s, 0, 0)}
+	}
+	cases := []struct {
+		e    core.Env
+		want core.DayPhase
+	}{
+		{at(10, core.Spring), core.PhaseMorning},
+		{at(19, core.Spring), core.PhaseEvening},
+		{at(21, core.Spring), core.PhaseNight},     // the clock says Evening; the sky is dark
+		{at(21, core.Winter), core.PhaseNight},     // long dark winter evening
+		{at(21.6, core.Summer), core.PhaseEvening}, // the clock says Night; still light
+		{at(4.4, core.Summer), core.PhaseDawn},     // first light before the dawn phase
+		{at(2, core.Spring), core.PhaseNight},
+		{core.Env{Time: 12, Light: 0.6}, core.PhaseMidday},
+	}
+	for _, c := range cases {
+		if got := LightPhase(c.e); got != c.want {
+			t.Errorf("LightPhase(%v h, season %d, light %.3f) = %v, want %v", c.e.Time, c.e.Season, c.e.Light, got, c.want)
+		}
 	}
 }

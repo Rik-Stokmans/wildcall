@@ -2,6 +2,8 @@
 // hat, prop, build). No external art: just shapes, in the soft naturalist-sketch style.
 import { safeHex, shadeHex, mixHex } from './logic.js';
 import { hashString } from './landscape.js';
+// [P7] one hat palette for the portrait and the 3D model (props/npc.js)
+import { npcHatColors, hexCss } from '../../props/logic.js';
 
 const W = 260, H = 300;
 
@@ -98,43 +100,45 @@ function paint(g, seedText, look) {
   g.quadraticCurveTo(cx - 24, 92, cx - 47, 118);
   g.fill();
 
-  drawHat(g, look.hat, cx, hair, coat, trim);
+  drawHat(g, look, cx);
 }
 
-function drawHat(g, hat, cx, hair, coat, trim) {
-  const felt = shadeHex(coat, -0.28);
-  switch (hat) {
+function drawHat(g, look, cx) {
+  const c = npcHatColors(look);
+  const crown = hexCss(c.crown), brim = hexCss(c.brim), band = hexCss(c.band), accent = hexCss(c.accent);
+  switch (look.hat) {
     case 'brim': {
-      g.fillStyle = shadeHex('#8A6A4A', -0.05);
+      g.fillStyle = brim;
       g.beginPath(); g.ellipse(cx, 80, 82, 17, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#9C7B58';
+      g.fillStyle = crown;
       g.beginPath(); g.moveTo(cx - 44, 80); g.quadraticCurveTo(cx - 46, 34, cx, 34); g.quadraticCurveTo(cx + 46, 34, cx + 44, 80); g.closePath(); g.fill();
-      g.fillStyle = trim; g.fillRect(cx - 44, 66, 88, 10);
+      g.fillStyle = band; g.fillRect(cx - 44, 66, 88, 10);
       break;
     }
     case 'beanie': {
-      g.fillStyle = coat;
+      g.fillStyle = crown;
       g.beginPath(); g.moveTo(cx - 49, 88); g.quadraticCurveTo(cx - 52, 38, cx, 38); g.quadraticCurveTo(cx + 52, 38, cx + 49, 88); g.closePath(); g.fill();
-      g.fillStyle = trim; rr(g, cx - 51, 78, 102, 16, 8);
-      g.beginPath(); g.arc(cx, 34, 9, 0, Math.PI * 2); g.fill();
+      g.fillStyle = band; rr(g, cx - 51, 78, 102, 16, 8);
+      g.fillStyle = accent; g.beginPath(); g.arc(cx, 34, 9, 0, Math.PI * 2); g.fill();
       break;
     }
     case 'ranger': {
-      g.fillStyle = felt;
+      g.fillStyle = brim;
       g.beginPath(); g.ellipse(cx, 78, 74, 12, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = crown;
       g.beginPath(); g.moveTo(cx - 40, 78); g.lineTo(cx - 34, 36); g.quadraticCurveTo(cx, 28, cx + 34, 36); g.lineTo(cx + 40, 78); g.closePath(); g.fill();
-      g.fillStyle = trim; g.fillRect(cx - 40, 66, 80, 8);
+      g.fillStyle = band; g.fillRect(cx - 40, 66, 80, 8);
       break;
     }
     case 'cap': {
-      g.fillStyle = coat;
+      g.fillStyle = crown;
       g.beginPath(); g.moveTo(cx - 47, 86); g.quadraticCurveTo(cx - 50, 42, cx, 42); g.quadraticCurveTo(cx + 50, 42, cx + 47, 86); g.closePath(); g.fill();
-      g.fillStyle = shadeHex(coat, -0.2);
+      g.fillStyle = brim;
       g.beginPath(); g.ellipse(cx + 28, 86, 38, 8, 0.08, 0, Math.PI * 2); g.fill();
-      g.fillStyle = trim; g.beginPath(); g.arc(cx, 62, 5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = accent; g.beginPath(); g.arc(cx, 62, 5, 0, Math.PI * 2); g.fill();
       break;
     }
-    default: void hair;
+    default: break;
   }
 }
 

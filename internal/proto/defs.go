@@ -6,8 +6,14 @@ package proto
 
 import "github.com/Rik-Stokmans/wildcall/internal/core"
 
-// Version is bumped whenever the wire format changes incompatibly.
-const Version = "0.1.0"
+// Version is bumped whenever the wire format changes. It is the wire-format
+// version, not the app version: the build a player runs is Welcome.Build.
+//
+//	0.1.0  phases 1 and 2
+//	0.2.0  phase 3 "one game": Welcome.adventureId/build/saveNotice, Clue.familiar,
+//	       Toast.group, RareItemMsg.stored, Photo.apparentScale, LureMsg.radius/life
+//	       (all additive and optional)
+const Version = "0.2.0"
 
 // ---------------------------------------------------------------------------
 // Static content definitions
@@ -122,9 +128,13 @@ type ItemDef struct {
 // a new drink replaces the current drink, and so on.
 type BuffDef struct {
 	Slot  string             `json:"slot"`  // drink | meal | snack
-	Hours float32            `json:"hours"` // in-game hours the effect lasts
+	Hours float32            `json:"hours"` // unused since Phase 3 (0): see Minutes
 	Mods  map[string]float32 `json:"mods"`  // additive, keys = core.Stats JSON names
-	Text  string             `json:"text"`  // player-facing effect, e.g. "Steadier hands for 3 hours"
+	Text  string             `json:"text"`  // player-facing effect, e.g. "Steadier hands for 12 minutes"
+	// [P4 hook] Minutes is how long the effect lasts in REAL minutes (Phase 3,
+	// decision b: snack 5, drink 12-15, meal 20-25). Eating converts it to the game
+	// clock at the current day length (proto.Buff.Until / Hours stay game hours).
+	Minutes float32 `json:"minutes,omitempty"`
 }
 
 // Buff is an active BuffDef on the player.
