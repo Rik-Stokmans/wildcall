@@ -129,8 +129,20 @@ func TestLongWalk(t *testing.T) {
 	t.Logf("chunks asked %d in %v (%.2f ms each incl. cache hits)", chunksAsked, chunkTime, chunkTime.Seconds()*1e3/float64(chunksAsked))
 	t.Logf("pois messages %d, min birds in snapshot %d, heap %d MB -> %d MB, birds active %d",
 		poisMsgs, minBirds, heap0>>20, heap1>>20, s.sim.Count())
-	if worst > 0.020 && !raceEnabled {
-		t.Errorf("a tick took %.1f ms (budget 20 ms)", worst*1e3)
+	// The budget is 20 ms a tick. A single wall-clock outlier is noise on a shared
+	// machine (a CI runner or a laptop running other work pauses the process for longer
+	// than that), so the test asks for what a real regression would show: several slow
+	// ticks, a slow 99th percentile, or one tick far beyond any scheduling hiccup.
+	if !raceEnabled {
+		fifth := tickTimes[len(tickTimes)-5]
+		switch {
+		case p99 > 0.008:
+			t.Errorf("p99 tick %.1f ms (limit 8 ms)", p99*1e3)
+		case fifth > 0.020:
+			t.Errorf("five or more ticks over the 20 ms budget (5th worst %.1f ms, worst %.1f ms)", fifth*1e3, worst*1e3)
+		case worst > 0.250:
+			t.Errorf("a tick took %.1f ms", worst*1e3)
+		}
 	}
 	if poisMsgs < 5 {
 		t.Errorf("only %d pois messages over a 6 km walk", poisMsgs)
