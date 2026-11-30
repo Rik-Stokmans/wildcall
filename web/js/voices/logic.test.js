@@ -211,3 +211,10 @@ test('volume changes reach the line that is speaking', async () => {
   r.sp.setGain(0.3);
   assert.equal(r.plays[0].gain, 0.3);
 });
+
+// [voices verify] the hand-in cards must not silence the thank-you under them.
+test('only screens that replace the conversation cut the voice', async () => {
+  const { cutsVoice } = await import('./logic.js');
+  for (const s of ['rewards', 'rankup', 'region', 'rareitem', 'dialog', '', undefined]) assert.equal(cutsVoice(s), false, String(s));
+  for (const s of ['menu', 'shop', 'identify', 'cabin']) assert.equal(cutsVoice(s), true, s);
+});

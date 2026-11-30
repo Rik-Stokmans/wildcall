@@ -173,7 +173,12 @@ func (t *Tracker) canAccept(p *proto.Profile, q *proto.QuestDef) (bool, string) 
 		return false, "You have not come across that yet."
 	}
 	if rankOf(p) < q.ReqRank {
-		return false, fmt.Sprintf("That is work for a %s. It will keep.", RankTitle(q.ReqRank))
+		title := RankTitle(q.ReqRank)
+		article := "a"
+		if title != "" && strings.ContainsRune("AEIOUaeiou", rune(title[0])) {
+			article = "an"
+		}
+		return false, fmt.Sprintf("That is work for %s %s. It will keep.", article, title)
 	}
 	for _, f := range sortedKeys(q.ReqRep) {
 		if need := q.ReqRep[f]; p.Rep[f] < need {

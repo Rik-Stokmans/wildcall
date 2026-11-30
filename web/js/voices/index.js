@@ -15,7 +15,7 @@
 // for the narrator. The narrator's own volume does not apply to them; volVoices does.
 // The system's speech synthesis is never used: a line without a recording is just text.
 // Files: logic.js (lookup, pacing, cache, the speaking state machine; unit tested).
-import { createSpeaker, typingStep, validManifest } from './logic.js';
+import { createSpeaker, typingStep, validManifest, cutsVoice } from './logic.js';
 
 const BASE = 'voice/npc/';
 export const DEFAULTS = { spokenDialogue: true, volVoices: 0.9 };
@@ -124,8 +124,10 @@ export default {
     })();
 
     bus?.on?.('ui:close', ({ name } = {}) => { if (name === 'dialog') speaker.dispose(); });
-    // Something opened over the conversation (the menu, the shop, a reward): cut cleanly.
-    bus?.on?.('ui:open', ({ name } = {}) => { if (name !== 'dialog' && ctx.ui?.isOpen?.('dialog')) speaker.stop('screen'); });
+    // Something opened over the conversation (the menu, the shop): cut cleanly. The reward,
+    // rank-up, region and rare-find cards arrive with a hand-in and sit over the talking
+    // person: the line goes on under them (cutting there silenced every thank-you).
+    bus?.on?.('ui:open', ({ name } = {}) => { if (cutsVoice(name) && ctx.ui?.isOpen?.('dialog')) speaker.stop('screen'); });
     bus?.on?.('settings', ({ key, value } = {}) => {
       if (key === 'spokenDialogue' && value === false) speaker.stop('setting');
       if (key === 'volVoices') speaker.setGain(clamp01(+value));

@@ -41,6 +41,17 @@ export function lineIdSync(text) {
 /** The manifest key of a speaker's line. */
 export function lineKey(speaker, text) { return `${speaker}:${lineIdSync(text)}`; }
 
+/** The cards that pop up over a conversation when a quest is handed in (web/js/ui/encounter). */
+export const CELEBRATION_SCREENS = new Set(['rewards', 'rankup', 'region', 'rareitem']);
+
+/**
+ * Whether opening screen `name` over a conversation cuts the person's voice. The menu,
+ * the shop and the like do; the hand-in cards do not: the thank-you plays on under them.
+ */
+export function cutsVoice(name) {
+  return !!name && name !== 'dialog' && !CELEBRATION_SCREENS.has(String(name));
+}
+
 const SAFE_ID = /^[a-z0-9_-]{1,64}$/i;
 
 /** True when a manifest looks usable: an object with at least one line. */
