@@ -90,6 +90,11 @@ type forageCtx struct {
 	nearStruct bool // within ~30 m of a building or structure (rich, disturbed ground)
 }
 
+// forageGround: never on trails, pads, water, ice or cliffs.
+func forageGround(v *gvert, h float64) bool {
+	return !(h < 0.06 || v.flags&(vfSea|vfIce) != 0 || v.keep > 0.2 || v.trail > 0 || v.htrail > 0.05 || v.slope > 0.9)
+}
+
 // forageSuit is how well a vertex suits a forage kind (0 = never here): the
 // region/habitat limits plus the plant's own preferences - damp ground, edges,
 // sunny banks, the water's edge.
@@ -98,8 +103,7 @@ func forageSuit(k core.VegKind, v *gvert, h float64, fc forageCtx) float64 {
 	if !forageAllowed(k, reg, hab) {
 		return 0
 	}
-	// Never on trails, pads, water, ice or cliffs.
-	if h < 0.06 || v.flags&(vfSea|vfIce) != 0 || v.keep > 0.2 || v.trail > 0 || v.htrail > 0.05 || v.slope > 0.9 {
+	if !forageGround(v, h) {
 		return 0
 	}
 	clear, thicket, conifer := float64(v.clear), float64(v.thicket), float64(v.conifer)
@@ -481,6 +485,9 @@ func (w *World) buildHomeForage() []core.Veg {
 	r := noise.NewRNG(noise.Hash2(uint64(w.seed)^0x40e5f0, 7, 11))
 	cabin, _ := w.POI("cabin")
 	var out []core.Veg
+	// [R5] loose: the trailside patches only need the hard region/habitat rule and
+	// clean ground (forageGround), not the plant's preferred spot (forageSuit)
+	loose := false
 	spot := func(k core.VegKind, x, z float64) (float64, bool) {
 		if hypot(x-float64(cabin.Pos.X), z-float64(cabin.Pos.Z)) > homeForageMax {
 			return 0, false
@@ -496,7 +503,11 @@ func (w *World) buildHomeForage() []core.Veg {
 		fx, fz := gr.local(x, z)
 		v := &gr.v[gr.nearest(fx, fz)]
 		h := gr.heightAt(fx, fz)
-		if forageSuit(k, v, h, forageCtx{nearStruct: nearStructure(w.chunkStructs(cx, cz), x, z)}) <= 0 {
+		if loose {
+			if !forageAllowed(k, core.RegionID(v.reg), core.Habitat(v.hab)) || !forageGround(v, h) {
+				return 0, false
+			}
+		} else if forageSuit(k, v, h, forageCtx{nearStruct: nearStructure(w.chunkStructs(cx, cz), x, z)}) <= 0 {
 			return 0, false
 		}
 		for _, o := range out {
@@ -515,6 +526,96 @@ func (w *World) buildHomeForage() []core.Veg {
 	for _, hp := range homePatches {
 		for k := 0; k < max(hp.count, 1); k++ {
 			out = w.homePatchAt(hp, &r, cabin.Pos, spot, out)
+		}
+	}
+	loose = true
+	return w.trailsideForage(spot, out) // [R5] after the others: those stay where they were
+}
+
+// [R5] trailsideKinds are the plants that bear in spring and grow by a path (the home
+// trail runs through meadow and pine wood: young pine gives pine tips all year),
+// tried in this order at each trailside stop (the first that suits the ground wins).
+var trailsideKinds = []core.VegKind{core.VegNettle, core.VegYoungPine, core.VegElder, core.VegWildGarlic, core.VegWaterMint}
+
+// trailsideStops are where along the Greenhollow Trail, from the cabin (0) to the
+// Woodland Entrance (1), a trailside patch is looked for.
+var trailsideStops = []float64{0.15, 0.38, 0.62, 0.85, 0.02, 0.98}
+
+// trailsideForage places small patches of spring plants beside the Greenhollow Trail
+// between the cabin and the Woodland Entrance, 3-8 m off the tread, so a beginner
+// walking the trail in spring passes at least three kinds of pickable plant. Each stop
+// takes a different kind (the first in trailsideKinds that suits the ground there and
+// is not yet used). Its own random stream: nothing else moves.
+func (w *World) trailsideForage(spot func(core.VegKind, float64, float64) (float64, bool), out []core.Veg) []core.Veg {
+	var pts []core.Vec3
+	for _, t := range w.hl.trails {
+		if t.ID == "main" {
+			pts = t.Points
+		}
+	}
+	cabin, ok1 := w.POI("cabin")
+	we, ok2 := w.POI("woodland_entrance")
+	if len(pts) < 4 || !ok1 || !ok2 {
+		return out
+	}
+	near := func(p core.Vec3) int {
+		bi, bd := 0, math.Inf(1)
+		for i, q := range pts {
+			if d := float64(q.DistXZ(p)); d < bd {
+				bi, bd = i, d
+			}
+		}
+		return bi
+	}
+	ia, ib := near(cabin.Pos), near(we.Pos)
+	r := noise.NewRNG(noise.Hash2(uint64(w.seed)^0x7a11, 3, 5))
+	used := map[core.VegKind]bool{}
+	for _, f := range trailsideStops {
+		i := ia + int(math.Round(f*float64(ib-ia)))
+		i = min(max(i, 1), len(pts)-2)
+		p, a, b := pts[i], pts[i-1], pts[i+1]
+		tx, tz := float64(b.X-a.X), float64(b.Z-a.Z)
+		l := math.Max(math.Hypot(tx, tz), 1e-6)
+		nx, nz := -tz/l, tx/l
+		placed := false
+		for _, k := range trailsideKinds {
+			if placed || used[k] {
+				continue
+			}
+			for try := 0; try < 40 && !placed; try++ {
+				side := 1.0
+				if try%2 == 1 {
+					side = -1
+				}
+				d := r.Range(3, 8.5)
+				along := r.Range(-4, 4)
+				sx := float64(p.X) + nx*d*side + tx/l*along
+				sz := float64(p.Z) + nz*d*side + tz/l*along
+				sy, ok := spot(k, sx, sz)
+				if !ok {
+					continue
+				}
+				rule := &forageRules[k]
+				n := min(3, rule.cluster[1])
+				for j := 0; j < n; j++ {
+					px, pz, py := sx, sz, sy
+					if j > 0 {
+						ok := false
+						for t := 0; t < 8 && !ok; t++ {
+							ang, dd := r.Range(0, 2*math.Pi), r.Range(1.2, math.Max(2, rule.spread*0.7))
+							px, pz = sx+math.Sin(ang)*dd, sz-math.Cos(ang)*dd
+							py, ok = spot(k, px, pz)
+						}
+						if !ok {
+							continue
+						}
+					}
+					out = append(out, core.Veg{Kind: k, Variant: uint8(r.Intn(252)), Pos: vec(px, py, pz),
+						Scale: float32(r.Range(rule.scale[0]+0.1, rule.scale[1])), Rot: quantRot(r.Range(0, 2*math.Pi))})
+				}
+				placed = true
+				used[k] = true
+			}
 		}
 	}
 	return out

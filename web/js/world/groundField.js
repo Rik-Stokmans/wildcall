@@ -493,6 +493,11 @@ const mowKey = (cx, cz) => cx * 65536 + cz;
 
 /** Most gaps the ground-cover shaders take (uniform array size). */
 export const MAX_GAPS = 12;
+/**
+ * [R3] Sight lines a raised optic adds (their own uniform arrays in groundCover.js): to
+ * where the lens points and to birds inside its field.
+ */
+export const OPTIC_GAPS = 5;
 /** Gaps are only made for things this close to the camera (m). */
 export const GAP_RANGE = 70;
 /** A bird counts as on the ground within this height of the terrain (m). */
@@ -627,3 +632,121 @@ export function sightCap(cam, px, pz, gy, bx, bz, by) {
   const soft = smooth(w * 0.6, w, lat);
   return soft >= 1 ? Infinity : allow + (1e4 - allow) * soft;
 }
+
+// --- [R3] a clean view through a raised optic ---------------------------------------
+//
+// Round 8, a friend: "Crouched in the flower meadow, the binoculars showed only grass
+// blades." Through binoculars or the camera the blades a metre or two from the lens are
+// magnified into a green wall. While an optic is raised:
+//   * the lens cone: plants in a generous cone in front of the lens stay below a ray a
+//     little under the view centre for the first few metres (the frame's lower edge may
+//     still show grass tops: you are looking over the grass, not through a hole);
+//   * a sight line to where the lens points (its focus point, when that is low);
+//   * a sight line to every bird low enough for plants to matter inside the optic's
+//     field (OPTIC_GAPS slots, nearest to the view axis first).
+// The shader (groundCover.js lensCap / sightCap) mirrors lensCap below.
+
+/** Lens cone: ray k·half-FOV under the centre; reach = focus·share clamped to [min, max] m. */
+export const LENS = Object.freeze({ k: 0.7, share: 0.6, min: 2.5, max: 7, spread: 1.25, pad: 0.35, slope: 1.5 });
+/** Birds higher than this above the ground (m) need no grass sight line. */
+export const OPTIC_BIRD_H = 2.2;
+/** Birds within this range (m) of a raised optic get a sight line. */
+export const OPTIC_BIRD_RANGE = 45;
+
+/**
+ * The lens cone for a raised optic (reused `out`): {on, dx, dz (unit heading), slope (of
+ * the cap ray), reach (m), spread (lateral growth per metre)}; on = false when no optic.
+ * @param {object} out
+ * @param {{x:number,y:number,z:number}} fwd  camera forward (unit)
+ * @param {number} fovDeg  vertical FOV
+ * @param {number} aspect
+ * @param {number} focus   metres to what the lens points at (0/NaN = unknown)
+ */
+export function lensParams(out, fwd, fovDeg, aspect, focus) {
+  const h = Math.hypot(fwd.x, fwd.z);
+  out.on = false;
+  if (!(h > 0.15)) return out; // straight up or down: no grass between lens and subject
+  const halfV = ((fovDeg > 0.1 ? fovDeg : 70) * Math.PI) / 360;
+  const pitch = Math.atan2(fwd.y, h);
+  const s = Math.tan(pitch - LENS.k * halfV);
+  out.dx = fwd.x / h; out.dz = fwd.z / h;
+  out.slope = Math.max(-LENS.slope, Math.min(LENS.slope, s));
+  const f = Number(focus);
+  out.reach = Math.max(LENS.min, Math.min(LENS.max, f > 0 ? f * LENS.share : LENS.max));
+  out.spread = Math.tan(halfV) * Math.max(1, aspect || 1) * LENS.spread;
+  out.on = true;
+  return out;
+}
+
+/**
+ * The tallest a plant part may stand at (px, pz) on ground gy so it stays out of the
+ * lens cone (mirrors the shader's lensCap): Infinity outside the cone.
+ */
+export function lensCap(lens, cam, px, pz, gy) {
+  if (!lens || !lens.on) return Infinity;
+  const rx = px - cam.x, rz = pz - cam.z;
+  const t = rx * lens.dx + rz * lens.dz;
+  if (!(t > -0.3 && t < lens.reach)) return Infinity;
+  const lat = Math.abs(rx * lens.dz - rz * lens.dx);
+  const w = LENS.pad + Math.max(t, 0) * lens.spread;
+  if (lat >= w) return Infinity;
+  const allow = Math.max(0, cam.y + Math.max(t, 0) * lens.slope - gy);
+  const soft = Math.max(smooth(w * 0.7, w, lat), smooth(lens.reach * 0.6, lens.reach, t));
+  return soft >= 1 ? Infinity : allow + (1e4 - allow) * soft;
+}
+
+/**
+ * The raised optic's sight lines (up to OPTIC_GAPS): the focus point when it is low,
+ * then birds inside the field (cos of the half-diagonal `cosCone`) that perch low enough
+ * for plants to matter, nearest the view axis first. Writes collectGaps' (x, z, scale,
+ * keep) + sight-height layout; returns the count. No allocations.
+ * @param {Float32Array} out  OPTIC_GAPS × 4 @param {Float32Array} outY  OPTIC_GAPS
+ * @param {{x:number,y:number,z:number}} cam @param {{x:number,y:number,z:number}} fwd
+ * @param {number} cosCone
+ * @param {Iterable<{pos:{x:number,y:number,z:number}, act:number}>|null} birds
+ * @param {(act:number) => boolean} airborne
+ * @param {(x:number, z:number) => number} heightAt
+ * @param {number} focus  metres to the focus point (0 = none)
+ */
+export function opticGaps(out, outY, cam, fwd, cosCone, birds, airborne, heightAt, focus) {
+  const max = OPTIC_GAPS;
+  let n = 0;
+  // Where the lens points: a low point there must not be buried by the plants between.
+  const f = Number(focus);
+  if (f > 2 && f < OPTIC_BIRD_RANGE) {
+    const x = cam.x + fwd.x * f, y = cam.y + fwd.y * f, z = cam.z + fwd.z * f;
+    const g = heightAt(x, z);
+    if (Number.isFinite(g) && y - g < OPTIC_BIRD_H) {
+      out[n * 4] = x; out[n * 4 + 1] = z; out[n * 4 + 2] = 0.4; out[n * 4 + 3] = 1;
+      outY[n] = Math.max(g + 0.05, y);
+      n++;
+    }
+  }
+  if (!birds || n >= max) return n;
+  // Birds in the field, nearest the axis first (insertion into the remaining slots).
+  const first = n;
+  const key = OPTIC_KEYS;
+  for (const b of birds) {
+    const p = b?.pos;
+    if (!p || airborne(b.act)) continue;
+    const dx = p.x - cam.x, dy = p.y - cam.y, dz = p.z - cam.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (!(d > 1.5 && d < OPTIC_BIRD_RANGE)) continue;
+    const c = (dx * fwd.x + dy * fwd.y + dz * fwd.z) / d;
+    if (c < cosCone) continue;
+    const g = heightAt(p.x, p.z);
+    if (!Number.isFinite(g) || p.y - g > OPTIC_BIRD_H) continue;
+    let slot = n;
+    if (n >= max) {
+      let worst = first;
+      for (let i = first + 1; i < n; i++) if (key[i] < key[worst]) worst = i;
+      if (key[worst] >= c) continue;
+      slot = worst;
+    } else n++;
+    key[slot] = c;
+    out[slot * 4] = p.x; out[slot * 4 + 1] = p.z; out[slot * 4 + 2] = 0.5; out[slot * 4 + 3] = 1;
+    outY[slot] = p.y + SIGHT_BODY;
+  }
+  return n;
+}
+const OPTIC_KEYS = new Float32Array(OPTIC_GAPS);

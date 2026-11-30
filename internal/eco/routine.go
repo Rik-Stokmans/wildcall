@@ -415,22 +415,33 @@ func (s *Sim) crownHop(b *bird) {
 	if b.destKind == core.PerchShrub || b.destKind == core.PerchReed {
 		r = 0.8
 	}
-	x := b.anchor.X + s.rnd(-r, r)
-	z := b.anchor.Z + s.rnd(-r, r)
-	y := b.anchor.Y + s.rnd(-1, 0.8)
-	// On a slope the ground under the new spot can be higher than under the anchor.
-	if g := max32(s.t.HeightAt(x, z), b.gy); y < g+0.3 {
-		y = g + 0.3
-	}
-	if y < b.anchor.Y-1.2 {
-		y = b.anchor.Y - 1.2
-	}
-	if p.lowLiving {
-		if top := max32(b.anchor.Y, b.gy+p.hiMax); y > top {
-			y = top
+	// Someone waiting close by: it works the side of the crown or bush that faces
+	// them, and of a few hops takes the one they see best (view.go).
+	var tx, tz float32
+	if s.watched(b) > 0 {
+		dx, dz := s.obs.Pos.X-b.anchor.X, s.obs.Pos.Z-b.anchor.Z
+		if l := sqrt32(dx*dx + dz*dz); l > 1 {
+			tx, tz = 0.7*r*dx/l, 0.7*r*dz/l
 		}
 	}
-	to := core.Perch{Pos: core.V(x, max32(y, 0), z), Kind: b.destKind, Cover: b.destCover}
+	to, _ := s.viewStep(b, p, func() (core.Perch, bool) {
+		x := b.anchor.X + tx*s.rnd(0.2, 1) + s.rnd(-r, r)
+		z := b.anchor.Z + tz*s.rnd(0.2, 1) + s.rnd(-r, r)
+		y := b.anchor.Y + s.rnd(-1, 0.8)
+		// On a slope the ground under the new spot can be higher than under the anchor.
+		if g := max32(s.t.HeightAt(x, z), b.gy); y < g+0.3 {
+			y = g + 0.3
+		}
+		if y < b.anchor.Y-1.2 {
+			y = b.anchor.Y - 1.2
+		}
+		if p.lowLiving {
+			if top := max32(b.anchor.Y, b.gy+p.hiMax); y > top {
+				y = top
+			}
+		}
+		return core.Perch{Pos: core.V(x, max32(y, 0), z), Kind: b.destKind, Cover: b.destCover}, true
+	})
 	big := distXZ2(b.pos, to.Pos) > 1
 	s.stepTo(b, to, mvGround, 2.5, thenStep)
 	b.act = b.base

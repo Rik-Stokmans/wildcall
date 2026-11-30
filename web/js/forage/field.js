@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { buildPlant, KIND_INFO, VARIANTS, seasonTint } from './plants.js';
 import { createLeafAtlas } from './atlas.js';
-import { isForageKind, nodeId, nodeState, seasonOf } from './logic.js';
+import { isForageKind, nodeId, nodeState, seasonOf, HL_NEAR, highlightTarget, cropGlowColor } from './logic.js';
 
 const CHUNK_RING = 2;          // lod-0 chunks around the player that are scanned
 const SCAN_EVERY = 0.5;        // seconds between chunk scans
@@ -18,7 +18,7 @@ const MOVE_REBUILD = 18;       // metres walked before view culling is redone
 const CROP_VIEW = 80;
 
 /** Wind for the plants: a gentle lean and flutter weighted by the aSway attribute. */
-function windPatch(material, uniforms) {
+function windPatch(material, uniforms, crop = false) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `
@@ -47,7 +47,8 @@ gl_Position = projectionMatrix * mvPosition;
 #endif
 #ifdef USE_INSTANCING_COLOR
   // the season and per-plant tint colour the foliage, never the wood or the fruit
-  vColor *= mix( vec3( 1.0 ), instanceColor, aLeaf );
+  // [R5] crops: the instance colour is the pick highlight, on the whole crop
+  vColor *= ${crop ? 'instanceColor' : 'mix( vec3( 1.0 ), instanceColor, aLeaf )'};
 #endif
 `).replace('#include <begin_vertex>', `
 vec3 transformed = vec3(position);
@@ -63,7 +64,7 @@ vec3 transformed = vec3(position);
 #endif
 `);
   };
-  material.customProgramCacheKey = () => 'frg-wind-card-leaf';
+  material.customProgramCacheKey = () => (crop ? 'frg-wind-card-crop' : 'frg-wind-card-leaf');
 }
 
 export function createForageField(ctx) {
@@ -77,7 +78,7 @@ export function createForageField(ctx) {
   const baseMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: atlas, alphaTest: 0.42 });
   windPatch(baseMat, uniforms);
   const cropMat = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 46, specular: new THREE.Color(0x2a2a2a) });
-  windPatch(cropMat, uniforms);
+  windPatch(cropMat, uniforms, true);
 
   const models = new Map();  // "kind:variant" → {base, crops}
   const model = (kind, variant) => {
@@ -155,6 +156,53 @@ export function createForageField(ctx) {
   const p3 = new THREE.Vector3();
   const col = new THREE.Color();
   const Y = new THREE.Vector3(0, 1, 0);
+  const glow = new Map(); // [R5] node id → highlight 0..1 (only nodes with some glow)
+  const tmp3 = [1, 1, 1];
+  const fwd = new THREE.Vector3();
+  let glowT = 0;
+
+  /** [R5] Eases each ripe nearby node's highlight towards its target; repaints crops. */
+  function updateGlow(dt) {
+    glowT -= dt;
+    const f = feet();
+    const cam = ctx.camera;
+    if (!cam || !f) return;
+    cam.getWorldDirection(fwd);
+    const targets = new Map();
+    if (glowT <= 0) {
+      glowT = 0.1;
+      for (const node of nodes) {
+        if (Math.abs(node.x - f.x) > HL_NEAR || Math.abs(node.z - f.z) > HL_NEAR) continue;
+        if (!bearing(node)) continue;
+        const t = highlightTarget(node.x, node.z, cam.position.x, cam.position.z, fwd.x, fwd.z);
+        if (t > 0) targets.set(node.id, t);
+      }
+      lastTargets = targets;
+    }
+    let changed = false;
+    const ids = new Set([...glow.keys(), ...lastTargets.keys()]);
+    for (const id of ids) {
+      const cur = glow.get(id) || 0, to = lastTargets.get(id) || 0;
+      const next = cur + Math.sign(to - cur) * Math.min(Math.abs(to - cur), dt * 2.5);
+      if (Math.abs(next - cur) > 1e-4) changed = true;
+      if (next <= 1e-3 && to === 0) glow.delete(id); else glow.set(id, next);
+    }
+    if (!changed) return;
+    for (const m of meshes.values()) {
+      const list = m.userData.nodes;
+      if (!list || !m.count) continue;
+      let touched = false;
+      for (let i = 0; i < m.count && i < list.length; i++) {
+        if (!ids.has(list[i].id)) continue;
+        const c = cropGlowColor(glow.get(list[i].id) || 0, tmp3);
+        col.setRGB(c[0], c[1], c[2]);
+        m.setColorAt(i, col);
+        touched = true;
+      }
+      if (touched && m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+  let lastTargets = new Map();
 
   function meshFor(key, geom, material, need) {
     let m = meshes.get(key);
@@ -214,6 +262,7 @@ export function createForageField(ctx) {
       const m = meshFor(key, g.geom, g.material, g.list.length);
       const isBase = key[0] === 'b';
       let i = 0;
+      m.userData.nodes = isBase ? null : g.list; // [R5] for the pick highlight
       for (const node of g.list) {
         // a little per-instance shape variety from the variant byte
         const vb = node.variant;
@@ -228,7 +277,7 @@ export function createForageField(ctx) {
           const t = seasonTint(node.kind, season);
           const k = 0.9 + (vb & 3) * 0.06;
           col.setRGB(t[0] * k, t[1] * k, t[2] * k);
-        } else col.setRGB(1, 1, 1);
+        } else { const c = cropGlowColor(glow.get(node.id) || 0, tmp3); col.setRGB(c[0], c[1], c[2]); }
         m.setColorAt(i, col);
         i++;
       }
@@ -294,7 +343,10 @@ export function createForageField(ctx) {
       const f = feet();
       if (!dirty && Math.hypot(f.x - lastBuild.x, f.z - lastBuild.z) > MOVE_REBUILD) dirty = true;
       if (dirty && plantByVeg.size) rebuild();
+      updateGlow(dt); // [R5]
     },
+    /** [R5] Current pick highlight of a node (0..1), for the harness and tests. */
+    glowOf: (id) => glow.get(id) || 0,
     get debug() {
       let inst = 0, draws = 0;
       for (const m of meshes.values()) if (m.count) { inst += m.count; draws++; }

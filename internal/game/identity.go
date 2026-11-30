@@ -38,6 +38,9 @@ func saveNoticeText(aside, dir string) string {
 // draws birds from and how many seconds of it are left (0 for the lasting feeder).
 func (l lure) msg(active bool) proto.LureMsg {
 	m := proto.LureMsg{ID: l.id, Pos: l.pos, Kind: l.kind, Active: active, Radius: lureRadius}
+	if l.kind == "seed" {
+		m.Radius = seedRadius // [R1 hook] seed draws from further (seed.go)
+	}
 	if active && !l.permanent && l.ttl > 0 {
 		m.Life = l.ttl
 	}

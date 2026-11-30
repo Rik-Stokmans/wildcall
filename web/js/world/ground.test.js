@@ -252,10 +252,11 @@ test('the world never draws forage kinds', () => {
   }
 });
 
-test('the sweet chestnut is a solid tree with a crown; other forage plants are walk-through', () => {
+test('the sweet chestnut is a solid tree with a crown; low forage plants are walk-through', () => {
   assert.ok(solidRadius(24, 1) > 0.3);
   assert.ok(crownRadius(24, 1) > 3);
-  assert.equal(solidRadius(18, 1), 0);
+  assert.equal(solidRadius(19, 1), 0); // [R5] low plants: strawberry; the big bushes (bramble 18…) are walk-around
+  assert.equal(solidRadius(26, 1), 0);
   assert.equal(crownRadius(29, 1), 0);
   assert.equal(vegInfo(24).name, 'sweet_chestnut');
   const col = new Collision();

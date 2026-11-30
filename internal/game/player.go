@@ -364,7 +364,11 @@ func (s *Session) addLure(pos core.Vec3, kind string, ttl float32, permanent boo
 	s.lureID++
 	l := lure{id: s.lureID, pos: pos, kind: kind, ttl: ttl, permanent: permanent}
 	s.lures = append(s.lures, l)
-	s.sim.AddLure(core.Lure{Pos: pos, Radius: lureRadius, TTL: ttl, Kind: kind})
+	r := float32(lureRadius)
+	if kind == "seed" {
+		r = seedRadius // [R1] seed draws the seed-eaters foraging round about (seed.go)
+	}
+	s.sim.AddLure(core.Lure{Pos: pos, Radius: r, TTL: ttl, Kind: kind})
 	s.send(proto.SLure, l.msg(true)) // [foundation] carries radius and life
 }
 
@@ -391,7 +395,7 @@ func (s *Session) tickLures(dt float32) {
 	for _, l := range s.lures {
 		if !l.permanent {
 			l.ttl -= dt
-			if l.ttl <= 0 {
+			if l.ttl <= 0 || s.seedEaten(l) { // [R1] eaten up: off the ground
 				s.send(proto.SLure, l.msg(false)) // [foundation]
 				continue
 			}

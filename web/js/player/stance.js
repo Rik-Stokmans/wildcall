@@ -149,3 +149,18 @@ export function indicatorAlpha(sinceChange, hold = 2.5, fade = 1) {
   if (sinceChange <= hold) return 1;
   return clamp(1 - (sinceChange - hold) / fade, 0, 1);
 }
+
+/**
+ * [R7] One frame of the seated rule. Keys still held when X was pressed (`hold`) do not
+ * stand the player up; once every movement key is let go, the next press (or a jump)
+ * does. Returns {stand, hold}.
+ * @param {{sitting: boolean, hold: boolean, moving: boolean, jump: boolean}} p
+ */
+export function seatedStep({ sitting, hold, moving, jump }) {
+  if (!sitting) return { stand: false, hold: false };
+  if (hold) {
+    if (jump) return { stand: true, hold: false };
+    return { stand: false, hold: moving };
+  }
+  return { stand: moving || jump, hold: false };
+}

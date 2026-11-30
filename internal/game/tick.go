@@ -23,6 +23,10 @@ func (s *Session) Tick(dt float32) {
 	if !s.Active() {
 		return
 	}
+	if s.pause.on { // [R7] a blocking screen is open: the world holds still (pause.go)
+		s.pausedTick(dt)
+		return
+	}
 	defer s.recoverMsg("tick")
 	start := time.Now()
 	s.now += float64(dt)
@@ -319,7 +323,7 @@ func (s *Session) onHeard(ctx *field.Context, h field.Heard, bird core.BirdState
 		}
 	} else {
 		m := s.ensureMystery(sp, proto.LevelHeard, h.Pos)
-		m.Heard++
+		s.countHeard(m, &h) // [R2 hook] encounters, not calls; song phrases heard well (journal.go)
 		if len(field.MergeHeard(m.Evidence, h)) > 0 {
 			s.changed()
 		}

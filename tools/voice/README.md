@@ -88,3 +88,58 @@ delight and gentle wry warmth; never theatrical; read the text exactly as writte
 never an imitation of a real person, and no real person's name goes into any prompt
 or voice choice. (Some providers list stock voices named after celebrities; do not
 pick those.)
+
+# The people's voices (docs/contract.md §13b)
+
+Mara, Finn, Professor Alder and June each speak every line of their conversations in
+their own recorded voice. Player choices are not voiced. Where there is no clip, the
+line is shown as text only: the client never falls back to speech synthesis.
+
+| File | What it does |
+|---|---|
+| `npclines/main.go` | `go run ./tools/voice/npclines` prints every spoken line as JSON `[{id, speaker, text}]` (`-compact`, `-stats`), from `content.SpokenLines()`. |
+| `cast.json` | Who sounds like whom: `speakers.<npc id> = {voice, instructions, speed, alternatives, samples}`, plus the `model` and the `common` direction appended to every person's. |
+| `npc.mjs` | The `--npc` mode of `generate.mjs`: writes `web/voice/npc/<speaker>/<id>.ogg` and `web/voice/npc/manifest.json`. |
+| `samples/npc/` | Output of `--cast-samples` (git-ignored): `index.html` plays three lines per person in the chosen voice and two alternatives. |
+
+```sh
+node tools/voice/generate.mjs --npc --dry-run        # lines per person, estimated cost (~$1.35 for all)
+node tools/voice/generate.mjs --npc --cast-samples   # casting page (~$0.11)
+node tools/voice/generate.mjs --npc                  # record everything missing (resumable)
+node tools/voice/generate.mjs --npc --check          # decode + length + loudness check of every clip
+node tools/voice/generate.mjs --npc --redo-outliers  # re-record what --check flags
+```
+
+Same API, pacing (`--rpm`, `--concurrency`), retries, ffmpeg conversion (Opus 32 kbps,
+silence-trimmed, −18 LUFS) as the narrator. Also `--speaker mara,june`,
+`--only <speaker:id,…>`, `--limit N`, `--force`, `--lines file.json`. The narrator's
+`web/voice/*.ogg` and `web/voice/manifest.json` are never touched.
+
+**After dialogue edits** just re-run `node tools/voice/generate.mjs --npc`: an edited
+sentence has a new id, so only new or changed lines are recorded, and clips for lines
+nobody says any more are pruned. `go test ./internal/content` (spoken_test.go) fails if
+a line a player can see is not enumerable, e.g. a sentence that carries the player's
+name or a free-running number; reword such a sentence so it is a fixed text.
+
+**Re-cast one person**: change their `voice` (or `instructions`) in `cast.json` and
+re-run; the manifest remembers a fingerprint of each person's voice and direction, so
+all of that person's lines are re-recorded and nobody else's. To start a person
+completely afresh, delete `web/voice/npc/<speaker>/` and re-run. Try candidates first
+with `--cast-samples --speaker <id>` after editing `alternatives`.
+
+**Add a person**: give them a speaker in `internal/content` (`speakers` in
+dialogue.go); `content.SpokenLines()` picks their lines up automatically. Add an entry
+to `cast.json` with a voice nobody else uses (not the narrator's Algenib), a
+one-paragraph direction (who they are, how they talk, an original voice, never an
+imitation of a real person) and three `samples` prefixes, listen with
+`--cast-samples --speaker <id>`, then run `--npc`. Lines of a speaker missing from the
+cast are skipped with a warning.
+
+Voices of `google/gemini-3.8-flash-tts` (Google's own one-word descriptions): Zephyr
+bright, Puck upbeat, Charon informative, Kore firm, Fenrir excitable, Leda youthful,
+Orus firm, Aoede breezy, Callirrhoe easy-going, Autonoe bright, Enceladus breathy,
+Iapetus clear, Umbriel easy-going, Algieba smooth, Despina smooth, Erinome clear,
+Algenib gravelly (narrator), Rasalgethi informative, Laomedeia upbeat, Achernar soft,
+Alnilam firm, Schedar even, Gacrux mature, Pulcherrima forward, Achird friendly,
+Zubenelgenubi casual, Vindemiatrix gentle, Sadachbia lively, Sadaltager knowledgeable,
+Sulafat warm. The list is public: `GET https://openrouter.ai/api/v1/audio/speech/models/google/gemini-3.8-flash-tts`.

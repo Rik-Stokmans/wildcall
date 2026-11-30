@@ -5,7 +5,7 @@ import { el, fill, icon } from '../kit.js';
 import { renderSpecies } from './journal-species.js';
 import { renderPhotos, renderRecordings, renderLocations, renderHistory, renderRare } from './journal-sections.js';
 import { screenRoot, closeButton, createCallPlayer, keepScroll, uiSound } from './widgets.js';
-import { mysteryCards, groupMysteries } from './species-logic.js';
+import { mysteryCards, groupMysteries, activeQuarry } from './species-logic.js';
 import { renderSky } from './sky-section.js';
 
 const SECTIONS = [
@@ -76,7 +76,7 @@ export function createJournalScreen(ctx) {
       nests: (j.nests || []).length,
     };
     // [P2] the tab counts the mysteries with something noted (bare voices fold into one row)
-    const mysteries = groupMysteries(mysteryCards(ctx.state.profile)).cards.length;
+    const mysteries = groupMysteries(mysteryCards(ctx.state.profile), { quarry: activeQuarry(ctx.state.profile) }).cards.length; // [R2] the prominent few
     fill(book,
       el('div', { class: 'jr-pages' },
         el('div', { class: 'jr-page left' }, pages.left),

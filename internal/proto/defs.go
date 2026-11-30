@@ -496,6 +496,14 @@ type Mystery struct {
 	// Species is the true species id. Persisted in the save file but ALWAYS blanked
 	// in the view sent to the client.
 	Species string `json:"species,omitempty"`
+	// [R2] Pencil is the player's own guess, pencilled in on thin evidence ("heard,
+	// unconfirmed: Blackcap?"): never a species entry, never counted; confirmed or
+	// corrected by the engine once the evidence is strong. "" = none.
+	Pencil string `json:"pencil,omitempty"`
+	// [R2] WellHeard counts phrases of its song heard well (F held, facing it, at a
+	// fair strength or better); LastDay is the day it was last noticed (0 = FirstDay).
+	WellHeard int `json:"wellHeard,omitempty"`
+	LastDay   int `json:"lastDay,omitempty"`
 }
 
 // Candidate is one entry in the identification confidence table (spec §13.1).

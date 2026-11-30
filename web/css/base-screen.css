@@ -503,3 +503,17 @@
 .base-room-hint { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px; color: var(--ink-soft); }
 .base-room-hint > svg { flex: none; }
 .base-room-hint > span { flex: 1 1 260px; min-width: 0; }
+
+/* [R6] the engine's refusal, said beside the Buy button instead of over the shop */
+.base-refusal { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px;
+  font-size: 13px; color: var(--ink); background: rgba(176, 106, 60, .12); border: 1px solid rgba(176, 106, 60, .35); }
+.base-refusal > svg { flex: none; color: #a0582c; }
+.base-bought { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px;
+  font-size: 13px; color: var(--ink); background: rgba(74, 110, 70, .12); border: 1px solid rgba(74, 110, 70, .35); }
+.base-bought > svg { flex: none; color: var(--forest, #4a6e46); }
+/* [R6] the footprint tag on a shop card never hides the item's glyph: the mini grid fits
+   16px whatever the size (a 1×4 tripod drew a 4×4 grid over its own icon) */
+.base-shop-card > .base-fp .pg-mini { gap: 1px; grid-template-columns: repeat(var(--n), min(7px, calc((16px - (var(--n) - 1) * 1px) / var(--n)))); }
+.base-shop-card > .base-fp .pg-mini i { width: auto; height: auto; aspect-ratio: 1; }
+/* [R6] the header glyph reads on the paper header (it was amber on grey, nearly lost) */
+.base-screen .kit-panel-icon { color: var(--forest-deep); background: rgba(63, 90, 60, .12); }

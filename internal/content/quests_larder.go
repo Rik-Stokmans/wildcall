@@ -15,7 +15,7 @@ func larderQuests() []proto.QuestDef {
 			Requires: []string{TutorialQuest}, Ordered: true,
 			Objectives: []proto.ObjectiveDef{
 				o("pick", KindForage, TargetAny, 3, "Pick from three different wild plants",
-					"Press E close to a plant that has something to give. Brambles, hazel, nettle, mint by the creek and pine tips all grow in the valley; what is ready depends on the season. Check your Herbarium page first if you are unsure.",
+					"Your compass and map mark a plant close by that has something to give right now: walk up to it and press E to pick. After each pick the mark moves on to another kind. Brambles, hazel, nettle, mint by the creek and pine tips all grow in the valley; what is ready depends on the season.",
 					ParamDistinct, "true"),
 				o("cook", KindCook, TargetAny, 1, "Cook something at the cabin kettle",
 					"Go back to the cabin and press E at the kitchen. You know pine-tip tea, mint tea and nettle tea already, and each needs only what you picked."),

@@ -1,6 +1,7 @@
 package content
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -256,6 +257,58 @@ func TestTopicPagesAreEven(t *testing.T) {
 	for n, want := range map[int]int{0: 1, 3: 3, 5: 5, 7: 4, 8: 4, 10: 5, 11: 4, 13: 5} {
 		if got := topicPageSize(n); got != want {
 			t.Errorf("topicPageSize(%d) = %d, want %d", n, got, want)
+		}
+	}
+}
+
+// R4: a place the story says must be found carries ParamUnmarked, the map keeps it
+// unlabelled until it is discovered, and the parameter never filters the event.
+func TestUnmarkedPlacesAreFoundNotLabelled(t *testing.T) {
+	q, _ := QuestByID("old_watchtower")
+	tower := q.Objectives[0]
+	if tower.Kind != KindDiscover || tower.Params[ParamUnmarked] != "true" {
+		t.Fatalf("the watchtower objective is not unmarked: %+v", tower)
+	}
+	if !strings.Contains(q.Summary, "somewhere off the trail") || !strings.Contains(tower.Hint, "not on your map") {
+		t.Errorf("the watchtower texts do not say it must be found: %q / %q", q.Summary, tower.Hint)
+	}
+	tr := NewTracker()
+	p := newProfile()
+	mustAccept(t, tr, p, "old_watchtower")
+	tr.OnEvent(p, Discovered("old_watchtower", "watchtower", noPlace))
+	if p.Quests["old_watchtower"].Progress["tower"] != 1 {
+		t.Errorf("finding the tower did not count: %+v", p.Quests["old_watchtower"].Progress)
+	}
+	bad := o("x", KindDiscover, "kind:watchtower", 1, "Find a tower", "", ParamUnmarked, "true")
+	if errs := validateObjective(bad, nil, map[string]bool{}, nil, nil, nil, larderRefs{}); len(errs) == 0 {
+		t.Error("unmarked on a kind target passed validation")
+	}
+}
+
+// R4: Finn's quest says the true seed rule (R1, internal/eco/lure.go and game/seed.go):
+// a meadow edge by day, about 8 m back, sit, still, about a minute, and a bag is kept
+// when nothing can come.
+func TestSeedHintSaysTheTrueRule(t *testing.T) {
+	q, _ := QuestByID("perfect_moment")
+	h := q.Objectives[0].Hint
+	for _, want := range []string{"(G)", "meadow edge", "by day", "8 m", "sit (X)", "minute", "keep your seed"} {
+		if !strings.Contains(h, want) {
+			t.Errorf("A Perfect Moment hint lacks %q: %q", want, h)
+		}
+	}
+	if strings.Contains(h, "in the open") {
+		t.Errorf("the hint still sends the player into the open: %q", h)
+	}
+	// [INT] A visitor feeds 25-50 s at seed (eco/lure.go seedVisitMin/Max): no text may
+	// still say it lasts "a second or two".
+	src, err := os.ReadFile("dialogue_finn.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finn := string(src)
+	for _, txt := range []string{h, finn} {
+		if strings.Contains(txt, "second or two") {
+			t.Errorf("a seed text still says a bird feeds for a second or two")
 		}
 	}
 }

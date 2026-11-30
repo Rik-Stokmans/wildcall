@@ -56,8 +56,9 @@ export function deltaRows(deltas, fmt) {
 
 /** A requirement line with a clear met / unmet state. */
 export function reqRow(req) {
-  return el('div', { class: 'base-req ' + (req.met ? 'met' : 'unmet') },
-    icon(req.met ? 'check' : 'lock', 14), el('span', req.text));
+  // [R6] a reputation requirement carries the reputation shield, not a padlock
+  return el('div', { class: 'base-req ' + (req.met ? 'met' : 'unmet') + (req.code === 'rep' ? ' rep' : '') },
+    icon(req.met ? 'check' : req.code === 'rep' ? 'reputation' : 'lock', 14), el('span', req.text));
 }
 
 export function issueRow(text) {

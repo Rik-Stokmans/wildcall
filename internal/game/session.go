@@ -14,6 +14,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sort"
 	"strconv"
@@ -197,8 +199,9 @@ type Session struct {
 	poiBuf                          []core.POI
 	trailBuf                        []core.Trail
 	bytesOut                        int64
-	dev                             devStats // -dev soak metrics (devstats.go)
-	day                             dayWatch // [P4 hook] season and hide notices (tick.go)
+	dev                             devStats   // -dev soak metrics (devstats.go)
+	day                             dayWatch   // [P4 hook] season and hide notices (tick.go)
+	pause                           pauseState // [R7] the world holds still behind a blocking screen (pause.go)
 }
 
 type birdRef struct {
@@ -231,11 +234,23 @@ func New(cfg Config) (*Session, error) {
 		poiCh:   make(chan poiResult, 1),
 	}
 	f, st, aside, err := cfg.Store.Load()
+	recovered := false
+	if st == save.Corrupt && aside != "" { // only once the damaged file is out of the way
+		// [R7] A damaged save.json falls back to save.json.bak, the save written just
+		// before it (at most one autosave, about 30 s of play, earlier).
+		if bf, ok := loadBackup(cfg.Store); ok {
+			s.logf("%v; recovered the previous save from %s.bak", err, cfg.Store.Path())
+			f, st, recovered = bf, save.Loaded, true
+		}
+	}
 	switch st {
 	case save.Loaded:
 		s.logf("save: loaded %s (seed %d)", cfg.Store.Path(), f.Seed)
 		s.adopt(f)
 		s.hasSave = !f.Unstarted // [P8] a title-only visit is not an adventure yet
+		if recovered {
+			s.saveNotice = recoveredNoticeText(aside, cfg.Store.Dir())
+		}
 	default:
 		if err != nil {
 			s.logf("save: %v; starting a new adventure", err)
@@ -252,6 +267,30 @@ func New(cfg Config) (*Session, error) {
 		}
 	}
 	return s, nil
+}
+
+// loadBackup restores save.json.bak as save.json and loads it ([R7]). The damaged
+// save.json has already been moved aside by Store.Load; the .bak itself is left in
+// place. ok is false when there is no usable backup.
+func loadBackup(st *save.Store) (*save.File, bool) {
+	data, err := os.ReadFile(st.Path() + ".bak")
+	if err != nil || len(data) == 0 {
+		return nil, false
+	}
+	if err := st.Write(data); err != nil {
+		return nil, false
+	}
+	f, status, _, _ := st.Load()
+	if status != save.Loaded || f == nil {
+		return nil, false
+	}
+	return f, true
+}
+
+// recoveredNoticeText is the title's calm line after a fall-back to the backup ([R7]).
+func recoveredNoticeText(aside, dir string) string {
+	return fmt.Sprintf("Your last save was damaged, so Wildcall opened the one made just before it: "+
+		"you may have lost a minute of play. The damaged file is kept as %s in %s.", filepath.Base(aside), dir)
 }
 
 func (s *Session) logf(format string, args ...any) {
@@ -486,6 +525,7 @@ func (s *Session) BytesOut() int64 { return s.bytesOut }
 func (s *Session) Attach(out Sink) {
 	s.out = out
 	s.greeted = false
+	s.resetPause() // [R7] a new connection never starts paused
 	s.resetPerception()
 	s.havePose = false
 }
@@ -673,6 +713,7 @@ func init() {
 		proto.CForage:       (*Session).msgForage,
 		proto.CCook:         (*Session).msgCook,
 		proto.CDebug:        (*Session).msgDebug,
+		proto.CPause:        (*Session).msgPause, // [R7]
 	}
 }
 
@@ -700,6 +741,7 @@ func (s *Session) hello(h proto.Hello) {
 		s.p.Name = n
 	}
 	s.greeted = true
+	s.resetPause() // [R7]
 	s.resetPerception()
 	s.havePose = false
 	s.feet = s.p.Pos
@@ -802,7 +844,10 @@ func (s *Session) welcome() proto.Welcome {
 func (s *Session) envMsg() proto.EnvMsg {
 	e := s.clock.Env()
 	// [P4 hook] the HUD phase follows the light (Night whenever it is dark).
-	return proto.EnvMsg{Env: e, Phase: env.LightPhase(e).String(), Forecast: s.clock.Forecast(), DayLen: s.clock.DayLen()}
+	m := proto.EnvMsg{Env: e, Phase: env.LightPhase(e).String(), Forecast: s.clock.Forecast(), DayLen: s.clock.DayLen(),
+		Paused: s.pause.on} // [R7]
+	m.WeatherWord = env.SkyWord(e) // [R5 hook] "Clear night", never "Sunny" after dark
+	return m
 }
 
 func trim(s string, n int) string {

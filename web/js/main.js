@@ -14,6 +14,7 @@ import { createStore, adventureIdOf } from './core/store.js';
 import { probeWanted, createProbe } from './core/quality-probe.js';
 import { createInput } from './core/input.js';
 import { createUI } from './core/ui.js';
+import { createPause } from './core/pause.js'; // [R7]
 
 // Load order matters only for ctx.<name> availability inside init(); cross-module calls
 // should happen after 'welcome' or be guarded with optional chaining.
@@ -30,6 +31,7 @@ const MODULES = [
   './viewmodel/index.js',    // ctx.viewmodel  the tool held in the player's hands, with raise/use animations
   './audio/index.js',        // ctx.audio   spatial audio, call synth, ambience, music
   './narrator/index.js',     // ctx.narrator  spoken narration + captions
+  './voices/index.js',       // ctx.voices  the people's recorded voices in dialogue // [voices hook]
   './ui/kit.js',             // ctx.kit     shared UI kit (icons, bird illustrations, widgets)
   './ui/hud/index.js',       // HUD, clue panel, toasts, prompts, quest tracker
   './ui/toolkeys/index.js',  // key hints for the equipment in hand
@@ -105,6 +107,8 @@ async function boot() {
   const input = createInput(bus, state, canvas);
   const net = createNet(bus);
   const ui = createUI(bus, state, input);
+  // [R7] The world holds still while a blocking screen is open (core/pause.js).
+  const pause = createPause({ bus, state, ui, net });
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -135,6 +139,7 @@ async function boot() {
   const ctx = {
     THREE, renderer, scene, camera, canvas,
     bus, net, state, input, ui, store,
+    pause, // [R7] {paused, sync()}
     /** Seconds since boot (monotonic, paused never). */
     time: 0,
     /** Shorthand for the current core.Stats ({} before welcome). */
@@ -197,7 +202,7 @@ async function boot() {
     for (const t of m.trails || []) if (!known.has(t.id)) state.trails.push(t);
     bus.emit('pois', m);
   });
-  net.on('error', (e) => { console.warn('[server]', e.msg); bus.emit('toast', { kind: 'warn', title: e.msg, text: '' }); });
+  net.on('error', (e) => { console.warn('[server]', e.msg); if (ui.isOpen?.('shop') && performance.now() - (state.shopSentAt || 0) < 4000) return; /* [R6 hook] the shop says its own refusals beside its Buy button */ bus.emit('toast', { kind: 'warn', title: e.msg, text: '' }); });
   net.on('toast', (t) => bus.emit('toast', t));
   bus.on('net:close', () => {
     if (state.mode !== 'boot') showConnectionLost();

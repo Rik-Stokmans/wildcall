@@ -14,7 +14,7 @@ import { Pace, CalmCount, otherVoicesText, silentText } from '../soundring/follo
 import { ToastStack, toastSound, cardLines, repSuffix, MAX_TOASTS } from './toasts.js';
 import { trackedQuest, questForMystery, quarryMysteries } from './quest.js';
 import { HintTracker, HINTS, installGuidance } from './hints.js'; // [P1 hook] installGuidance
-import { sightingView } from './sighting.js';
+import { sightingView, peekLine } from './sighting.js'; // [R3 hook] peekLine
 import { hudLevel, toastsVisible } from './visibility.js';
 import { forecastSlots, weatherIconName, forecastIconName, seasonDayText, weatherTitle } from './weather.js';
 import { nextNudge, nudgeTarget, nudgeBearing, nudgeComplete, tutorialActive, TUTORIAL_QUEST } from './nudges.js';
@@ -155,7 +155,7 @@ export default {
     const sightMarksText = el('span', { class: 'hud-marks-text' });
     const sightQuarry = el('span', { class: 'hud-marks-quarry', title: 'The bird your quest is about', hidden: true }, icon('quest', 11));
     const sightMarks = el('div', { class: 'hud-marks', hidden: true }, sightQuarry, sightPips, sightMarksText);
-    const sightIdentify = el('div', { class: 'hud-sight-identify', hidden: true }, keycaps(['T']), el('span', 'Identify'));
+    const sightIdentify = el('div', { class: 'hud-sight-identify', hidden: true }, keycaps(['T']), el('span', 'identify this bird')); // [R2 hook] wording
     const sightMoment = el('div', { class: 'hud-sight-moment', hidden: true, title: 'A moment worth photographing' }, icon('camera', 15));
     sightEl.append(
       el('div', { class: 'hud-sight-top' },
@@ -263,6 +263,7 @@ export default {
         rec.footText = el('span');
         rec.foot = el('div', { class: 'hud-card-follow', hidden: true }, el('kbd', 'Q'), rec.footText);
         rec.footSig = '';
+        rec.tText = el('span'); rec.tLine = el('div', { class: 'hud-card-follow hud-card-t', hidden: true }, el('kbd', 'T'), rec.tText); rec.tSig = ''; // [R2 hook] what T identifies
         // One "Hold F" line at a time, and only until focus has been used a few times.
         const tipOnScreen = [...cards.values()].some((r) => r.showTip && r.n.isConnected);
         rec.showTip = isNew && !tipOnScreen && hints.count('focusUses') < FOCUS_TIP_USES && hints.tipAvailable('focusTip', 6, 'focusTipRetired');
@@ -289,7 +290,7 @@ export default {
           view.quest ? el('div', { class: 'hud-card-quest' }, icon('quest', 11), el('span', view.quest)) : null,
           view.unusual ? el('div', { class: 'hud-card-unusual' }, 'Something unusual…') : null,
           rec.showTip ? el('div', { class: 'hud-card-tip' }, 'Hold F to listen closely') : null,
-          rec.foot);
+          rec.foot, rec.tLine); // [R2 hook]
       }
       return rec;
     }
@@ -370,6 +371,7 @@ export default {
 
     /* ------------------------------------------------------------ observation readout */
     let sightAt = -99, lastBird = 0, chipEls = new Map(), newKeyUntil = 0;
+    let peekOwn = false; // [R3 hook] the sighting card shows only the "right there but hidden" line
     bus.on('net:sighting', (s) => {
       const optic = !!ctx.tools?.raised && (ctx.tools?.active === 'binoculars' || ctx.tools?.active === 'camera');
       const v = sightingView(s, speciesName, (m) => quarrySet().has(m), { optic, light: state.env?.light }); // [integration] light
@@ -391,7 +393,9 @@ export default {
       sightName.hidden = !v.name;
       sightBehavior.textContent = v.behavior;
       sightBehavior.hidden = !v.behavior;
-      sightIdentify.hidden = !v.identify;
+      // [R2 hook] the T cue only when T would name THIS bird (an optic on it); else the card's voice says it
+      const tt = ctx.encounter?.tTarget?.();
+      sightIdentify.hidden = !v.identify || (tt && !(tt.kind === 'bird' && tt.sighting?.bird === s.bird));
       sightIdentify.classList.toggle('pulse', v.pulse);
       sightMarks.hidden = !v.marks.have && !v.quarry;
       if (!sightMarks.hidden) {
@@ -649,6 +653,10 @@ export default {
           rec.foot.hidden = !text;
           rec.n.classList.toggle('sr-pinned', hold);
         }
+        // [R2 hook] say what T will do before it is pressed: "T identify this voice"
+        const tt = mine ? ctx.encounter?.tTarget?.() : null;
+        const tText = tt && tt.kind === 'voice' && tt.clue?.id === id ? (tt.ready ? 'identify this voice' : '') : '';
+        if (rec.tSig !== tText) { rec.tSig = tText; rec.tText.textContent = tText; rec.tLine.hidden = !tText; }
       }
     }
 
@@ -663,6 +671,18 @@ export default {
 
       if (sightAt > -90 && now - sightAt > SIGHT_STALE) { sightEl.hidden = true; sightAt = -99; lastBird = 0; }
       sightEl.classList.toggle('flash', now < newKeyUntil);
+      // [R3 hook] a glassed bird right there but hidden: say so on the card (birds/peekLogic.js)
+      const pk = peekLine(ctx.birds?.peek, sightAt > -90 ? lastBird : 0);
+      if (pk) {
+        if (pk.own && !peekOwn) {
+          peekOwn = true;
+          for (const n of [sightName, sightMarks, sightBehavior, sightIdentify, sightMoment]) n.hidden = true;
+          fill(sightChips); chipEls = new Map(); setRing(sightRing, 0); setRing(sightProgress, 0);
+          sightEl.hidden = false;
+        }
+        if (sightBlocked.textContent !== pk.text) sightBlocked.textContent = pk.text;
+        sightBlocked.hidden = false; sightBlocked.classList.add('hint');
+      } else if (peekOwn) { peekOwn = false; if (sightAt < -90) sightEl.hidden = true; }
 
       const recording = now - recAt < REC_STALE || (ctx.tools?.recording && now - recAt < 4);
       recEl.hidden = !recording;

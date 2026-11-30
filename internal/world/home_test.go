@@ -27,7 +27,7 @@ var pinnedHome = []struct {
 	{"meadow_clearing", "landmark", "Meadow Clearing", false, nil},
 	{"ranger_station", "ranger_station", "Greenhollow Ranger Station", false, nil},
 	{"npc_june", "npc", "June", false, map[string]string{"npc": "june"}},
-	{"old_watchtower", "watchtower", "Old Watchtower", false, nil},
+	{"old_watchtower", "watchtower", "Old Watchtower", false, map[string]string{"unmarked": "1"}}, // [R5] not on the map before it is found
 	{"hidden_pond", "pond", "Hidden Pond", true, nil},
 	{"hide_creek", "hide", "Creek Hide", false, nil},
 	{"viewpoint_lookout", "viewpoint", "Lookout Rock", true, nil},

@@ -16,8 +16,9 @@ Testers: start at [For testers](#for-testers).
 Thank you for playing! Wildcall is an early test build: expect rough edges, and
 please tell me about them.
 
-**1. Download one file** from the [Releases page](https://github.com/Rik-Stokmans/wildcall/releases)
-(the newest release, under *Assets*):
+**1. Get one file**: the one Rik sends you, or, once a release is published, from the
+[Releases page](https://github.com/Rik-Stokmans/wildcall/releases) (the newest release,
+under *Assets*):
 
 | Your computer | File |
 |---|---|
@@ -31,10 +32,11 @@ Apple chip, "Processor: Intel…" means Intel.
 **2. First launch on a Mac.** Open the `.dmg` and drag Wildcall into Applications.
 The app is not notarised by Apple, so macOS stops it the first time:
 
-1. Open Wildcall from Applications. macOS says it cannot check the app: click **Done**
-   (not *Move to Bin*).
+1. Open Wildcall from Applications. macOS says "Apple could not verify Wildcall is free
+   of malware" (or that it "cannot be opened"): click **Done** (not *Move to Bin*).
 2. Open **System Settings → Privacy & Security**, scroll down to the message about
-   Wildcall and click **Open Anyway**, then confirm with your password.
+   Wildcall and click **Open Anyway**, then confirm with your password. (The button
+   only shows for about an hour after step 1; if it is missing, do step 1 again.)
 3. From then on it opens normally.
 
 If macOS ever says the app *is damaged*, run this once in Terminal, then open it again:
@@ -49,9 +51,13 @@ click **More info → Run anyway**. Keep the whole folder together; you can pin
 `Wildcall.exe` to Start or the taskbar.
 
 **3. Play.** Choose *New Adventure*; a name and a world seed are optional. Mara, on
-the cabin porch, starts you off. Your adventure saves itself as you play (and at once
-after an identification, a quest hand-in or a purchase); *Esc* → **Quit to desktop**
-when you are done. Settings, waypoints and the tips you have seen are remembered too.
+the cabin porch, starts you off. A game day lasts 40 real minutes and starts at 06:00;
+the clock stops while a conversation, a reward card or any page (identification, menu,
+journal, map, quests, shop, cabin) is open, so take your time reading. Your adventure saves itself as
+you play (and at once after an identification, a quest hand-in or a purchase). When
+you are done, press *Esc*: the *Field Notes* page opens with **Main menu**,
+**Quit to desktop** and **Resume** at its bottom right. Settings, waypoints and the
+tips you have seen are remembered too.
 
 **Where things live.** Everything stays on your computer; Wildcall never goes online.
 
@@ -70,8 +76,9 @@ save), `photos/`, `store.json` (settings and per-adventure memory), `window.json
   (`engine.log` and any `engine.log.1`, `engine.log.2`).
 
 If Wildcall stops unexpectedly it offers **Restart** and **Open log folder**. If it
-cannot open an old adventure, the title screen says so and keeps the old file safe in
-the save folder; nothing is deleted.
+cannot open your adventure, it opens the save made just before it (`save.json.bak`, at
+most a minute older) and the title screen says so; if that fails too, it starts fresh.
+Either way the damaged file is kept in the save folder; nothing is deleted.
 
 ## Controls
 
@@ -80,17 +87,19 @@ the save folder; nothing is deleted.
 | Move | `W A S D` or the arrow keys |
 | Look around | mouse (click the game if a *Click to look around* note shows) |
 | Run / sprint | hold `Shift` / double-tap `Shift` and hold |
-| Crouch / sit and wait / lie down | `C` or `Ctrl` / `X` / `Z` (move while lying down to crawl) |
+| Crouch / sit and wait / lie down | `C` or `Ctrl` / `X` / `Z` (move while lying down to crawl; press again, or walk, to stand) |
 | Jump, climb a ledge | `Space` |
 | Listen closely | hold `F` |
 | Follow one voice (the sound you are facing) | `Q` (again to let go) |
 | Binoculars / camera / recorder / hands free | `1` / `2` / `3` / `4` or `` ` `` |
 | Raise the tool, zoom, shoot or record | hold right mouse, mouse wheel, left mouse |
 | Identify the bird you are watching | `T` |
-| Interact, talk, pick plants; open the pack | `E` |
+| Interact, talk, pick plants (whatever the *E* prompt on screen says) | `E` |
+| Open the pack | `E` with no prompt on screen, or `I` |
 | Scatter seed mix / jot a field note | `G` / `N` |
 | Journal / map / quests / skills / inventory / collection | `J` / `M` / `L` / `K` / `I` / `O` |
-| Menu (pause) / close a page | `Tab` or `Esc` / `Esc` |
+| Field Notes menu (Main menu, Quit to desktop, Settings) | `Esc` or `Tab` |
+| Close a page | `Esc` (or the key that opened it) |
 | Fullscreen | `F11` (Mac: `Ctrl-Cmd-F`) |
 
 The same list, grouped by tool, is in *Esc → Settings → Controls*.
@@ -121,7 +130,8 @@ three files above; see [`desktop/README.md`](desktop/README.md).
 - **A generated world.** An unbounded landscape grown from a seed — forest, marsh,
   highlands, coast, autumn woods, snowfields — streamed in as you walk. Every world
   has a home valley with your cabin, four characters and the opening quests.
-- **A living ecosystem.** 40 real European bird species with their real habits:
+- **A living ecosystem.** 40 real European bird species with their real habits (23 of
+  them live in the home valley; the others in the regions you open later):
   daily routines, territories, flocks, seasons, shyness. They perch on the actual
   branches of the trees, and in spring they nest where the real species nests.
 - **Sound first.** Spatial audio, focused listening, clues that never name the bird.

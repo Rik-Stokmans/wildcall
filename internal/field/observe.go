@@ -371,7 +371,7 @@ func (w *Watch) observe(c *Context, dt float32, s *sight) WatchResult {
 		}
 		// Where it is: once it is made out on a perch or the ground.
 		if _, ok := ev["habitat"]; !ok && view.Clarity >= glanceClarity && !b.Act.Airborne() {
-			reveal("habitat", c.Terrain.HabitatAt(b.Pos.X, b.Pos.Z).Key())
+			reveal("habitat", core.PerchHabitat(b.Perch, c.Terrain.HabitatAt(b.Pos.X, b.Pos.Z)).Key()) // [R1 hook] where it really sits
 		}
 	}
 

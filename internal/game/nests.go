@@ -224,5 +224,8 @@ func (s *Session) nestScoldLine(h *field.Heard) {
 	if !ok || n.Stage == core.NestOld || n.Pos.DistXZ(s.feet) > scoldNear {
 		return
 	}
+	if !s.sim.NestAlarm(h.Bird) {
+		return // [R1] only while the player is really close to the nest (eco nest alarm; rests at night)
+	}
 	h.Clue.Perch = ScoldLine
 }

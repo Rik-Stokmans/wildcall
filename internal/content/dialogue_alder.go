@@ -53,7 +53,7 @@ func alderHub(c *dctx) []string {
 	case f.documented == 0:
 		l = append(l, "You have names in your journal but no evidence beneath them. A photograph or a recording turns a sighting into a record.")
 	default:
-		docs := fmt.Sprintf("%d of them documented", f.documented)
+		docs := "some of them documented" // [voices hook] no second count, so the line can be recorded
 		switch {
 		case f.documented >= f.species && f.species == 1:
 			docs = "and documented"
@@ -70,7 +70,8 @@ func alderHub(c *dctx) []string {
 		}
 	}
 	if f.rare != nil {
-		l = append(l, fmt.Sprintf("And I hear you logged \"%s\". I should like to see the notes.", f.rare.Title))
+		// [voices hook] no discovery title in the sentence, so it can be recorded once.
+		l = append(l, "And I hear you logged a rare discovery. I should like to see the notes.")
 	}
 	if c.p.Rep[FactionResearch] >= 100 {
 		l = append(l, "Your name is on a good many of my records now. You are, I am afraid, a colleague.")

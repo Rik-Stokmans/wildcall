@@ -5,7 +5,7 @@ import { ICONS, ICON_NAMES, ICON_VOCABULARY, ICON_ALIASES, iconInner, resolveIco
 const vocabulary = Object.values(ICON_VOCABULARY).flatMap((s) => s.split(/\s+/)).filter(Boolean);
 
 test('the pinned vocabulary has every group', () => {
-  assert.deepEqual(Object.keys(ICON_VOCABULARY), ['tools', 'disciplines', 'progression', 'nature', 'weather', 'ui', 'poi']);
+  assert.deepEqual(Object.keys(ICON_VOCABULARY), ['tools', 'disciplines', 'progression', 'nature', 'weather', 'ui', 'poi', 'gear', 'larder']);
   assert.ok(vocabulary.length >= 85, `vocabulary too small: ${vocabulary.length}`);
   assert.equal(new Set(vocabulary).size, vocabulary.length, 'vocabulary has duplicates');
 });
@@ -58,4 +58,12 @@ test('svgMarkup is a complete themed svg', () => {
 test('the cog has eight even teeth', () => {
   const d = /d="([^"]+)"/.exec(ICONS.settings)[1];
   assert.equal(d.split('L').length, 32); // 8 teeth x 4 points
+});
+
+test('[R6] the engine icon names resolve to a glyph that shows what they mean', () => {
+  // The friend saw a house on the Bag of Flour, a star on the honey, a camera on the tripod.
+  for (const n of ['flour', 'honey', 'tripod', 'scope', 'boot', 'gauge', 'stool', 'grain', 'berry', 'nut', 'mushroom', 'flower', 'cup', 'bottle', 'bowl', 'bread', 'pie', 'pot', 'jar']) {
+    assert.equal(resolveIcon(n), n, n);
+  }
+  assert.equal(resolveIcon('rep'), 'reputation'); // game/standing.go reputation toasts
 });

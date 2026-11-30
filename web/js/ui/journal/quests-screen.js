@@ -4,7 +4,7 @@
 import { el, fill, icon, button, progressBar, itemCard, confirmDialog } from '../kit.js';
 import {
   questTabs, groupByCategory, objectiveRows, questProgress, giverName, turnInText, availableText, rewardLines, readyToTurnIn, categoryInfo,
-  objectiveConditions, requirementRows, lockedQuests, suggestedQuest,
+  objectiveConditions, requirementRows, lockedQuests, suggestedQuest, laterView,
 } from './quest-logic.js';
 import { formatDay, plural } from './format.js';
 import { screenRoot, sheet, emptyNote, chip, sectionTitle, keepScroll, uiSound } from './widgets.js';
@@ -19,7 +19,8 @@ export function createQuestScreen(ctx) {
   const root = screenRoot(ctx, 'quests');
   const frame = sheet(ctx, 'quests', { title: 'Quest Log', subtitle: '', ico: 'quest', className: 'jr-quests' });
   root.appendChild(frame.panel);
-  const st = { tab: 'active', sel: null };
+  // later: the quiet "Later" disclosure (quests not yet open) is folded away until asked.
+  const st = { tab: 'active', sel: null, later: false };
   let isOpen = false;
 
   function render() {
@@ -30,7 +31,10 @@ export function createQuestScreen(ctx) {
     const list = tabs[st.tab];
     // Quests in sight but still gated by rank or reputation (shown under Available).
     const locked = st.tab === 'available' ? lockedQuests(Object.values(ctx.state.quests), profile, { ranks: ctx.state.ranks, quests: ctx.state.quests }) : [];
-    const all = [...list, ...locked];
+    // [R4] A beginner sees only what can be started now: the quests not yet open sit
+    // behind one folded "Later" line with a count, and only open when asked.
+    const later = laterView(locked, st.later);
+    const all = [...list, ...later.rows];
     // One quest is marked "Suggested": the next step when the player wonders what now.
     st.suggested = suggestedQuest(profile.quests);
     if (!all.some((e) => e.def.id === st.sel)) st.sel = (all.some((e) => e.def.id === st.suggested) ? st.suggested : all[0]?.def.id) || null;
@@ -49,10 +53,15 @@ export function createQuestScreen(ctx) {
         groups.length ? groups.map((g) => el('div', { class: 'jr-group' },
           el('div', { class: 'jr-qcat' }, icon(g.icon, 16), el('span', g.label), el('small', String(g.entries.length))),
           g.entries.map((e) => questRow(e))))
-          : (locked.length ? null : emptyNote(emptyText(st.tab), 'quest')),
-        locked.length ? el('div', { class: 'jr-group jr-group-locked' },
-          el('div', { class: 'jr-qcat' }, icon('lock', 16), el('span', 'Not yet open'), el('small', String(locked.length))),
-          locked.map((e) => questRow(e))) : null),
+          : emptyNote(emptyText(st.tab), 'quest'),
+        later.count ? el('div', { class: 'jr-group jr-group-locked' },
+          el('button', {
+            type: 'button', class: 'jr-qcat jr-later-toggle', 'aria-expanded': String(later.open),
+            title: later.open ? 'Fold these away' : 'Quests that open as you earn rank and trust',
+            style: { width: '100%', background: 'none', border: '0', cursor: 'pointer', font: 'inherit', color: 'inherit', textAlign: 'left', opacity: later.open ? '1' : '.72' },
+            onclick: () => { st.later = !st.later; if (!st.later && locked.some((e) => e.def.id === st.sel)) st.sel = null; uiSound(ctx, 'click'); render(); },
+          }, icon(later.open ? 'lock' : 'forward', 14), el('span', later.label), el('small', String(later.count))),
+          later.rows.map((e) => questRow(e))) : null),
       el('div', { class: 'jr-qdetail', 'data-scroll': 'qdetail' }, entry ? questDetail(entry) : emptyNote('Choose a quest to read its details.', 'journal')));
     restore();
   }

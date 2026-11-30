@@ -17,11 +17,15 @@ import {
   GROUND_RES, GROUND_TEXEL, LATTICE_BIAS, FADE_START, FADE_END,
   groundOrigin, allocGroundPlanes, fillGroundRows, createCanopyCache, ringLayout, ringHole, ringPatches,
   MAX_GAPS, blurStyle,
+  OPTIC_GAPS, LENS, lensParams, opticGaps, // [R3]
 } from './groundField.js';
+import { isAirborneAct } from '../birds/constants.js';
 import { groundQualityOf } from './constants.js';
 import { tuftGeometry, flowerGeometry, fernGeometry } from './groundModels.js';
 
 const ROWS_PER_FRAME = 16;
+/** [R3] Debug / paired before-after checks: { off: true } switches the optic's lens cone and sight lines off. */
+export const GROUND_OPTIC_DEBUG = { off: false };
 const REFRESH_SECONDS = 0.5;
 /** Zoom from which the ground-cover rings widen (binoculars and long lenses). */
 const ZOOM_AT = [2.5, 3.5];
@@ -102,6 +106,14 @@ uniform float uBoost;     // density multiplier (a coarser lattice keeps the sam
 uniform vec4 uGaps[${MAX_GAPS}];  // ground birds, ground nests, the player's feet: (x, z, radius scale, height kept)
 uniform float uGapY[${MAX_GAPS}]; // the point the camera must see over the plants (bird body), or -1e4
 uniform int uGapN;
+// [R3] a raised optic: sight lines to where the lens points and to birds in its field
+// (groundField.js opticGaps), and the lens cone (lensParams): dx, dz, ray slope, reach
+// (0 = no optic); uLensW = lateral growth per metre.
+uniform vec4 uOGaps[${OPTIC_GAPS}];
+uniform float uOGapY[${OPTIC_GAPS}];
+uniform int uOGapN;
+uniform vec4 uLens;
+uniform float uLensW;
 varying vec3 vTrans;
 varying vec3 vShape;      // per-layer shape data for the fragment shader (cut-outs)
 
@@ -181,26 +193,48 @@ float gapShrink(vec2 p) {
 // the cone are clipped too): the bird is never hidden by the grass in front of it.
 // The cone is always seen end-on, so it reads as the bird standing in a little dip.
 // Returns the height above the ground gy allowed at q (1e4 = no limit).
+float sightCapOne(vec2 q, float gy, vec2 target, float by) {
+  if (by < -1000.0) return 1e4;
+  vec2 cd = target - cameraPosition.xz;
+  float D = length(cd);
+  if (D < 1.0) return 1e4;
+  vec2 dir = cd / D;
+  vec2 rel = q - cameraPosition.xz;
+  float t = dot(rel, dir) / D;
+  float lat = abs(rel.x * dir.y - rel.y * dir.x);
+  float w = 0.12 + 0.38 * t;
+  if (t > 0.0 && t < 1.08 && lat < w) {
+    float allow = max(0.0, mix(cameraPosition.y, by, min(t, 1.0)) - 0.05 - gy);
+    return mix(allow, 1e4, smoothstep(w * 0.6, w, lat));
+  }
+  return 1e4;
+}
 float sightCap(vec2 q, float gy) {
   float cap = 1e4;
   for (int i = 0; i < ${MAX_GAPS}; i++) {
     if (i >= uGapN) break;
-    float by = uGapY[i];
-    if (by < -1000.0) continue;
-    vec2 cd = uGaps[i].xy - cameraPosition.xz;
-    float D = length(cd);
-    if (D < 1.0) continue;
-    vec2 dir = cd / D;
-    vec2 rel = q - cameraPosition.xz;
-    float t = dot(rel, dir) / D;
-    float lat = abs(rel.x * dir.y - rel.y * dir.x);
-    float w = 0.12 + 0.38 * t;
-    if (t > 0.0 && t < 1.08 && lat < w) {
-      float allow = max(0.0, mix(cameraPosition.y, by, min(t, 1.0)) - 0.05 - gy);
-      cap = min(cap, mix(allow, 1e4, smoothstep(w * 0.6, w, lat)));
-    }
+    cap = min(cap, sightCapOne(q, gy, uGaps[i].xy, uGapY[i]));
+  }
+  for (int i = 0; i < ${OPTIC_GAPS}; i++) { // [R3] the raised optic's sight lines
+    if (i >= uOGapN) break;
+    cap = min(cap, sightCapOne(q, gy, uOGaps[i].xy, uOGapY[i]));
   }
   return cap;
+}
+// [R3] The lens cone (mirrors groundField.js lensCap): for the first few metres in front
+// of a raised optic no plant rises above a ray a little under the view centre, so the
+// glass never fills with magnified blades. Returns the height above gy allowed at q.
+float lensCap(vec2 q, float gy) {
+  if (uLens.w <= 0.0) return 1e4;
+  vec2 rel = q - cameraPosition.xz;
+  float t = dot(rel, uLens.xy);
+  if (t <= -0.3 || t >= uLens.w) return 1e4;
+  float lat = abs(rel.x * uLens.y - rel.y * uLens.x);
+  float w = ${LENS.pad.toFixed(3)} + max(t, 0.0) * uLensW;
+  if (lat >= w) return 1e4;
+  float allow = max(0.0, cameraPosition.y + max(t, 0.0) * uLens.z - gy);
+  float soft = max(smoothstep(w * 0.7, w, lat), smoothstep(uLens.w * 0.6, uLens.w, t));
+  return mix(allow, 1e4, soft);
 }
 
 float windGust(vec2 p) {
@@ -245,7 +279,8 @@ vShape = vec3(0.0);
       H = mix(H, reedH, stand);
       H = mix(H, (0.5 + 0.4 * rr) * (0.35 + 0.65 * grow), sandy);   // marram
       H *= 1.0 - 0.45 * st.w;                                         // frosted tufts
-      bool gapped = d < ${GAP_RANGE_GLSL} && uGapN > 0;
+      bool gapped = d < ${GAP_RANGE_GLSL} && (uGapN > 0 || uOGapN > 0);
+      bool lensed = uLens.w > 0.0 && d < uLens.w + 3.0; // [R3]
       if (gapped) H *= gapShrink(p);
       // Through optics distances shrink by the zoom: blades are sized for how big they
       // look, not how far they are, so far grass stays fine instead of saw-toothed.
@@ -275,6 +310,7 @@ vShape = vec3(0.0);
       float y = H * v * (1.0 - 0.32 * bl * bl);
       vec2 xz = p + off + across * side * w * (1.0 - 0.85 * v) + lean * H * v * v;
       if (gapped) y = min(y, sightCap(xz, gy - 0.07));
+      if (lensed) y = min(y, lensCap(xz, gy - 0.07)); // [R3]
       gPos = vec3(xz.x, gy - 0.07 + y, xz.y) - modelMatrix[3].xyz;
       gNrm = normalize(gNormal(aux) + vec3(fdir.x, 0.0, fdir.y) * 0.2 * v);
 
@@ -351,7 +387,8 @@ vShape = vec3(0.0);
       float R = (0.04 + 0.025 * fr) * widen * grow;
       // The head sits on the stalk and tilts towards the camera: keep its top (not just
       // the stalk) under a ground bird's sight line.
-      if (d < ${GAP_RANGE_GLSL} && uGapN > 0) { Hs *= gapShrink(base); Hs = min(Hs, max(0.0, sightCap(base, gy - 0.05) - R * 1.2)); }
+      if (d < ${GAP_RANGE_GLSL} && (uGapN > 0 || uOGapN > 0)) { Hs *= gapShrink(base); Hs = min(Hs, max(0.0, sightCap(base, gy - 0.05) - R * 1.2)); }
+      if (uLens.w > 0.0 && d < uLens.w + 3.0) Hs = min(Hs, max(0.0, lensCap(base, gy - 0.05) - R * 1.2)); // [R3]
       float gust = windGust(base);
       vec2 lean = uWindDir * (uWind * (0.15 + 0.6 * gust) + 0.05 * sin(uTime * 2.1 + ph + f)) + vec2(cos(ph * 3.0 + f), sin(ph * 3.0 + f)) * 0.12;
       vec2 top = base + lean * Hs;
@@ -427,7 +464,8 @@ vShape = vec3(0.0);
       float halfW = len * mix(0.2, 0.34, heath) * pow(sin(3.1415927 * min(v * 1.08, 1.0)), 0.6) * max(1.0, d / uZoom * 0.05);
       vec2 xz = p + dir * len * v * 0.95 + across * position.x * 2.0 * halfW + uWindDir * sway * len * v * v;
       // Fronds over a ground bird bow down to the ground there.
-      if (d < ${GAP_RANGE_GLSL} && uGapN > 0) rise = min(rise * gapShrink(xz), sightCap(xz, gy - 0.04));
+      if (d < ${GAP_RANGE_GLSL} && (uGapN > 0 || uOGapN > 0)) rise = min(rise * gapShrink(xz), sightCap(xz, gy - 0.04));
+      if (uLens.w > 0.0 && d < uLens.w + 3.0) rise = min(rise, lensCap(xz, gy - 0.04)); // [R3]
       gPos = vec3(xz.x, gy - 0.04 + rise - abs(position.x) * halfW * 0.5, xz.y) - modelMatrix[3].xyz;
       gNrm = normalize(gNormal(aux) + vec3(dir.x, 0.0, dir.y) * 0.35 * (v - 0.4));
       vec3 green = mix(pow(vec3(0.27, 0.47, 0.17), vec3(2.2)), root, 0.25);
@@ -566,11 +604,59 @@ export function createGroundCover(parent, { store, canopyAt, quality, uniforms =
     uGaps: { value: Array.from({ length: MAX_GAPS }, () => new THREE.Vector4(1e9, 1e9, 1, 1)) },
     uGapY: { value: new Float32Array(MAX_GAPS).fill(-1e4) },
     uGapN: { value: 0 },
+    // [R3] a raised optic
+    uOGaps: { value: Array.from({ length: OPTIC_GAPS }, () => new THREE.Vector4(1e9, 1e9, 1, 1)) },
+    uOGapY: { value: new Float32Array(OPTIC_GAPS).fill(-1e4) },
+    uOGapN: { value: 0 },
+    uLens: { value: new THREE.Vector4(0, -1, 0, 0) },
+    uLensW: { value: 0.5 },
   };
   const gapData = new Float32Array(MAX_GAPS * 4);
   const gapY = new Float32Array(MAX_GAPS);
   /** (out: Float32Array, cam) => count — see collectGaps; set by the world. */
   let gapSource = null;
+  /** [R3] () => ctx (camera, tools, birds): the raised optic's lens cone and sight lines. */
+  let opticSource = null;
+  const lens = { on: false, dx: 0, dz: -1, slope: 0, reach: 0, spread: 0.5 };
+  const oGapData = new Float32Array(OPTIC_GAPS * 4);
+  const oGapY = new Float32Array(OPTIC_GAPS);
+  const oFwd = new THREE.Vector3();
+  const oPos = new THREE.Vector3();
+  const OPTIC_TOOLS = new Set(['binoculars', 'camera', 'scope']);
+  /** Diagnostics / tests: the lens cone in use and the optic sight lines. */
+  const opticDiag = { lens, gaps: 0 };
+  const heightOf = (x, z) => store.heightAt(x, z);
+  function updateOptic(heightAt) {
+    let c = null;
+    try { c = opticSource?.() || null; } catch { c = null; }
+    const cam = c?.camera, tl = c?.tools;
+    const raised = !GROUND_OPTIC_DEBUG.off && !!(cam && tl && tl.raised && OPTIC_TOOLS.has(tl.active));
+    if (!raised) {
+      lens.on = false;
+      shared.uLens.value.w = 0; shared.uOGapN.value = 0; opticDiag.gaps = 0;
+      return;
+    }
+    cam.updateMatrixWorld();
+    oPos.setFromMatrixPosition(cam.matrixWorld);
+    oFwd.set(0, 0, -1).transformDirection(cam.matrixWorld);
+    const focus = Number(tl.focusDistance) || 0;
+    lensParams(lens, oFwd, cam.fov, cam.aspect, focus);
+    if (lens.on) {
+      shared.uLens.value.set(lens.dx, lens.dz, lens.slope, lens.reach);
+      shared.uLensW.value = lens.spread;
+    } else shared.uLens.value.w = 0;
+    // The field's half-diagonal (a little generous): birds anywhere in the glass.
+    const halfV = (cam.fov * Math.PI) / 360;
+    const diag = Math.atan(Math.tan(halfV) * Math.hypot(1, cam.aspect || 1)) * 1.1;
+    let n = 0;
+    try {
+      n = opticGaps(oGapData, oGapY, oPos, oFwd, Math.cos(diag), c.birds?.list?.() || null, isAirborneAct, heightAt, focus);
+    } catch { n = 0; }
+    const g = shared.uOGaps.value, gy = shared.uOGapY.value;
+    for (let i = 0; i < n; i++) { g[i].set(oGapData[i * 4], oGapData[i * 4 + 1], oGapData[i * 4 + 2], oGapData[i * 4 + 3]); gy[i] = oGapY[i]; }
+    shared.uOGapN.value = n;
+    opticDiag.gaps = n;
+  }
   let gapT = 0;
   /** (x, z) => 0..1 kept-short ground, or null (from the POIs). */
   let mowAt = null;
@@ -811,9 +897,14 @@ export function createGroundCover(parent, { store, canopyAt, quality, uniforms =
         }
         shared.uGapN.value = n;
       }
+      updateOptic(heightOf); // [R3] every frame: the lens follows the view
       refresh(dt, cam.x, cam.z);
       place(cam.x, cam.z);
     },
+    /** [R3] () => ctx: while binoculars or the camera are raised, a clean view through them. */
+    setOpticSource(fn) { opticSource = typeof fn === 'function' ? fn : null; },
+    /** [R3] Diagnostics: { lens: {on, dx, dz, slope, reach, spread}, gaps: optic sight lines }. */
+    get optic() { return opticDiag; },
     /** Uniforms the terrain shader shares (the seasonal grass tint). */
     sharedUniforms: { uGrassTint: shared.uGrassTint, uTime: shared.uTime, uWind: shared.uWind, uWet: shared.uWet, uWindDir: shared.uWindDir },
     /** Diagnostics: the current gaps [{x, z, scale, keep, y}]. */

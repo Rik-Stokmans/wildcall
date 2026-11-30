@@ -34,9 +34,19 @@ export function turnInFor(def, npcs) {
  * (authored, non-hidden) places. Generated places (ids with '@') are found by walking.
  */
 export function isHomePlace(poi, home) {
-  if (!poi || poi.hidden || !HOME_PLACE_KINDS.has(poi.kind) || !poi.pos || String(poi.id).includes('@')) return false;
+  if (!poi || poi.hidden || isUnmarked(poi) || !HOME_PLACE_KINDS.has(poi.kind) || !poi.pos || String(poi.id).includes('@')) return false;
   const hx = home?.x ?? 0, hz = home?.z ?? 0;
   return Math.hypot(poi.pos.x - hx, poi.pos.z - hz) <= HOME_RADIUS;
+}
+
+/**
+ * [R5] A place the story asks the player to find (the Old Watchtower: "look for a
+ * roofline above the trees"): POI data `unmarked`. Never on the map, and never a quest
+ * pin, before it is discovered.
+ */
+export function isUnmarked(poi) {
+  const v = poi?.data?.unmarked;
+  return v === '1' || v === 'true' || v === true;
 }
 
 /** NPC ids that give at least one quest (people, not birds: always on the map). */
@@ -133,7 +143,7 @@ export function buildMarkers({ locations, pois, npcs, flags, quests, questStates
         const loc = discovered[obj.target];
         const poi = poiList.get(obj.target);
         if (loc?.pos) pos = loc.pos;
-        else if (poi && !poi.hidden && (homePlaces.has(poi.id) || isExplored?.(poi.pos.x, poi.pos.z))) pos = poi.pos;
+        else if (poi && !poi.hidden && !isUnmarked(poi) && (homePlaces.has(poi.id) || isExplored?.(poi.pos.x, poi.pos.z))) pos = poi.pos;
       } else {
         const p = npcPos.get(obj.target);
         if (p && (marked.has(obj.target) || isExplored?.(p.x, p.z))) pos = p;
@@ -177,16 +187,26 @@ export function quietLabels(items, { charW = 6.8, pad = 30, h = 18, icon = 13 } 
   const rank = (it) => LABEL_PRIORITY[it.unvisited ? 'unvisited' : it.type] ?? 9;
   const sorted = [...items].sort((a, b) => rank(a) - rank(b));
   const icons = items.map((it) => ({ key: it.key, x0: it.x - icon, x1: it.x + icon, y0: it.y - icon, y1: it.y + icon }));
-  const boxes = [], quiet = new Set();
+  const boxes = [], quiet = new Set(), left = new Set();
   const hit = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
   for (const it of sorted) {
     const w = pad + String(it.label || '').length * charW;
     const box = { x0: it.x + icon - 2, x1: it.x + w, y0: it.y - h / 2, y1: it.y + h / 2 };
     // icons sharing this marker's spot (Mara on the cabin porch) do not block its label
-    const blocks = (b) => b.key !== it.key && Math.abs(b.x0 + icon - it.x) + Math.abs(b.y0 + icon - it.y) > icon && hit(box, b);
     // a quest label (where to go next) is placed first and only ever yields to another label
-    if (boxes.some((b) => hit(box, b)) || (it.type !== 'quest' && icons.some(blocks))) { quiet.add(it.key); continue; }
+    const blocked = (bx) => boxes.some((b) => hit(bx, b)) || (it.type !== 'quest' && icons.some((b) => b.key !== it.key && Math.abs(b.x0 + icon - it.x) + Math.abs(b.y0 + icon - it.y) > icon && hit(bx, b)));
+    if (blocked(box)) {
+      // [INT] round 8: Professor Alder's pin sat unlabelled beside Creekside. A label
+      // with no room on the right tries the left of its icon before it goes quiet.
+      // Not for a person whose spot a stronger marker already names (Mara on the cabin
+      // porch: the cabin's label reads "Naturalist Cabin · Mara").
+      const apart = !items.some((o) => o.key !== it.key && rank(o) < rank(it) && Math.abs(o.x - it.x) + Math.abs(o.y - it.y) <= icon);
+      const lbox = { x0: it.x - w, x1: it.x - icon + 2, y0: box.y0, y1: box.y1 };
+      if (it.type === 'npc' && apart && !blocked(lbox)) { boxes.push(lbox); left.add(it.key); continue; }
+      quiet.add(it.key); continue;
+    }
     boxes.push(box);
   }
+  quiet.left = left; // [INT] keys whose label is drawn to the left of the icon
   return quiet;
 }

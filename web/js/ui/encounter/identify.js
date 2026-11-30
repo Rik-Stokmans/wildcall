@@ -7,14 +7,21 @@ import { el, fill, button, ico, sound, speciesArt, isIdentified, screenFrame, wa
 import { createGuide } from './guide.js';
 import {
   evidenceRows, evidenceCount, revealKeys, orderCandidates, confidenceTone, confidenceNote, sketchSpecies,
-  resultView, nearestPlace, CERTAIN_CONFIDENCE,
+  resultView, nearestPlace, CERTAIN_CONFIDENCE, subjectLine,
 } from './logic.js';
 
 const SUBMIT_TIMEOUT_MS = 8000;
 
+/** [R2] "Heard once", "Heard on 3 occasions · seen once" (encounters, not calls). */
+function timesLine(h, s) {
+  const parts = [h ? (h === 1 ? 'heard once' : `heard on ${h} occasions`) : '', s ? (s === 1 ? 'seen once' : `seen ${s} times`) : ''].filter(Boolean);
+  const t = parts.join(' · ') || 'noticed';
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 export function createIdentify(ctx) {
   const { state, net, bus, ui } = ctx;
-  const S = { id: '', fallback: null, selected: '', tab: 'candidates', result: null, sighting: null, submitting: false };
+  const S = { id: '', fallback: null, selected: '', tab: 'candidates', result: null, sighting: null, submitting: false, subject: null };
   let submitTimer = 0;
 
   const frame = screenFrame({
@@ -84,10 +91,13 @@ export function createIdentify(ctx) {
         el('div', { class: 'enc-sketch-art' }, art, c.live ? el('span', { class: 'enc-live', title: 'Still in view' }, 'in view') : null),
         el('div', { class: 'enc-sketch-info' },
         el('div', { class: 'enc-sketch-label' }, m.label || 'Unknown bird'),
+        // [R2] a pencilled guess: heard, unconfirmed, not a species yet
+        m.pencil ? el('div', { class: 'enc-sketch-pencil', title: 'Pencilled in: it does not count as a species until a good look or a proper listen confirms it' },
+          ico('note', 14), `Heard, unconfirmed: ${state.speciesById[m.pencil]?.name || 'your guess'}?`) : null,
         el('div', { class: 'enc-sketch-meta' },
           where ? el('div', {}, ico('pin', 14), `Noticed ${where}`) : null,
           when ? el('div', {}, ico('dawn', 14), when) : null,
-          el('div', {}, ico('ear', 14), `Heard ${m.heard | 0}×`, ' · ', ico('eye', 14), `Seen ${m.seen | 0}×`),
+          el('div', {}, ico((m.seen | 0) ? 'eye' : 'ear', 14), timesLine(m.heard | 0, m.seen | 0)), // [R2] encounters, not calls
           m.photos?.length || m.recs?.length ? el('div', {}, ico('camera', 14), `${m.photos?.length | 0} photo${m.photos?.length === 1 ? '' : 's'}`, ' · ', ico('recorder', 14), `${m.recs?.length | 0} recording${m.recs?.length === 1 ? '' : 's'}`) : null))),
       el('div', { class: 'enc-evidence' },
         el('div', { class: 'enc-evidence-head' }, el('h4', {}, 'What I have noted'), el('span', { class: 'enc-count' }, `${n} / 11`)),
@@ -147,11 +157,12 @@ export function createIdentify(ctx) {
     render();
   }
 
-  function submit() {
+  function submit(pencil = false) {
     if (!S.selected || S.submitting) return;
     S.submitting = true;
     sound(ctx, 'click');
-    net.send('identify', { mystery: S.id, species: S.selected });
+    // [R2] pencil: the player insists on a guess the engine called thin.
+    net.send('identify', pencil ? { mystery: S.id, species: S.selected, pencil: true } : { mystery: S.id, species: S.selected });
     clearTimeout(submitTimer);
     submitTimer = setTimeout(() => { if (S.submitting) { S.submitting = false; render(); } }, SUBMIT_TIMEOUT_MS);
     render();
@@ -163,7 +174,7 @@ export function createIdentify(ctx) {
       el('div', { class: 'enc-foot-hint' }, name ? `Your pick: ${name}` : 'Pick a species from the candidates or the field guide.'),
       el('div', { class: 'enc-foot-actions' },
         button('Keep observing', { variant: 'secondary', icon: 'eye', onClick: closeScreen }),
-        button(S.submitting ? 'Checking your notes…' : 'Submit identification', { variant: 'primary', icon: 'check', disabled: !c || !S.selected || S.submitting, onClick: submit })));
+        button(S.submitting ? 'Checking your notes…' : 'Submit identification', { variant: 'primary', icon: 'check', disabled: !c || !S.selected || S.submitting, onClick: () => submit(false) })));
   }
 
   /* ---------------------------------------------------------------- result */
@@ -175,10 +186,11 @@ export function createIdentify(ctx) {
     const v = resultView(r, { speciesById: state.speciesById, evidence: c?.evidence });
     const sp = v.species ? state.speciesById[v.species] : null;
     const done = v.added;
+    const thin = v.kind === 'thin', pencilled = v.kind === 'pencilled';
     const art = sp ? speciesArt(sp, { size: 190, identified: true, background: true }) : null;
     const sparks = v.kind === 'certain' ? el('div', { class: 'enc-sparks', 'aria-hidden': 'true' }, Array.from({ length: 14 }, (_, i) => el('span', { style: { '--i': i } }))) : null;
     fill(resultLayer, el('div', { class: `enc-result tone-${v.tone}` },
-      art ? el('div', { class: 'enc-result-art' }, art, sparks) : el('div', { class: 'enc-result-icon' }, ico(v.kind === 'insufficient' ? 'note' : 'leaf', 44)),
+      art ? el('div', { class: 'enc-result-art' }, art, sparks) : el('div', { class: 'enc-result-icon' }, ico(v.kind === 'insufficient' || thin || pencilled ? 'note' : 'leaf', 44)),
       el('div', { class: 'enc-result-text' },
         el('div', { class: 'enc-result-title' }, v.title),
         v.lead ? el('div', { class: v.kind === 'certain' || v.kind === 'probable' ? 'enc-result-name' : 'enc-result-lead' }, v.lead) : null,
@@ -187,10 +199,16 @@ export function createIdentify(ctx) {
         v.lines.length ? el('ul', { class: 'enc-result-lines' }, v.lines.map((l) => el('li', {}, l))) : null,
         done ? el('div', { class: 'enc-result-badges' },
           v.xp ? el('span', { class: 'enc-pill xp' }, ico('xp', 16), `+${v.xp} XP`) : null,
-          el('span', { class: 'enc-pill' }, ico('journal', 16), v.kind === 'certain' ? 'Added to your journal' : 'Noted as probable')) : null,
+          el('span', { class: 'enc-pill' }, ico('journal', 16), 'Added to your journal')) : null, // [R2] "probable" is said once, in the text
+        pencilled ? el('div', { class: 'enc-result-badges' },
+          v.xp ? el('span', { class: 'enc-pill xp' }, ico('xp', 16), `+${v.xp} XP`) : null,
+          el('span', { class: 'enc-pill' }, ico('note', 16), 'Pencilled in your journal')) : null,
         el('div', { class: 'enc-result-actions' },
           done ? button('Open my journal', { variant: 'secondary', icon: 'journal', onClick: () => { sound(ctx, 'page'); ui.open('journal', { section: 'species', species: v.species }); } }) : null,
-          button(done ? 'Continue' : 'Back to my notes', { variant: 'primary', onClick: () => dismissResult(done) })))));
+          // [R2] thin: keep observing (the calm default), or pencil the guess in anyway
+          thin ? button(`Pencil in "${state.speciesById[v.pencil]?.name || 'it'}?"`, { variant: 'secondary', icon: 'note', onClick: () => { S.result = null; submit(true); } }) : null,
+          thin ? button('Keep observing', { variant: 'primary', icon: 'eye', onClick: () => dismissResult(true) })
+            : button(done || pencilled ? 'Continue' : 'Back to my notes', { variant: 'primary', onClick: () => dismissResult(done || pencilled) })))));
   }
 
   function dismissResult(close) {
@@ -210,7 +228,8 @@ export function createIdentify(ctx) {
   function render() {
     const c = current();
     const evidenceNow = c?.evidence || {};
-    frame.setTitle('Identification', c ? `${c.m.label || 'Unknown bird'} · what you have noted` : 'What you have noted, and what it could be');
+    // [R2] the subject in the player's terms: the voice followed, the bird in the binoculars
+    frame.setTitle('Identification', c ? subjectLine(S.subject, c.m) : 'What you have noted, and what it could be');
     renderLeft(c);
     renderCandidates(c);
     guide.set({ profile: state.profile, evidence: evidenceNow, wrong: c?.wrong || [], selected: S.selected });
@@ -237,7 +256,7 @@ export function createIdentify(ctx) {
     S.result = r;
     // A guess that did not fit is crossed off: do not leave it picked and submittable.
     if (r.outcome === 'wrong' && S.selected === r.guess) S.selected = '';
-    sound(ctx, r.outcome === 'certain' ? 'discover' : r.outcome === 'probable' ? 'reward' : 'page');
+    sound(ctx, r.outcome === 'certain' ? 'discover' : r.outcome === 'probable' || r.outcome === 'pencilled' ? 'reward' : 'page');
     render();
   });
 
@@ -252,6 +271,10 @@ export function createIdentify(ctx) {
       const id = typeof hint === 'string' ? hint : hint?.id || data?.sighting?.mystery || '';
       if (id !== S.id) { S.selected = ''; S.tab = 'candidates'; guide.reset(); }
       S.id = id;
+      S.subject = data?.subject || null;
+      // [R2] a pencilled guess is the natural pick to confirm or change
+      const pm = (state.profile?.journal?.mysteries || []).find((x) => x.id === id);
+      if (!S.selected && pm?.pencil) S.selected = pm.pencil;
       S.fallback = hint && typeof hint === 'object' ? hint : null;
       S.sighting = data?.sighting?.mystery === id ? data.sighting : null;
       S.result = null; S.submitting = false;

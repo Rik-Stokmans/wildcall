@@ -378,12 +378,29 @@ export function resultView(r, ctx = {}) {
         xp: r.xp | 0, added: true, species: r.species,
       };
     case 'probable':
+      // [R2] Said once: the engine no longer sends its own "logged as probable" note,
+      // and any note that repeats this line is dropped.
       return {
         kind: 'probable', tone: 'hope', title: 'Probable identification',
         lead: `${nameOf(r.species) || 'Your guess'} (${r.confidence | 0}% sure)`,
-        lines: [...(feedback ? [feedback] : []),
-          'Noted in your journal as probable. A clearer look, a photograph or a recording of it would confirm it.', ...notes],
+        lines: dedupeLines([...(feedback ? [feedback] : []),
+          'Noted in your journal as probable. A clearer look, a photograph or a recording of it would confirm it.', ...notes.filter((n) => !/probable/i.test(n))]),
         xp: r.xp | 0, added: true, species: r.species,
+      };
+    case 'thin':
+      // [R2] A guess is not a species: say what would help, offer the pencil.
+      return {
+        kind: 'thin', tone: 'gentle', title: 'Not sure enough to name it yet',
+        lead: feedback || 'A little more would settle it: listen longer (hold F), or get a look at it.',
+        lines: [`You can pencil in "${nameOf(r.guess) || 'your guess'}?" for now. It is kept as heard, unconfirmed, and becomes a real identification once you have a good look or a proper listen.`],
+        xp: 0, added: false, species: '', pencil: r.guess || '',
+      };
+    case 'pencilled':
+      return {
+        kind: 'pencilled', tone: 'hope', title: 'Pencilled in',
+        lead: `Heard, unconfirmed: ${nameOf(r.guess) || 'your guess'}?`,
+        lines: ['It does not count as a species yet. ' + (feedback || 'A good look or a proper listen will confirm it.')],
+        xp: r.xp | 0, added: false, species: '', pencilled: true,
       };
     case 'wrong': {
       const guess = nameOf(r.guess);
@@ -412,6 +429,11 @@ export function resultView(r, ctx = {}) {
   }
 }
 
+function dedupeLines(lines) {
+  const seen = new Set();
+  return lines.filter((l) => { const k = lower(l); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+}
+
 /* ------------------------------------------------------------ identify by ear */
 
 /** Evidence keys a voice needs before T opens identification for it (server MinEvidence). */
@@ -433,6 +455,95 @@ export function earTarget(clue, mysteries) {
   const m = clue.mystery ? (mysteries || []).find((x) => x && x.id === clue.mystery) : null;
   if (m && evidenceCount(m.evidence) >= EAR_MIN_KEYS) return { mystery: m.id, title: '', text: '' };
   return { mystery: '', title: 'Listen first', text: 'Hold F to note its voice, then press T.' };
+}
+
+/* ------------------------------------------------------- what T identifies */
+
+/** Seconds a bird watched through an optic stays T's subject after it hops out of view. */
+export const RECENT_WATCH_S = 20;
+
+/**
+ * [R2] T must never surprise. What T identifies, in this order:
+ *   1. the bird being WATCHED through an optic (binoculars or camera raised, or watched
+ *      that way within RECENT_WATCH_S seconds);
+ *   2. else the voice being FOLLOWED: the one on the clue card (pinned with Q, or the
+ *      card's voice: ctx.soundring.followClue);
+ *   3. else a bird watched with the naked eye;
+ * never some other voice. With nothing to identify it says so in one calm line.
+ *
+ * @param o { sighting, optic, recent: {sighting, age}|null, follow: clue|null, mysteries }
+ * @returns { kind: 'bird'|'voice'|'known'|'none', ready, mystery, sighting, clue, title, text }
+ *   ready + mystery: T opens identification for it; otherwise title/text is the line.
+ */
+export function tTarget(o = {}) {
+  const mysteries = o.mysteries || [];
+  const find = (id) => (id ? mysteries.find((m) => m && m.id === id) : null);
+  const bird = (s, optic) => {
+    if (s.known) return { kind: 'known', ready: false, mystery: '', sighting: s, clue: null, species: s.known, title: 'You know this one', text: 'It is already in your journal.' };
+    const m = find(s.mystery);
+    const ev = { ...(m?.evidence || {}), ...(s.evidence || {}) };
+    if (s.mystery && evidenceCount(ev) >= EAR_MIN_KEYS) return { kind: 'bird', ready: true, mystery: s.mystery, sighting: s, clue: null, optic, title: '', text: '' };
+    return { kind: 'bird', ready: false, mystery: '', sighting: s, clue: null, optic, title: 'Keep watching', text: 'Give it a moment longer: a couple of marks, then T.' };
+  };
+  const s = o.sighting && o.sighting.bird ? o.sighting : null;
+  if (o.optic && s) return bird(s, true);
+  const r = o.recent && o.recent.sighting && o.recent.age < RECENT_WATCH_S ? o.recent.sighting : null;
+  if (o.optic && r && r.mystery && find(r.mystery)) return bird(r, true);
+  if (o.follow) {
+    const pick = earTarget(o.follow, mysteries);
+    return { kind: 'voice', ready: !!pick.mystery, mystery: pick.mystery, sighting: null, clue: o.follow, title: pick.title, text: pick.text };
+  }
+  if (s) return bird(s, false);
+  return { kind: 'none', ready: false, mystery: '', sighting: null, clue: null, title: 'Nothing to identify', text: 'Raise your binoculars (1) on a bird, or follow a voice with Q, then press T.' };
+}
+
+/** The HUD's line for T on a card: "identify this voice" / "identify this bird", or ''. */
+export function tHint(target, kind) {
+  if (!target || target.kind !== kind) return '';
+  if (kind === 'voice') return target.ready ? 'identify this voice' : 'hold F, then T to identify';
+  if (kind === 'bird') return target.ready ? 'identify this bird' : '';
+  return '';
+}
+
+const PATTERN_NOUNS = {
+  repeated: 'repeated call', trill: 'trill', melodic: 'song', single: 'single note', harsh: 'harsh call',
+  drumming: 'drumming', booming: 'booming call', whistle: 'whistle', chatter: 'chatter', laughing: 'laughing call',
+};
+const article = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
+
+/**
+ * The identification screen's subject in the player's terms (round 8): "The voice you
+ * are following · low, in dense shrubs, a very high trill", "The bird in your
+ * binoculars". `subject` = { kind: 'voice'|'bird'|'', clue, optic, tool }, `m` the mystery.
+ */
+export function subjectLine(subject, m) {
+  const ev = m?.evidence || {};
+  if (subject?.kind === 'voice') {
+    const c = subject.clue || {};
+    const parts = [];
+    const layer = clueLayerWords(c);
+    if (layer) parts.push(layer);
+    const hab = ev.habitat || habitatKey(c.habitat);
+    if (hab) parts.push(habitatPhrase(hab));
+    const pitch = nice(ev.pitch || c.pitch), pat = lower(ev.pattern || c.pattern);
+    const noun = PATTERN_NOUNS[pat] || (pat ? `${nice(pat)} call` : '');
+    const call = [pitch, noun].filter(Boolean).join(' ');
+    if (noun) parts.push(`${article(call)} ${call}`);
+    else if (pitch) parts.push(`${pitch}-pitched`);
+    return parts.length ? `The voice you are following · ${parts.join(', ')}` : 'The voice you are following';
+  }
+  if (subject?.kind === 'bird') {
+    if (subject.optic === false) return 'The bird you are watching';
+    return subject.tool === 'camera' ? 'The bird in your viewfinder' : 'The bird in your binoculars';
+  }
+  return m?.label || 'Unknown bird';
+}
+
+/** Where a voice is, in plain words, for the subject line (no scolding line). */
+function clueLayerWords(c) {
+  const l = String(c.layer || c.perch || '').trim();
+  if (!l || /^scold/i.test(l)) return '';
+  return l.replace(/^low, knee to head height$/i, 'low').replace(/^low, on or near the ground$/i, 'on or near the ground');
 }
 
 /* ------------------------------------------------------------ place and time */

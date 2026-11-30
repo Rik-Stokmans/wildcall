@@ -15,7 +15,7 @@ import {
 } from './mantle.js';
 import {
   createStance, nextStance, setStance, stepEye, settleRoll, crawlDirFactor, crawlBob,
-  tooSteepToLie, PRONE_MAX_DEPTH,
+  tooSteepToLie, PRONE_MAX_DEPTH, seatedStep,
 } from './stance.js';
 import {
   buildPose, poseInterval, pickInteractable, gateStep, cinematicPose, chooseCinematicPath, cinematicObstacles, easeYaw, REGION_WATER,
@@ -28,6 +28,7 @@ const REGION_EVERY = 0.25;     // seconds between region checks
 const HAB_MARSH = 5, HAB_SHRUB = 10;
 const TOPS_EVERY = 0.4;        // seconds between refreshes of the climbable rock/stump tops nearby
 const TOPS_REACH = 10;         // metres around the player searched for them
+const SIT_WAIT = 1.5;          // [R7] seconds a sit pressed in the air waits for the ground
 
 /** Density of scrub underfoot from the habitat byte (contract: core.Habitat ids). */
 function shrubFor(habitat) {
@@ -68,6 +69,10 @@ export function createController(ctx, getTools) {
     onRock: null,        // the rock/stump top the player stands on ({x, z, y, r}) or null
     pushT: 0,            // seconds spent pushing forward against an obstacle (auto-climb)
     climbAgain: 0,       // time before another climb attempt may be probed
+    // [R7] Sitting: movement keys still held when X was pressed do not stand the player
+    // up again (only a fresh press does); a sit asked for in the air happens on landing.
+    sitHold: false,
+    sitQueuedUntil: -Infinity,
   };
   // A climb in progress: {t, dur, from:{x,y,z}, to:{x,y,z}} or null (spec §19.1).
   let mantle = null;
@@ -244,9 +249,24 @@ export function createController(ctx, getTools) {
     if (s.busy || mantle || state.mode !== 'play') return;
     setPosture(nextStance(stance.stance, 'prone', stanceWorld()));
   });
+  // [R7] X sits down the moment it is pressed whenever the player is on the ground:
+  // leftover movement is cancelled, and keys still held from walking (backing away from
+  // the seed with S) do not stand the player straight back up. In the air or mid-climb
+  // the sit waits for the landing; if it still cannot happen, one line says why.
+  function sitDown() {
+    setPosture('sit');
+    s.vx = s.vz = 0;
+    s.speed = 0;
+    s.pushT = 0;
+    s.sitHold = true;
+    s.sitQueuedUntil = -Infinity;
+  }
   bus.on('action:sit', () => {
-    if (s.busy || !s.grounded) return;
-    setPosture(nextStance(stance.stance, 'sit', stanceWorld()));
+    if (s.busy || state.mode !== 'play') return;
+    if (stance.stance === 'sit') { setPosture('stand'); return; }
+    const w = stanceWorld();
+    if (!w.grounded) { s.sitQueuedUntil = ctx.time + SIT_WAIT; return; }
+    if (nextStance(stance.stance, 'sit', w) === 'sit') sitDown();
   });
   bus.on('action:jump', () => { if (!s.busy) s.jumpQueued = true; });
   bus.on('action:interact', () => {
@@ -257,6 +277,14 @@ export function createController(ctx, getTools) {
     if (mode !== 'play') setTarget(null);
     if (mode === 'mainmenu') cine.init = false;
   });
+
+  // [R7] The one line when a sit could not happen (no firm ground in time).
+  let sitToldAt = -Infinity;
+  function sitRefused() {
+    if (ctx.time - sitToldAt < 6) return;
+    sitToldAt = ctx.time;
+    bus.emit('toast', { kind: 'info', title: 'Find firm ground to sit', text: 'You can sit down (X) wherever you are standing.', xp: 0, icon: '' });
+  }
 
   function setTarget(it) {
     const id = it ? it.id : null;
@@ -291,7 +319,17 @@ export function createController(ctx, getTools) {
     const { f, r } = readMove();
     const moving = (f !== 0 || r !== 0);
 
-    if (s.sitting && (moving || s.jumpQueued)) { setPosture('stand'); s.jumpQueued = false; }
+    // [R7] A sit asked for in the air happens on landing; it gives up after SIT_WAIT.
+    if (s.sitQueuedUntil > -Infinity && !s.sitting) {
+      if (s.grounded && !mantle) sitDown();
+      else if (ctx.time > s.sitQueuedUntil) {
+        s.sitQueuedUntil = -Infinity;
+        sitRefused();
+      }
+    }
+    const seat = seatedStep({ sitting: s.sitting, hold: s.sitHold, moving, jump: s.jumpQueued });
+    s.sitHold = seat.hold;
+    if (seat.stand) { setPosture('stand'); s.jumpQueued = false; }
 
     // Wish direction: forward = HeadingDir(yaw), right = HeadingDir(yaw + π/2).
     const fw = headingDir(s.yaw);
@@ -302,8 +340,9 @@ export function createController(ctx, getTools) {
 
     const raised = !!tools?.raised;
     const focus = !!tools?.focus;
+    if (s.sitting) { wx = 0; wz = 0; } // [R7] seated: held keys never slide the player
     s.gait = stepGait(sprint, {
-      moving, runHeld: state.mode === 'play' && !s.busy && input.isDown('run'),
+      moving: moving && !s.sitting, runHeld: state.mode === 'play' && !s.busy && input.isDown('run'),
       crouching: s.crouching, prone: s.prone, canSprint: !raised && !focus,
     }, dt, num(stats.stamina, 6));
 
@@ -495,7 +534,7 @@ export function createController(ctx, getTools) {
     if (state.mode !== 'play' || s.busy) { setTarget(null); return; }
     let list = null;
     try { list = ctx.props?.interactables?.(); } catch { list = null; }
-    setTarget(pickInteractable(list, eye, s.yaw, s.pitch));
+    setTarget(pickInteractable(list, eye, s.yaw, s.pitch, target?.id ?? null)); // [R7] the prompted item keeps its prompt a little longer
   }
 
   function checkRegion(dt) {

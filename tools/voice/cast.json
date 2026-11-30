@@ -1,0 +1,34 @@
+{
+ "model": "google/gemini-3.8-flash-tts",
+ "common": "Read the text exactly as written, adding no words, sounds or music. Speak as a real person talking to one person standing beside you outdoors: natural conversational rhythm, small pauses where a person would breathe, never an announcer, narrator or audiobook reading, no exaggerated acting. This is an original character; do not imitate any real person.",
+ "speakers": {
+  "mara": {
+   "voice": "Gacrux",
+   "speed": 1,
+   "instructions": "You are Mara, an original character: a woman in her late sixties who has walked this valley for forty years and is teaching a newcomer the craft of watching birds. Warm, patient and a little wry, with a dry smile in her voice; unhurried, never fussy. A soft, mature voice with a light, natural rural English accent. She speaks slowly and kindly, enjoys a quiet joke, and lets an important sentence settle before going on.",
+   "alternatives": ["Sulafat", "Vindemiatrix"],
+   "samples": ["Ah, the new naturalist. I am Mara.", "Because you would forget it by morning.", "Well done. Truly."]
+  },
+  "finn": {
+   "voice": "Achird",
+   "speed": 1,
+   "instructions": "You are Finn, an original character: a big, friendly man in his thirties who runs the outdoor-kit stall at the edge of the wood. Easy-going and funny, chatty like a good shopkeeper with a regular customer, honest to a fault about what his gear is bad at. A relaxed, warm, mid-pitched voice with a light northern English lilt; a grin you can hear, quicker than the others but never rushed, never salesy or loud.",
+   "alternatives": ["Zubenelgenubi", "Puck"],
+   "samples": ["Come in, come in.", "Three things matter with binoculars", "No bother. The offer stands"]
+  },
+  "alder": {
+   "voice": "Sadaltager",
+   "speed": 1,
+   "instructions": "You are Professor Alder, an original character: a white-haired field researcher in his sixties who keeps a small lab tent by a creek. Precise, dry and quietly delighted by anything that does not fit the records; courteous, a little formal, with understated humour. A lower, measured, educated British voice; careful diction, thoughtful pauses as if choosing each word, the warmth of a good teacher rather than a lecturer at a podium.",
+   "alternatives": ["Rasalgethi", "Iapetus"],
+   "samples": ["Ah, the new naturalist. I am Alder", "Every time you watch a bird for a moment", "Quite right. Do not take a question"]
+  },
+  "june": {
+   "voice": "Kore",
+   "speed": 1,
+   "instructions": "You are June, an original character: a park ranger in her forties who looks after the valley and knows the wild country beyond it. Practical, calm and spare with words, fond of the land and quietly protective of it; friendly in a plain, steady way, never stern or bossy. A clear, grounded, mid-pitched woman's voice with a neutral British accent; short sentences delivered evenly, like someone used to talking outdoors on a trail.",
+   "alternatives": ["Callirrhoe", "Erinome"],
+   "samples": ["Hello. I am June, I look after Greenhollow.", "People think Greenhollow is the world.", "Fair enough. Come back when you are ready."]
+  }
+ }
+}

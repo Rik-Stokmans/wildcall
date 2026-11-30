@@ -114,6 +114,18 @@ func (s *Sim) topOf(pc core.Perch) core.Perch {
 	return pc
 }
 
+// topFor is topOf for a species: a low-living bird (a wren) sings from the top of a
+// bush, but never above its own height habit.
+func (s *Sim) topFor(p *profile, pc core.Perch) core.Perch {
+	pc = s.topOf(pc)
+	if p.lowLiving {
+		if g := max32(s.t.HeightAt(pc.Pos.X, pc.Pos.Z), 0); pc.Pos.Y > g+p.hiMax {
+			pc.Pos.Y = max32(g+p.hiMax, g)
+		}
+	}
+	return pc
+}
+
 // exposedNear finds an exposed perch (cover < exposedAt) the bird would use within
 // r metres of where it is and not far above or below it, chosen at random among
 // the suitable ones. ok is false if there is none.

@@ -149,3 +149,20 @@ test('kit.js re-exports the pinned names (no DOM needed to import it)', () => {
   assert.deepEqual(kit.WEATHER_NAMES, ['Sunny', 'Cloudy', 'Rain', 'Wind']);
   assert.equal(kit.DISCOVERY_LEVELS[4], 'Identified');
 });
+
+test('[R6] the weather word follows the time of day', async () => {
+  const F = await import('./format.js');
+  assert.equal(F.weatherWord({ weather: 0, time: 22.4 }), 'Clear night'); // the friend's 22:28 "sunny"
+  assert.equal(F.weatherWord({ weather: 0, time: 12 }), 'Sunny');
+  assert.equal(F.weatherWord({ weather: 0, time: 20, phase: 'Evening', light: 0.03 }), 'Clear night');
+  assert.equal(F.weatherWord({ weather: 0, time: 19, phase: 'Evening', light: 0.4 }), 'Clear'); // as env.SkyWord
+  assert.equal(F.weatherIconFor({ weather: 0, time: 19, phase: 'Evening', light: 0.4 }), 'dawn');
+  assert.equal(F.weatherWord({ weather: 0, time: 22.4, phase: 'Night' }), 'Clear night');
+  assert.equal(F.weatherWord({ weather: 2, time: 23 }), 'Rain');
+  assert.equal(F.weatherWord({ weather: 0, time: 23, weatherWord: 'Starlit' }), 'Starlit'); // R5's word wins
+  assert.equal(F.weatherIconFor({ weather: 0, time: 2 }), 'moon');
+  assert.equal(F.weatherIconFor({ weather: 1, time: 2 }), 'cloudy');
+  assert.equal(F.forecastWord({ weather: 0, hour: 6 }), 'Clear'); // dawn light
+  assert.equal(F.forecastWord({ weather: 0, hour: 9 }), 'Sunny');
+  assert.equal(F.forecastWord({ weather: 0, hour: 3 }), 'Clear night');
+});

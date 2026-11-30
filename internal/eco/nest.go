@@ -635,11 +635,12 @@ func (s *Sim) nestWatch(dt float32) {
 			active := ok && st != core.NestOld
 			d2 := distXZ2(n.pos, s.obs.Pos)
 			switch {
-			case !n.alarm && active && s.obs.Present && d2 < np.alarmR*np.alarmR:
+			case !n.alarm && active && s.obs.Present && d2 < np.alarmR*np.alarmR && !s.nestAsleep(n):
+				// [R1] At night the adults sleep on (a sitting bird sits tight in the dark).
 				n.alarm = true
 				c.alarms++
 				s.nestAlarm(c, n)
-			case n.alarm && (!s.obs.Present || !active || d2 > sq(np.alarmR*nestCalmRatio)):
+			case n.alarm && (!s.obs.Present || !active || d2 > sq(np.alarmR*nestCalmRatio) || s.nestAsleep(n)):
 				n.alarm = false
 				c.alarms--
 				s.nestCalm(c, n)
@@ -716,6 +717,9 @@ func (s *Sim) nestScold(c *cell, n *nestRec, dt float32) {
 		if b == nil || b.moving || b.singT > 0 || distXZ2(b.pos, n.pos) > sq(3*np.alarmR) {
 			continue
 		}
+		if s.prof[b.sp].asleep[s.birdPhase(b)] {
+			continue // [R1] its night: it waits in silence
+		}
 		if s.chance(nestScoldRate * dt) {
 			p := &s.prof[b.sp]
 			if b.mode == mAway {
@@ -756,8 +760,24 @@ func (s *Sim) nestCalm(c *cell, n *nestRec) {
 	}
 }
 
+// nestAsleep: it is the night of the nest's species (its adults are asleep).
+func (s *Sim) nestAsleep(n *nestRec) bool {
+	return s.prof[n.sp].asleep[s.phase]
+}
+
 // ---------------------------------------------------------------------------
 // Queries
+
+// NestAlarm reports whether the bird's nest is alarmed right now: the observer is
+// close enough to it that its adults scold (Phase 3, round 8: the clue card's
+// "Scolding: you are close to a nest" line says so only then).
+func (s *Sim) NestAlarm(birdID uint32) bool {
+	i, ok := s.byID[birdID]
+	if !ok {
+		return false
+	}
+	return s.nestBlocked(&s.birds[i])
+}
 
 func (s *Sim) coreNest(n *nestRec, st uint8) core.Nest {
 	return core.Nest{ID: n.id, Species: int(n.sp), Site: s.prof[n.sp].nest.site, Stage: st, Pos: n.pos, Size: n.size, Yaw: n.yaw}

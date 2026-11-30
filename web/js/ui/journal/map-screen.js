@@ -89,7 +89,7 @@ export function createMapScreen(ctx, memory, mapWorld) {
         row(el('span', { class: 'jr-lg-line dashed' }), 'Secret trail you uncovered'),
         row(el('span', { class: 'mm-lg-pin' }), 'Your waypoint: click the map to drop one'), // [minimap hook]
         row(el('span', { class: 'jr-lg-paper' }), 'Parchment: not explored yet')),
-      el('small', 'Birds are never marked. Listen and look.'));
+      el('small', 'The map shows where to look, never where a bird is. Listen and look.')); // [R4 hook] wording
     box.hidden = true;
     return box;
   }
@@ -406,7 +406,7 @@ export function createMapScreen(ctx, memory, mapWorld) {
     }
     // Overlapping labels: keep the most important, the rest show on hover.
     const quiet = quietLabels(shown);
-    for (const [k, node] of markerEls) node.classList.toggle('jr-mk-quiet', quiet.has(k));
+    for (const [k, node] of markerEls) { node.classList.toggle('jr-mk-quiet', quiet.has(k)); node.classList.toggle('jr-mk-left', !!quiet.left?.has(k)); } // [INT] left-hand labels
     const sb = scaleBar(view.scale);
     scaleEl.firstChild.style.width = sb.px.toFixed(0) + 'px';
     scaleEl.lastChild.textContent = sb.label;

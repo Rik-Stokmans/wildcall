@@ -10,7 +10,7 @@
 // generator assumes for each kind (internal/world structureHeight), so birds that
 // land on a roof sit on it.
 import {
-  cabinLayout, hideLayout, towerLayout, perimeterBlockers, shadeHex, mixHex, stairFlight,
+  cabinLayout, hideLayout, towerLayout, perimeterBlockers, shadeHex, mixHex, stairFlight, TOWER_STAIR,
 } from './logic.js';
 import {
   logWall, plankWall, windowOn, doorFront, railing, stairs, crate, barrel, lantern,
@@ -269,7 +269,10 @@ export function buildShop(b) {
     const x = -w / 2 - 0.2 + ((w + 0.4) / stripes) * (i + 0.5);
     const hex = i % 2 ? stripeB : stripeA;
     s.box((w + 0.4) / stripes, 0.06, d + 0.9, hex, { x, y: 2.5, z: -0.2, rx: -0.22 });
-    s.ball(0.2, hex, { x, y: 2.07, z: -d / 2 - 0.6, sy: 0.55, sz: 0.16, rx: -0.22 }); // [P7] soft hanging scallops, not spikes
+    // [R5] a flat cloth valance with a rounded scallop under each stripe (were puffs)
+    const sw = (w + 0.4) / stripes;
+    s.box(sw, 0.26, 0.03, hex, { x, y: 2.18, z: -d / 2 - 0.62 });
+    s.cyl(sw * 0.46, sw * 0.46, 0.03, hex, { x, y: 2.07, z: -d / 2 - 0.62, rx: Math.PI / 2, seg: 14 });
   }
   if (pal.snow) s.box(w + 0.3, 0.08, d + 0.8, SNOW, { x: 0, y: 2.57, z: -0.2, rx: -0.22 });
   // a sign board on top
@@ -308,6 +311,9 @@ export function buildShop(b) {
   for (let x = -w / 2 + 0.3; x <= w / 2 - 0.3 + 1e-6; x += 0.55) blockers.push({ lx: x, lz: -d / 2 + 0.3, r: 0.4 });
   blockers.push({ lx: w / 2 + 0.55, lz: 0.1, r: 0.6 }, { lx: -w / 2 - 0.5, lz: 0.2, r: 0.4 });
   for (let x = -w / 2; x <= w / 2 + 1e-6; x += 0.6) blockers.push({ lx: x, lz: d / 2 - 0.05, r: 0.3 });
+  // [R5] closed sides: nobody walks in between the counter and the shelves (the camera
+  // ended up inside the stock with the hanging hat filling the view)
+  for (let z = -d / 2 + 0.3; z <= d / 2 - 0.05 + 1e-6; z += 0.4) for (const sx of [-1, 1]) blockers.push({ lx: sx * (w / 2 - 0.05), lz: z, r: 0.5 });
   return {
     blockers,
     interact: { lx: 0, ly: 1.2, lz: -d / 2 - 0.2 },
@@ -359,17 +365,63 @@ export function buildWatchtower(b) {
   if (pal.snow) snowOnRoof(s, half * 2 + 0.8, half * 2 + 0.9, rise, roofY, 0.18);
   else if (isWoods(pal)) mossOnRoof(s, half * 2 + 0.8, half * 2 + 0.9, rise, roofY, rand, mossHex(pal), 6);
   // stair: stringers, treads, handrails; a landing post at the bottom
-  stairs(s, T.flight, 0, 1.1, shadeHex(wood, 1.04), { handrail: true });
+  stairs(s, T.flight, 0, TOWER_STAIR.width, shadeHex(wood, 1.04), { handrail: true });
   const zb = T.flight.ramp.z1;
-  s.block(1.6, 0.12, 0.8, pal.stone, { x: 0, y: b.ground(0, zb + 0.2) - 0.06, z: zb + 0.3 });
+  // [R5] the way up, unmistakable from the path: a broad timber bottom step on a stone
+  // footing, two stout newel posts with pale caps, and a lantern on the right post
+  const stepD = TOWER_STAIR.stepDepth + TOWER_STAIR.stepY * T.flight.run / T.height;
+  const stepZ = zb + TOWER_STAIR.stepDepth - stepD / 2;
+  s.block(TOWER_STAIR.step + 0.2, 0.3, stepD + 0.2, pal.stone, { x: 0, y: Math.min(0, b.ground(0, zb + 0.5)) - 0.28, z: stepZ });
+  s.block(TOWER_STAIR.step, 0.1, stepD, shadeHex(wood, 1.12), { x: 0, y: TOWER_STAIR.stepY - 0.1, z: stepZ });
+  for (const sx of [-1, 1]) {
+    const nx = sx * (TOWER_STAIR.step / 2 - 0.12), nz = zb + TOWER_STAIR.stepDepth - 0.15;
+    s.block(0.18, 1.25, 0.18, dark, { x: nx, y: Math.min(0, b.ground(nx, nz)) - 0.1, z: nz });
+    s.block(0.24, 0.08, 0.24, shadeHex(wood, 1.3), { x: nx, y: 1.15, z: nz });
+    // a rail from the post up into the handrail
+    s.beam([nx, 1.05, nz], [sx * (TOWER_STAIR.width / 2 + 0.1), 1.0 + T.height * Math.min(1, 1.2 / T.flight.run), zb - 1.2], 0.06, shadeHex(wood, 1.04));
+  }
+  lantern(s, b.glow, TOWER_STAIR.step / 2 - 0.12, 1.42, zb + TOWER_STAIR.stepDepth - 0.15, 0.14);
+  // [R5] a timber lattice under the flight (posts under the stringers, cross braces):
+  // the stair's sides are solid (towerStairGuards), and this is what the player sees
+  {
+    const { run } = T.flight, sideX = TOWER_STAIR.width / 2 + 0.05;
+    const treadY = (z) => (T.height * (zb - z)) / run;
+    const z0 = zb - (1.1 * run) / T.height, z1 = T.flight.ramp.z0 + 0.35;
+    const n = Math.max(2, Math.round((z0 - z1) / 1.6));
+    let prev = null;
+    for (let i = 0; i <= n; i++) {
+      const z = z0 + ((z1 - z0) * i) / n;
+      const cur = [];
+      for (const sx of [-1, 1]) {
+        const x = sx * sideX, g = Math.min(0, b.ground(x, z));
+        const top = treadY(z) - 0.12;
+        s.block(0.12, top - g + 0.1, 0.12, dark, { x, y: g - 0.1, z });
+        cur.push([x, g, z, top]);
+      }
+      if (prev) {
+        for (let k = 0; k < 2; k++) {
+          const [x, g, z, top] = cur[k], [, pg, pz, ptop] = prev[k];
+          s.beam([x, g + 0.25, z], [x, ptop - 0.15, pz], 0.06, shadeHex(wood, 0.95));
+          s.beam([x, pg + 0.25, pz], [x, top - 0.15, z], 0.06, shadeHex(wood, 0.95));
+        }
+      }
+      prev = cur;
+    }
+    // the tower end is braced across too: the space under the flight is closed
+    const [[lx, lg, lz, ltop], [rx, rg, , rtop]] = prev;
+    s.beam([lx, lg + 0.25, lz], [rx, rtop - 0.15, lz], 0.06, shadeHex(wood, 0.95));
+    s.beam([rx, rg + 0.25, lz], [lx, ltop - 0.15, lz], 0.06, shadeHex(wood, 0.95));
+    s.beam([lx, lg + 1.2, lz], [rx, rg + 1.2, lz], 0.07, shadeHex(wood, 0.95));
+  }
   // a weathered bench up top and a rope-bound map board
   s.block(1.2, 0.07, 0.35, wood, { x: 0, y: H + 0.42, z: -half + 0.35 });
   for (const x of [-0.5, 0.5]) s.block(0.07, 0.42, 0.3, dark, { x, y: H, z: -half + 0.35 });
   const blockers = corners.map(([sx, sz]) => ({ lx: sx * foot, lz: sz * foot, r: 0.35 }));
+  blockers.push(...T.guards); // [R5] solid sides on the low flight
   return {
     surfaces: T.surfaces,
     blockers,
-    reach: Math.hypot(half, half + T.flight.run) + 2,
+    reach: Math.hypot(half + TOWER_STAIR.step / 2, half + T.flight.run + TOWER_STAIR.stepDepth) + 2,
   };
 }
 

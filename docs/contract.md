@@ -830,8 +830,9 @@ with the last lines of its output.
   'no-user-gesture-required'`, `backgroundThrottling: false`, F11 / Ctrl-Cmd-F
   toggles fullscreen, navigation to anything but the engine origin is blocked.
 - Preload exposes `window.wildcallDesktop = { quit(), toggleFullscreen(),
-  isFullscreen() → Promise<bool>, platform, version }`. The client must work when it
-  is absent (plain-browser development).
+  isFullscreen() → Promise<bool>, platform, version, log(level, message),
+  openLogs() → Promise, store }` (`log`/`openLogs`/`store`: §19.5 and §17.3). The client
+  must work when it is absent (plain-browser development).
 - Packaging with electron-builder: macOS `.app` + `.dmg` (arm64 and x64), Windows x64
   portable `.exe` + `.zip`; unsigned. `desktop/scripts/build-engine.mjs` cross-compiles
   the Go engine for each target into `desktop/build/bin/<platform>-<arch>/`.
@@ -1130,6 +1131,28 @@ name, never spoils an identification).
   the volume settings and ducks under focus listening) and falls back to speech
   synthesis only when it does not. `web/voice/` is embedded in the engine binary.
 
+### §13b Spoken dialogue (addition: the people's voices)
+
+Every line a person says in a conversation (an entry of `proto.DialogNode.Lines`;
+never the player's choices) is pregenerated in that person's own voice.
+`content.SpokenLines()` lists them as `{Speaker, Text}` by running the real dialogue
+functions over a sweep of player states; `internal/content/spoken_test.go` plays every
+conversation through every branch (fresh, mid-game and late-game players, with and
+without a name, plus random players) and fails if a shown line is missing, so a new
+or edited line must stay enumerable: no player name, no free-running number or
+title in a spoken sentence (counts up to the species catalog and rank / region /
+discount values are fine: they are enumerated). `go run ./tools/voice/npclines`
+prints `[{id, speaker, text}]` (id as §13). The cast is `tools/voice/cast.json`
+(speaker → Gemini voice, performance direction, speed; never the narrator's
+Algenib, never an imitation of a real person). `node tools/voice/generate.mjs --npc`
+writes `web/voice/npc/<speaker>/<id>.ogg` and `web/voice/npc/manifest.json`
+`{model, format, speakers: {id: {voice, model, style}}, lines: {"<speaker>:<id>":
+{file: "<speaker>/<id>.ogg", dur}}}` (`file` is relative to `web/voice/npc/`); it is
+resumable, re-records a person whose cast entry changed, and prunes clips of lines
+no longer spoken. The client plays the clip for (node.npc, sha256(line)[:16]) on the
+voice bus; a line without a clip is shown as text only: never system speech
+synthesis. The narrator's pack and its default (off) are unaffected.
+
 ## 14. Real bird sound (task `birdsong`)
 
 So that players really learn birds, every species should be heard as it really
@@ -1199,9 +1222,11 @@ Nothing is published (no tags, releases or uploads): prepare, do not ship.
   player saw in the frame), so a speck or a dark frame cannot earn 3–4 stars. This
   resolves BL (lower the minimum size / scale by enlargement) against TC (raise the
   minimum size): scoring what the player sees keeps the aids and the stars in agreement.
-- **(b) Buffs in real minutes:** snack 5, drink 12–15, meal 20–25. Resolves PR (×4–6)
-  against WO (×8–10): lengths tied to the walk scale, not a multiplier on game hours.
-  Every duration shown is the one the engine uses, and says "minutes".
+- **(b) Buffs in real minutes:** raw 2–5 (berries 3), cooked snack 5–8, drink 12–15,
+  meal 20–25 (`BuffDef.Minutes`; `BuffDef.Hours` is always 0; validation enforces the
+  ranges). Resolves PR (×4–6) against WO (×8–10): lengths tied to the walk scale, not a
+  multiplier on game hours. Every duration shown is the one the engine uses, and says
+  "minutes". [R7] They run on the game clock, so they hold while the world is paused (§19).
 - **(c) Hint memory per adventure in ctx.store, not in server flags.** Resolves FH/TC/FR:
   one fix covers the desktop port reset and the second friend on the same machine, with
   no engine message.
@@ -1447,3 +1472,223 @@ encounter/logic.js and journal/quest-logic.js).
 New bus events in phase 3 so far: `store:adventure {id}`; `ui:close` gains `anyOpen`;
 `ui:open`/`ui:close` with `held: true` for `ui.hold`; existing `soundring:follow`,
 `waypoints`, `minimap:zoom`, `capture:before`, `capture:after` are documented above.
+
+## 19. Round 8: after the friend test
+
+A tester played an hour as a friend, with no access to the code. Three decisions by the
+lead came out of it, on top of §16 (do not reopen §16):
+
+- **(a) The clock stops while a blocking screen is open** (dialogue, rewards, rank-up,
+  identification, the Esc/Tab menu, journal, map, quest log, collection, shop, cabin
+  stations, cooking, kit confirms). This is a single-player game.
+- **(b) Seeing is the payoff.** A bird the player waits for nearby works its way into
+  view; a guess from sound alone is recorded as "heard, unconfirmed" and does not count
+  as a species or pay full XP until confirmed (R2 documents its interfaces).
+- **(c) A beginner sees only what is relevant now.**
+
+### 19.1 The pause (`internal/game/pause.go`, `web/js/core/pause.js`) [R7]
+
+- Client → server `pause` `proto.PauseMsg {paused: bool, screen?: string}` (`screen` is
+  for the log only). The client (`core/pause.js`, `ctx.pause = {paused, sync(),
+  dispose()}`) wants a pause exactly when play has begun (`game:start`) and either
+  `state.mode === 'ui'` (any registered screen over the world) or a held modal is open
+  in play (`ui.hold`). It sends on every change (`ui:open`, `ui:close`, `mode`), repeats
+  `{paused: true}` every 4 s while the screen stays open, and re-checks the real state
+  once a second (heals a missed transition). The title screen never pauses.
+- While paused the engine's `Tick` does nothing to the world: the game clock, weather,
+  the ecosystem (bird positions), lures, the clue board, buffs (they expire on the game
+  clock) and every session timer (`s.now`) hold. Client messages are still handled, so
+  dialogue, the shop, the cabin and identification work; **resting at the cabin still
+  advances the clock** (it skips time on purpose). An `env` is still sent once a second
+  (same time) and autosave keeps its rhythm.
+- `proto.EnvMsg.paused` (omitempty) is true while the world holds; the engine sends an
+  `env` at once on every change. Clients stop their local clock while it is set
+  (`sky/skymath.js EnvInterp`, `forage/logic.js gameHoursNow`; `[R7 hook]`s). The HUD does
+  not say "paused".
+- Safety: a pause not renewed for **90 real seconds** lapses on its own (logged), and a
+  new connection (`Attach`) or `hello` always starts unpaused, so the game can never stay
+  frozen with no screen open. `Session.Paused()` reports it.
+
+### 19.2 E means one thing at a time (`web/js/player/field.js`, `core/ui.js`) [R7]
+
+- `pickInteractable(list, eye, yaw, pitch, prevId)`: reach and half-cone per kind
+  (`INTERACT_REACH`, `interactReach(it, horiz, keep)`): people (`npc`) +1.75 m and a
+  wide cone, the shop and the cabin +1.25 m, small things (plants, signs, feathers)
+  +0.75 m and a narrow cone. The item already prompted (`prevId`) keeps its prompt over
+  a slightly larger area (`INTERACT_KEEP`: reach ×1.2, cone +0.3 rad), so the prompt does
+  not blink off when the player drifts half a step; anything squarely in view still wins.
+- The prompt on screen (`interact:target`) is exactly what E acts on: with a prompt, E
+  performs it; the pack opens on E only when no prompt has been visible for
+  `PACK_AFTER_PROMPT_MS` (400 ms; pure rule `packOnInteract({target, promptGoneAt,
+  now})`). `I` and `Tab` are unchanged.
+
+### 19.3 Sitting (`web/js/player/controller.js`, `stance.js seatedStep`) [R7]
+
+X sits the moment it is pressed whenever the player is on the ground: residual movement
+is cancelled, and movement keys still held when X was pressed do not stand the player up
+(only a fresh press or a jump does). Pressed in the air or mid-climb, the sit happens on
+landing within 1.5 s; otherwise one quiet toast says why ("Find firm ground to sit").
+
+### 19.4 Saves (`internal/save`, `internal/game/session.go`)
+
+- `save.File.Unstarted` (omitempty): the engine makes an adventure at startup so the
+  title has a world behind it; it is `Unstarted` until the player enters it, and the
+  title offers *Continue* only for a started one (`Welcome.hasSave`). Older files lack
+  it and count as started.
+- Every save first copies the previous `save.json` to `save.json.bak`. [R7] When
+  `save.json` is corrupt it is moved aside (`save.corrupt-<n>.json`) and the engine
+  restores and loads `save.json.bak` (at most one autosave, about 30 s, older);
+  `Welcome.saveNotice` then says the last save was damaged, that the one made just
+  before it was opened, and names the kept file and folder. Only when the backup is
+  missing or unusable too does a fresh adventure start (with the old notice).
+
+### 19.5 Desktop shell (`desktop/`)
+
+- `window.wildcallDesktop.log(level: 'error'|'warn'|'info', message)`: one line into
+  `<userData>/logs/engine.log` (rotated at 1 MB, keeps `engine.log.1` and `.2`), tagged
+  `[client]`; the engine's output (`[engine]`) and the shell's notes (`[shell]`) go to
+  the same file. `openLogs()` opens that folder in the system file browser (Settings →
+  Game → *Open log folder*). `main.js` sends page errors through `log`.
+- `<userData>` holds `save.json`, `save.json.bak`, `photos/`, `store.json` (§17.3),
+  `window.json` (size, place and fullscreen of the window) and `logs/`.
+- Test switches: `WILDCALL_USER_DATA` (a throwaway userData), `WILDCALL_SMOKE=1` (hidden
+  window, verify page and preload, exit 0/1), `WILDCALL_SMOKE_DEEP=1` (also wait for the
+  title screen), `WILDCALL_SMOKE_JS` (an async JS body evaluated once the page, or with
+  SMOKE_DEEP the game, is up; printed as `SMOKE_JS <json>`; works with or without
+  SMOKE_DEEP).
+
+### 19.6 Interfaces the phase 3 packages added (for reference)
+
+- P1: quest objectives may carry `ParamNear` (`"near"`): a hear objective then counts only
+  a voice within `content.NearHearM` (60 m). `content.FlagBoardOpen` (`"board:open"`) and
+  `content.OpenBoard(p)`: the research board's contracts appear at the first cabin visit
+  after the tutorial. Dev command `quest <id> accept|finish`. Client:
+  `journal/quest-logic.js turnInTarget(def, npcs)` (where a finished quest is handed in,
+  for the map markers), `startLine`, `suggestedQuest` (`SUGGESTED_ORDER`);
+  `hud/hints.js installGuidance(ctx, hud)` and `setHintGate(fn)`.
+- P6 (toasts, decision (d)): while an optic is raised only one small card shows, above
+  the frame; with no `group` the merge key is the quest name for quest toasts, one card
+  for all level-ups, else kind + title + text apart from numbers; a reputation gain with
+  no toast to attach to still gets its own card.
+
+### 19.7 Numbers in force (phase 3)
+
+Day 2400 real seconds (40 minutes; one game hour = 100 s), start Day 1 06:00 Spring;
+spring sun 05:30–20:00 (engine light and client sky agree). Buffs: §16 (b). Starting
+recipes `pine_tip_tea`, `mint_tea`, `nettle_tea` (`berry_oat_bars` on the first bramble
+pick). Pack: base pockets 3 × 3, the Canvas Satchel +2/+1 → 5 × 4; Explorer 6 × 5,
+Expedition 7 × 6, Research 8 × 6. Starter camera quality 0.6. 40 species, 23 of them in
+Greenhollow; 18 forage plants.
+
+### [R2] What T identifies, and what a guess is worth (round 8)
+
+- **T's subject** (`encounter/logic.js tTarget`, `ctx.encounter.tTarget()`): the bird watched through
+  raised binoculars/camera (or so watched within 20 s), else the followed voice
+  (`ctx.soundring.followClue`, the clue card's voice), else a bird seen with the naked eye; never
+  another voice. The followed card shows "T identify this voice"; the sighting shows "T identify
+  this bird" only when T would name that bird. The identification header names the subject
+  ("The voice you are following · low, in dense shrubs, a very high trill", "The bird in your binoculars").
+- **Thin evidence** (`field.StrongEvidence`): strong = a rated photo/recording of the mystery, or the
+  table's top candidate ≥ 60 % with 2+ clues, or pitch + pattern + habitat with 2+ song phrases heard
+  well (F held, facing, Fair+; `Mystery.wellHeard`). Otherwise `identify` answers outcome `thin`
+  (Feedback says what helps; nothing changes); `Identify.pencil: true` answers `pencilled`:
+  `Mystery.pencil` = the guess, 5 XP once, no species entry, no quest/rank credit. The engine confirms
+  a pencil (full identification) or rubs a wrong one out (added to `wrong`) once evidence is strong.
+- **Mysteries**: `label` is a title from the best clues ("The very high trill in the shrubs", "(2)" when
+  alike), never a letter; `heard` counts encounters (a 90 s silence starts a new one; old saves'
+  call counts are divided by 20 once); a mystery with < 2 clues, never seen, nothing on file, no
+  pencil, no quest, not noticed for 2 days fades (`Mystery.lastDay`). Journal and Research Desk show
+  the 4 most promising (quest birds always) and fold the rest into "Other voices heard (n)"
+  (`journal/species-logic.js groupMysteries`, `deskMysteries`).
+
+### [R1] Seed that works, birds that come into view (round 8)
+
+- **Scattered seed** (`internal/game/seed.go`, `internal/eco/lure.go`): seed draws from
+  `seedRadius` = 80 m (`LureMsg.radius` says so; the garden feeder keeps 30 m). Before a bag
+  is used the engine looks (`eco.Sim.SeedOutlook(pos, r) → {Dark, Species (most numerous
+  first), Birds}`): too dark (light < 0.08, or every seed-eater in reach asleep) → toast
+  "Too dark for seed", bag kept; nobody in reach → "No seed-eaters about", bag kept; else the
+  bag is used and the toast names the groups about ("Back off about 8 m and sit still (X):
+  finches and tits are about…"). The first visitor is sent 22–50 calm seconds after the
+  player is 8 m+ away and still (sitting/crouching/prone ×1.4; standing over it ×0.25;
+  walking near 0; walking onto it sends the visitors off); more follow every 10–28 s (at
+  most `lureVisitors`), each feeds 25–50 s in the open (ActFeeding, cover 0) on the part of
+  the scatter the player can see. 480 bird-seconds of food per handful; when it is eaten
+  the engine takes the seed off the ground (`eco.Sim.SeedLeft(pos)`, lure `active:false`).
+  Seed-eaters = feeding ground/seeds/scavenge plus blue tit, coal/marsh tit, nuthatch; not
+  grey wagtail or wheatear.
+- **Into view** (`internal/eco/view.go`): `bird.watch` counts seconds a calm observer has
+  been within 35 m (walking resets it). From 4 s, rising to certain at 30 s, everyday moves
+  (perch, song post, preen, glean, ground forage) prefer places in clear view of the
+  observer's eye (terrain + crowns, trunks, perch cover by skulking; skulkers take the top
+  or edge of their bush, low-living birds never above their height habit); a waited-for
+  bird out of sight hops to a place in view every 4–9 s. Lingering limits hold (a hop under
+  3 m while it holds still, ≤ 7 m after). Frightened, flushed, nesting, roosting, lure and
+  flock birds are not drawn; nothing is ever drawn out of view.
+- **Truths**: `core.BirdState.Perch` (1 + PerchKind, 0 in the air) and
+  `core.PerchHabitat(perch, land)`: the clue's habitat word is where the bird sits (in a bush
+  = "Dense shrubs"). `eco.Sim.NestAlarm(birdID)`: the scolding line needs the nest's alarm
+  (player within the species' alarm radius, 8–17 m for small birds), stops when they back
+  off, and nest alarms rest at night. Height words on clue cards keep their word until the
+  angle leaves its band by 4° (`web/js/ui/hud/elev-steady.js`). A raptor on its pass calls
+  from where it is after moving that tick.
+
+### [R3] Seeing the bird (round 8)
+
+A raised optic shows a clean view, birds are a readable size through it, and a glassed
+bird that is right there but hidden is said so on the card. Client only; no wire change.
+
+- **Exaggeration follows the naked eye** (`birds/visibility.js exaggeration(len, dist,
+  fov, naked?)`, `setNakedFov`, `opticZoom`; `EXAG` near 1.35 @ 20 px … far 2.8 @ 3 px of
+  true naked-eye length at 720p). The glass then magnifies the drawn bird by its full
+  power, so zooming in is always rewarded: a wren at 8 m through 3x is ~40 px long at
+  720p, at 20 m through 4x ~27 px. `Photo.apparentScale` (player/tools.js) uses the same
+  function, so the stars still grade what was seen. `EXAG_DEBUG.legacy` restores the old
+  curve for paired audits.
+- **Outline:** the cream rim gets a thin dark umber hairline just outside it
+  (`outline.js OUTLINE_DARK`, `view.outlineDark`), so the rim reads on bright grass and
+  pale sky as well as on dark leaves; faded out at night.
+- **Clean view through a raised optic** (binoculars, scope, camera; every stance):
+  `groundField.js lensParams / lensCap / opticGaps`, mirrored by `groundCover.js` uniforms
+  `uLens`, `uLensW`, `uOGaps[OPTIC_GAPS]`, `uOGapY`, `uOGapN` (their own arrays, so
+  `collectGaps` and `MAX_GAPS` are unchanged). Grass, flowers and ferns stay under a ray a
+  little below the view centre for the first 2.5–7 m, a sight line runs to where the lens
+  points, and to up to 5 birds low enough for plants to matter inside the field. Wired by
+  `ground.setOpticSource(() => ctx)` in world/index.js (`[R3 hook]`).
+  `world/trees/leafWindows.js` `uLeafLens` (`leafWindowsMath.js lensLeaves`): leaf cards
+  within 3.5 m in front of a raised optic are cleared (leaves only; trunks, limbs,
+  terrain, buildings stay). Debug: `groundCover.js GROUND_OPTIC_DEBUG.off`,
+  `leafWindows.js OPTIC_DEBUG.off`.
+- **"It is right there but hidden"** (`birds/peekLogic.js`, `birds/peek.js`): while an
+  optic is raised, the birds module picks one bird — the followed voice
+  (`ctx.soundring.followId`), else the in-field bird with a live clue card nearest the
+  centre — and 4× a second renders the small square of the view around it with an
+  occlusion query (no read-back). Hidden for 0.6 s inside the glass →
+  `ctx.birds.peek = {id, kind: 'leaves'|'grass'|'solid'|'ground'|'hidden', text, frac}`
+  (else null); the HUD shows `text` on the sighting card (`hud/sighting.js peekLine`,
+  `[R3 hook]` in hud/index.js). After ~1 s of looking its leaf window opens fully along
+  the whole sight line (outer leaves of a neighbouring crown too); birds the engine
+  reports hiding (`ActHiding`, `FlagHidden`) keep their cover. `ctx.birds.peekState`,
+  `ctx.birds.debugWindows.peek = false` for checks.
+- **Photographs:** outline rims, the dark hairline, flight-trail dabs and song ripples
+  hide between `capture:before` and `capture:after`.
+
+### [INT] Round 8 integration (after the seven parts)
+
+Replayed every "stuck" and "inconsistent" item of the round-8 friend report in the running game
+(fresh save, real keys / clicks / walks of `tools/shot`). Changes made while doing so:
+
+- **Seed keep-back** (`internal/eco/lure.go seedKeepBack`): 6 m, while every text still asks for
+  "about 8 m". A real back-off by key from the scatter spot ended 7.1 m away and, at 8 m, no bird
+  came in three minutes (`TestFinnsSeedQuestAFewStepsShort`).
+- **Feeding photo** (`internal/game/int_photo.go feedingAlongside`, used in `media.go`): when the bird
+  a photo is scored on is not feeding but another bird in the frame, about as large and as visible,
+  is, the quest event names the feeding one. Stars and XP are unchanged.
+- **Seed wording**: Finn's line and the quest hint no longer say a bird feeds "for a second or two"
+  (a visitor feeds 25-50 s).
+- **Tall bushes** (`web/js/world/constants.js`): elder and hazel solid cores 1.7 / 1.55 x scale (scales
+  0.8-1.2), so the camera stops outside the crown and the pick prompt still reaches.
+- **Map labels** (`journal/map-data.js quietLabels`): a person's label with no room on the right is
+  drawn to the left of the pin (`quiet.left`, class `jr-mk-left`), unless a stronger marker at the
+  same spot already names them (Mara on the porch). Professor Alder is named on the map again.
+- **Icons**: forage plants use berry / nut / mushroom / flower; the kitchen stove uses `pot`.

@@ -212,7 +212,12 @@ export default {
       if (prop.blockerRemovers.length === 0 && spec.blockers?.length) {
         for (const c of spec.blockers) {
           const [bx, bz] = localToWorld(x, z, yaw, c.lx, c.lz);
-          const rm = world()?.addBlocker?.({ x: bx, z: bz, r: c.r });
+          // [R5] a blocker with a height band (ly0/ly1 above the prop's base) stops only
+          // feet inside it: the tower stair's sides stop the ground, not the stair
+          const band = Number.isFinite(c.ly1) || Number.isFinite(c.ly0)
+            ? { y0: Number.isFinite(c.ly0) ? c.ly0 : -Infinity, y1: Number.isFinite(c.ly1) ? c.ly1 : Infinity, baseOf: () => props.get(id)?.base ?? prop.base }
+            : null;
+          const rm = world()?.addBlocker?.({ x: bx, z: bz, r: c.r, ...band });
           if (typeof rm === 'function') prop.blockerRemovers.push(rm);
         }
       }

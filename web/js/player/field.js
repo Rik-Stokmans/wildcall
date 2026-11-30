@@ -100,37 +100,67 @@ export function buildPhoto(p) {
 }
 
 /**
- * Choose the interactable the player is facing. Items must be within their radius
- * (+ a small margin) and roughly in front; nearer and more central wins.
- * @param {Array<{id,pos:{x,y,z},radius,label,verb}>} list
+ * [R7] How forgiving a prompt is, by kind of thing: people and buildings are easy to
+ * address (a wider cone and a longer reach), small objects (a plant, a sign, a
+ * feather) need the player to look at them. `extra` is metres added to the item's
+ * radius; `near`/`far` are the half-cone in radians close by and further out, `nearM`
+ * where "close by" ends. `keep` loosens all of it for the item already prompted, so a
+ * prompt does not blink off when the player drifts half a step.
+ */
+export const INTERACT_REACH = Object.freeze({
+  npc: { extra: 1.75, near: 1.6, far: 1.15, nearM: 2.6 },
+  shop: { extra: 1.25, near: 1.45, far: 1.0, nearM: 2.2 },
+  cabin: { extra: 1.25, near: 1.45, far: 1.0, nearM: 2.2 },
+  default: { extra: 0.75, near: 1.35, far: 0.85, nearM: 1.6 },
+});
+export const INTERACT_KEEP = Object.freeze({ reach: 1.2, cone: 0.3 });
+
+/** Reach and half-cone for one item at horizontal distance `horiz` (keep = already prompted). */
+export function interactReach(it, horiz, keep = false) {
+  const k = INTERACT_REACH[it?.kind] || INTERACT_REACH.default;
+  let reach = Math.max(1.5, (it?.radius || 3)) + k.extra;
+  let cone = horiz < k.nearM ? k.near : k.far;
+  if (keep) { reach *= INTERACT_KEEP.reach; cone = Math.min(Math.PI * 0.6, cone + INTERACT_KEEP.cone); }
+  return { reach, cone };
+}
+
+/**
+ * Choose the interactable the player is facing. Items must be within their reach
+ * (interactReach) and roughly in front; nearer and more central wins. The item
+ * prompted last (`prevId`) keeps its prompt over a slightly larger area, so E and
+ * the prompt agree while the player shuffles (the prompt is exactly what E acts on).
+ * @param {Array<{id,kind,pos:{x,y,z},radius,label,verb}>} list
  * @param {{x,y,z}} eye
  * @param {number} yaw
  * @param {number} pitch
+ * @param {string|null} [prevId]  the id prompted until now
  * @returns the chosen item or null
  */
-export function pickInteractable(list, eye, yaw, pitch) {
+export function pickInteractable(list, eye, yaw, pitch, prevId = null) {
   if (!list) return null;
   const fwd = lookDir(yaw, pitch);
-  let best = null, bestScore = Infinity;
+  let best = null, bestScore = Infinity, kept = null;
   for (const it of list) {
     if (!it || !it.pos) continue;
     const dx = it.pos.x - eye.x, dy = (it.pos.y ?? eye.y) - eye.y, dz = it.pos.z - eye.z;
     const horiz = Math.hypot(dx, dz);
-    const reach = Math.max(1.5, (it.radius || 3)) + 0.75;
-    if (horiz > reach || Math.abs(dy) > 4.5) continue;
+    if (Math.abs(dy) > 4.5) continue;
+    const keep = prevId != null && it.id === prevId;
+    const strict = interactReach(it, horiz, false);
+    const loose = keep ? interactReach(it, horiz, true) : strict;
+    if (horiz > loose.reach) continue;
     const len = Math.hypot(dx, dy, dz);
     let ang = 0;
     if (len > 0.6) {
       const c = (fwd.x * dx + fwd.y * dy + fwd.z * dz) / len;
       ang = Math.acos(clamp(c, -1, 1));
-      // Generous cone so prompts are easy to get, tighter for far items.
-      const cone = horiz < 1.6 ? 1.35 : 0.85;
-      if (ang > cone) continue;
+      if (ang > loose.cone) continue;
     }
-    const score = horiz / reach + ang * 0.9;
+    if (horiz > strict.reach || ang > strict.cone) { kept = it; continue; } // only the prompted one stays
+    const score = horiz / strict.reach + ang * 0.9;
     if (score < bestScore) { bestScore = score; best = it; }
   }
-  return best;
+  return best || kept;
 }
 
 // ---------------------------------------------------------------------------

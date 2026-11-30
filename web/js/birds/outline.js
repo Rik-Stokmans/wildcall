@@ -20,11 +20,22 @@ export const OUTLINE_DAY = new THREE.Color().setStyle('#fff1cf', THREE.SRGBColor
 export const OUTLINE_NIGHT = new THREE.Color().setStyle('#8d9bb5', THREE.SRGBColorSpace);
 /** The live outline colour every bird shares (setOutlineDaylight). */
 export const OUTLINE_COLOR = OUTLINE_DAY.clone();
+/**
+ * [R3] The dark outer hairline (warm umber): a cream rim alone vanishes against bright,
+ * sunlit grass or a pale sky, so a thin dark line runs just outside it. On dark leaves
+ * the umber line disappears and the cream reads; on light backgrounds the umber reads:
+ * the rim adapts to whatever is behind the bird without sampling it.
+ */
+export const OUTLINE_DARK = new THREE.Color().setStyle('#2c2117', THREE.SRGBColorSpace);
+/** Strength of the dark hairline relative to the cream rim, by day (faded out at night). */
+export const DARK_RIM = Object.freeze({ alpha: 0.7, px: 1.1 });
+let darkK = 1;
 
 /** Blend the shared outline colour for the light (0 night … 1 day). */
 export function setOutlineDaylight(daylight) {
   const k = daylight < 0 ? 0 : daylight > 1 ? 1 : daylight;
   OUTLINE_COLOR.copy(OUTLINE_NIGHT).lerp(OUTLINE_DAY, k);
+  darkK = k * k;
 }
 
 const VERT = /* glsl */`
@@ -105,6 +116,20 @@ export function attachOutline(view) {
   shell.visible = false;
   bird.add(shell);
   view.outline = shell;
+  // [R3] the dark outer hairline: the same hull a little wider, drawn just before the rim.
+  const dmat = baseMaterial().clone();
+  dmat.uniforms.uRes.value = OUTLINE_RES;
+  dmat.uniforms.uColor.value = OUTLINE_DARK;
+  const dark = new THREE.SkinnedMesh(view.template.geometry, dmat);
+  dark.name = 'bird-outline-dark';
+  dark.bind(bird.skeleton, new THREE.Matrix4());
+  dark.boundingSphere = bird.boundingSphere;
+  dark.castShadow = false;
+  dark.receiveShadow = false;
+  dark.renderOrder = 0.5;
+  dark.visible = false;
+  bird.add(dark);
+  view.outlineDark = dark;
   return shell;
 }
 
@@ -114,9 +139,19 @@ export function styleOutline(view, alpha, px) {
   if (!o) return;
   const on = alpha > 0.01;
   o.visible = on;
-  if (!on) return;
+  if (!on) { if (view.outlineDark) view.outlineDark.visible = false; return; }
   o.material.uniforms.uAlpha.value = alpha;
   o.material.uniforms.uPx.value = px;
+  const d = view.outlineDark;
+  if (d) {
+    const da = alpha * DARK_RIM.alpha * darkK;
+    d.visible = da > 0.01;
+    d.material.uniforms.uAlpha.value = da;
+    d.material.uniforms.uPx.value = px + DARK_RIM.px * Math.max(1, px / 1.2);
+  }
 }
 
-export function hideOutline(view) { if (view?.outline) view.outline.visible = false; }
+export function hideOutline(view) {
+  if (view?.outline) view.outline.visible = false;
+  if (view?.outlineDark) view.outlineDark.visible = false;
+}

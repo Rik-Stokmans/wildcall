@@ -3,6 +3,7 @@
 import { el, icon, button, progressBar, stars, formatClock, label, DISCOVERY_LEVELS } from '../kit.js';
 import * as L from './logic.js';
 import { emptyState, sectionTitle } from './views.js';
+import { deskMysteries } from '../journal/species-logic.js'; // [R2 hook] a handful of mysteries, the rest folded
 
 const EVIDENCE_ORDER = ['size', 'shape', 'primary', 'secondary', 'bill', 'marking', 'flight', 'behavior', 'habitat'];
 
@@ -23,24 +24,30 @@ function evidenceList(m) {
 }
 
 function mysteries(api) {
-  const list = L.mysteryList(api.profile);
-  if (!list.length) {
+  const all = L.mysteryList(api.profile);
+  if (!all.length) {
     return emptyState('No unknown birds on the desk.', 'Listen for unfamiliar calls out in the woods. Every voice you cannot place will land here as a mystery.');
   }
+  const desk = deskMysteries(api.profile, all, !!api.view.mysteryFold, api.state.speciesById); // [R2 hook]
+  const list = desk.list;
   return el('div', { class: 'base-cards' }, list.map((m) => {
     const n = L.evidenceCount(m);
+    const gate = L.identifyGate(m); // [R6] the reason the desk will not try it yet
     return el('div', { class: 'base-card base-mystery' },
       el('div', { class: 'base-silhouette' }, icon('bird', 34)),
       el('div', { class: 'base-card-main' },
         el('div', { class: 'base-card-title' }, m.label || 'Unknown bird'),
+        desk.pencil(m) ? el('div', { class: 'base-hint' }, desk.pencil(m)) : null, // [R2 hook]
         el('div', { class: 'base-card-sub' },
-          `${DISCOVERY_LEVELS[m.level] || 'Noticed'} · heard ${m.heard || 0}× · seen ${m.seen || 0}×`,
+          desk.heardSeen(m), // [R2 hook] encounters, not calls
           m.region != null && api.state.regions[m.region] ? ` · ${api.state.regions[m.region].name}` : ''),
         evidenceList(m),
-        n < 2 ? el('div', { class: 'base-hint' }, 'Two clues are needed before an identification can be tried.') : null),
+        n < 2 ? el('div', { class: 'base-hint' }, gate.reason) : null),
       el('div', { class: 'base-card-actions' },
-        button('Identify', { variant: 'primary', icon: 'search', onClick: () => { api.snd('page'); api.ctx.ui.open('identify', { mystery: m.id }); } })));
-  }));
+        button('Identify', { variant: 'primary', icon: 'search', disabled: n < 2, title: gate.reason, onClick: () => { api.snd('page'); api.ctx.ui.open('identify', { mystery: m.id }); } }))); // [R2 hook] no active button it then refuses
+  }), desk.folded ? el('button', { class: 'base-card base-mystery-fold', type: 'button', onclick: () => { api.snd('click'); api.view.mysteryFold = !api.view.mysteryFold; api.rerender(); } }, // [R2 hook]
+    el('div', { class: 'base-silhouette' }, icon('ear', 30)),
+    el('div', { class: 'base-card-main' }, el('div', { class: 'base-card-title' }, desk.foldTitle), el('div', { class: 'base-card-sub' }, desk.foldText))) : null);
 }
 
 function playButton(api, rec) {
@@ -165,7 +172,7 @@ export function researchCounts(api) {
   const board = L.contractBoard(api.state.quests, api.profile);
   const s = L.studyLists(api.profile);
   return {
-    mysteries: L.mysteryList(api.profile).length,
+    mysteries: deskMysteries(api.profile, L.mysteryList(api.profile), false).list.length, // [R2 hook] the prominent few
     recordings: L.unanalyzedRecordings(api.profile).length,
     study: s.ready.length,
     contracts: board.filter((c) => c.status === 'available' || c.status === 'complete').length,

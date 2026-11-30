@@ -36,8 +36,14 @@ import { attachOutline, styleOutline, hideOutline, setOutlineDaylight, OUTLINE_R
 import { SparePool, disposeView } from './pool.js';
 import {
   exaggeration, refPixelAngle, outlineStyle, motionBoost, windowStrength, windowDepth, nearDepth, updateLook, pickNearest, WINDOW,
+  setNakedFov,
 } from './visibility.js';
 import { LEAF_WINDOWS, MAX_LEAF_WINDOWS } from '../world/trees/leafWindows.js';
+import { createPeekProbe } from './peek.js'; // [R3] "it is right there but hidden"
+import { PEEK, PEEK_TEXT, peekKind, inField, peekable, createPeek, stepPeek, pickTarget } from './peekLogic.js';
+
+/** [R3] Tools that look through glass. */
+const OPTICS = new Set(['binoculars', 'camera', 'scope']);
 
 /** Used when a snapshot names a species index the welcome did not contain. */
 const FALLBACK_SPECIES = Object.freeze({
@@ -164,6 +170,28 @@ export default {
       }
     });
 
+    // [R3] Live clue cards by bird id (a clue's id is its bird): which birds the player
+    // is listening to, so the one glassed bird can be cared about (peekLogic.js).
+    const clueUntil = new Map();
+    ctx.bus?.on?.('net:clue', (c) => {
+      if (!c || !c.id) return;
+      if (c.ttl > 0) clueUntil.set(c.id, now() + c.ttl); else clueUntil.delete(c.id);
+    });
+
+    // [R3] Photographs show the world as it is (main.js capture): the outline rims and
+    // flight trails are aids, hidden for the one photo render and restored right after.
+    const capHidden = [];
+    ctx.bus?.on?.('capture:before', () => {
+      capHidden.length = 0;
+      const hide = (o) => { if (o && o.visible) { o.visible = false; capHidden.push(o); } };
+      for (const e of book.map.values()) { hide(e.data?.view?.outline); hide(e.data?.view?.outlineDark); }
+      for (const o of scene.children) if (o.name === 'birds-fx') for (const c of o.children) if (c.name === 'bird-trail-dabs') hide(c);
+    });
+    ctx.bus?.on?.('capture:after', () => {
+      for (const o of capHidden) o.visible = true;
+      capHidden.length = 0;
+    });
+
     // A new world (new adventure / reconnect): forget every bird and rebuild models
     // from the new catalog.
     ctx.bus?.on?.('welcome', () => {
@@ -198,7 +226,7 @@ export default {
      * and strength (0..1, -1 = normal); aids = false draws birds as before this work
      * (true size, no outline, no leaf windows) for paired before/after audits.
      */
-    const dbgWin = { depth: 0, strength: -1, aids: true };
+    const dbgWin = { depth: 0, strength: -1, aids: true, peek: true }; // [R3] peek: false switches the one-bird probe off
 
     function frame(dt) {
       const t = now();
@@ -210,6 +238,7 @@ export default {
       camPos.setFromMatrixPosition(cam.matrixWorld);
       camQuat.setFromRotationMatrix(cam.matrixWorld);
       const settings = ctx.state?.settings || {};
+      setNakedFov(settings.fov || 70); // [R3] birds are exaggerated by their naked-eye size; the glass magnifies in full
       const zoom = zoomFactor(settings.fov || 70, cam.fov);
       const near = fullRange(zoom);
       const fog = ctx.scene?.fog;
@@ -317,7 +346,87 @@ export default {
       fx.endSpecks();
       fx.update(dt);
       flight.end(); // [flight hook]
+      updatePeek(dt, t);
       updateLeafWindows(dt, settings.leafFade !== false && dbgWin.aids);
+    }
+
+    // --- [R3] the one glassed bird: is it right there but hidden? ----------------------
+    const probe = createPeekProbe({ renderer: ctx.renderer, scene, camera: ctx.camera, root });
+    const peekSt = createPeek();
+    const peekOut = { id: 0, kind: '', text: '', frac: 1 };
+    const ndc = new THREE.Vector3();
+    const centre = new THREE.Vector3();
+    const pcands = [];
+    let peekT = 0, peekField = false, peekKindT = 0, peekData = null, peekSeq = 0;
+    function opticUp() {
+      const tl = ctx.tools;
+      return !!(tl && tl.raised && OPTICS.has(tl.active)) && ctx.state?.mode !== 'ui';
+    }
+    function bodyCentre(d, out) {
+      const R = d.template.rig, p = d.pub.pos;
+      return out.set(p.x, p.y + R.standHeight * d.scale, p.z);
+    }
+    function updatePeek(dt, t) {
+      const cam = ctx.camera;
+      if (!cam || auditing || !opticUp() || !dbgWin.aids || dbgWin.peek === false) {
+        stepPeek(peekSt, 0, false, NaN, dt);
+        peekData = null; api.peek = null; peekT = 0;
+        return;
+      }
+      peekT -= dt;
+      let frac = NaN;
+      if (peekT <= 0) {
+        peekT = PEEK.every;
+        // Choose: the followed voice, else a bird with a live clue nearest the view axis.
+        pcands.length = 0;
+        let i = 0;
+        for (const e of book.map.values()) {
+          const d = e.data;
+          if (e.leaving || d.lod !== LOD.FULL || !d.view || !peekable(d.pub.act, d.pub.flags)) continue;
+          bodyCentre(d, centre);
+          ndc.copy(centre).project(cam);
+          const c = pcands[i] || (pcands[i] = { id: 0, field: false, clue: false, axis: 0, dist: 0, d: null });
+          c.id = e.id; c.d = d; c.dist = d.dist;
+          c.field = inField(ndc.x, ndc.y, ndc.z);
+          c.clue = (clueUntil.get(e.id) || 0) > t;
+          c.axis = Math.hypot(ndc.x, ndc.y);
+          i++;
+        }
+        pcands.length = i;
+        const follow = ctx.soundring?.followId || 0;
+        const id = pickTarget(pcands, follow);
+        peekData = id ? pcands.find((c) => c.id === id).d : null;
+        peekField = !!peekData;
+        if (peekData) {
+          try { probe.measure(id, peekData.view.object, bodyCentre(peekData, centre), peekData.template.rig.length * peekData.scale); } catch { /* next time */ }
+        }
+      }
+      // The probe's answer arrives asynchronously (a frame or two later).
+      probe.poll();
+      if (probe.latest.seq !== peekSeq) { peekSeq = probe.latest.seq; if (probe.latest.id === peekSt.id || probe.latest.id === (peekData ? peekData.pub.id : 0)) frac = probe.latest.frac; }
+      stepPeek(peekSt, peekData ? peekData.pub.id : 0, peekField && !!peekData, frac, dt);
+      if (peekSt.show && peekData) {
+        // What is in the way, in plain words (a cheap ray through the world's solids).
+        peekKindT -= dt;
+        if (peekOut.id !== peekSt.id || peekKindT <= 0) {
+          peekKindT = 1;
+          bodyCentre(peekData, centre);
+          let hit = null;
+          try {
+            const from = camPos;
+            const back = Math.max(0, 1 - 0.5 / Math.max(peekData.dist, 0.6));
+            const to = { x: from.x + (centre.x - from.x) * back, y: from.y + (centre.y - from.y) * back, z: from.z + (centre.z - from.z) * back };
+            hit = ctx.world?.clearPath?.(from, to, 0.05)?.hit || null;
+          } catch { hit = null; }
+          const g = ctx.world?.heightAt?.(centre.x, centre.z);
+          const cp = camPos, ge = ctx.world?.heightAt?.(cp.x, cp.z);
+          peekOut.kind = peekKind(hit, Number.isFinite(g) ? peekData.pub.pos.y - g : 1, Number.isFinite(ge) ? cp.y - ge : 1.6);
+          peekOut.text = PEEK_TEXT[peekOut.kind];
+        }
+        peekOut.id = peekSt.id; peekOut.frac = peekSt.frac;
+        api.peek = peekOut;
+      } else { api.peek = null; peekOut.id = 0; }
+      if (peekData && peekSt.open) peekData.look = Math.max(peekData.look, 0.7);
     }
 
     /**
@@ -340,7 +449,9 @@ export default {
           const p = d.pub.pos;
           const ahead = (p.x - camPos.x) * camFwd.x + (p.y - camPos.y) * camFwd.y + (p.z - camPos.z) * camFwd.z;
           if (ahead < -1 || ahead < d.dist * 0.35) continue; // behind, or far off to the side
-          winKeys[n] = d.fl.glow > 0 ? d.dist * 0.25 : d.dist; winRefs[n] = d; n++; // [flight hook] a just-landed flushed bird comes first
+          winKeys[n] = d.fl.glow > 0 ? d.dist * 0.25 : d.dist; winRefs[n] = d; // [flight hook] a just-landed flushed bird comes first
+          if (d === peekData) winKeys[n] = 0; // [R3] the glassed bird always gets its window
+          n++;
           if (n >= winKeys.length) break;
         }
         const m = pickNearest(winKeys, n, MAX_LEAF_WINDOWS, winIdx);
@@ -357,9 +468,14 @@ export default {
         if (str <= 0) continue;
         if (dbgWin.strength >= 0) str = dbgWin.strength;
         const R = d.template.rig, sc = d.scale, p = d.pub.pos;
+        // [R3] The glassed bird, looked at for about a second: its window opens fully along
+        // the whole sight line, through the outer leaves of a neighbouring crown too.
+        const glassed = d === peekData && peekSt.open && dbgWin.strength < 0;
+        if (glassed) str = 1;
         U.uLeafWinA.value[k].set(p.x, p.y + R.standHeight * sc, p.z, str);
         const depth = dbgWin.depth > 0 ? dbgWin.depth : windowDepth(d.dist, str);
-        U.uLeafWinB.value[k].set(Math.max(WINDOW.rBird, 0.6 * R.length * sc), depth, WINDOW.rFar, nearDepth(d.dist, depth));
+        const rB = Math.max(WINDOW.rBird, 0.6 * R.length * sc) * (glassed ? 1.3 : 1);
+        U.uLeafWinB.value[k].set(rB, depth, WINDOW.rFar, glassed ? Math.max(nearDepth(d.dist, depth), d.dist - depth * 0.5) : nearDepth(d.dist, depth));
         k++;
       }
       U.uLeafWinN.value = k;
@@ -433,6 +549,16 @@ export default {
        * Pixel counts are for a 1280×720 view unless width/height say otherwise.
        */
       visibilityAudit(opt = {}) { return audit.run(opt); },
+      /**
+       * [R3] While an optic is raised: the glassed bird that is right there but hidden,
+       * { id, kind: 'leaves'|'grass'|'solid'|'ground', text, frac } — or null. The HUD's
+       * sighting card shows `text` (peekLogic.js PEEK_TEXT).
+       */
+      peek: null,
+      /** @internal [R3] the one-bird depth probe (timing checks) */
+      get _probe() { return probe; },
+      /** [R3] Debug: the peek state { id, look, hidden, clear, show, open, frac }. */
+      get peekState() { return peekSt; },
       /** Debug / tuning: leaf-window overrides { depth (m, 0 = normal), strength (0..1, -1 = normal) }. */
       debugWindows: dbgWin,
       /** @internal for tests / debugging */

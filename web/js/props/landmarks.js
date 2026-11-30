@@ -42,14 +42,23 @@ const STYLES = {
     s.block(2.2, 0.55, 0.1, pal.trim, { x: 0, y: h - 0.75, z: -0.05 });
     s.block(2.35, 0.08, 0.14, pal.dark, { x: 0, y: h - 0.22, z: -0.05 });
     for (const dx of [-0.6, 0.6]) s.beam([dx, h - 0.2, -0.05], [dx, h, -0.05], 0.03, IRON);
-    // carved leaf and bird emblems in the board
-    s.ball(0.14, 0x4f7a3a, { x: -0.6, y: h - 0.48, z: -0.12, sz: 0.25, detail: 0 });
-    s.ball(0.12, 0x8a5a3a, { x: 0.6, y: h - 0.48, z: -0.12, sz: 0.25, detail: 0 });
+    // carved leaf and bird emblems at the board's ends, on both faces; [R5] the place's
+    // name is painted between them (the board used to be blank)
+    for (const z of [-0.12, 0.02]) {
+      s.ball(0.11, 0x4f7a3a, { x: -0.93, y: h - 0.48, z, sz: 0.25, detail: 0 });
+      s.ball(0.1, 0x8a5a3a, { x: 0.93, y: h - 0.48, z, sz: 0.25, detail: 0 });
+    }
     // ivy and moss along the beam, lanterns either side
     for (let i = 0; i < 9; i++) s.ball(0.16 + rand() * 0.12, rand() < 0.5 ? MOSS : LEAF, { x: -span / 2 - 0.3 + rand() * (span + 0.6), y: h + 0.2, z: (rand() - 0.5) * 0.3, sy: 0.6, detail: 0 });
     lantern(s, b.glow, -span / 2 + 0.35, h - 0.55, -0.32, 0.14);
     s.beam([-span / 2 + 0.35, h - 0.1, -0.32], [-span / 2 + 0.35, h - 0.42, -0.32], 0.015, IRON);
-    return { blockers: [{ lx: -span / 2, lz: 0, r: 0.35 }, { lx: span / 2, lz: 0, r: 0.35 }], reach: 4 };
+    const name = String(b.poi?.name || '').trim();
+    return {
+      blockers: [{ lx: -span / 2, lz: 0, r: 0.35 }, { lx: span / 2, lz: 0, r: 0.35 }],
+      reach: 4,
+      // [R5] lettering on both faces of the board (signtext.js): centre z -0.05, 0.1 thick
+      letters: name ? { planes: [{ a: 0, mid: 0, n0: -0.05, d: 0.056, y: h - 0.475, w: 2.0, h: 0.25, name }], ink: 0x3e2a1c } : undefined,
+    };
   },
 
   // The Old Oak itself is world vegetation; this dresses its clearing: buttress roots,

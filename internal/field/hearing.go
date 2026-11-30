@@ -340,7 +340,7 @@ func Hear(c *Context, ev core.EcoEvent, bird core.BirdState, p proto.Pose, rng *
 	// Focused listening places the voice in its habitat for everyone (spec §27 stage
 	// 3); Habitat Reading does it without focusing.
 	if st.HabitatInfo >= 1 || p.Focus {
-		hab := c.Terrain.HabitatAt(ev.Pos.X, ev.Pos.Z)
+		hab := core.PerchHabitat(bird.Perch, c.Terrain.HabitatAt(ev.Pos.X, ev.Pos.Z)) // [R1 hook] where it really sits
 		cl.Habitat = hab.Label()
 		if !bird.Act.Airborne() {
 			// A bird calling in flight says nothing about where it lives.

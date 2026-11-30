@@ -303,6 +303,10 @@
 .jr-myst.selected { box-shadow: 0 0 0 2px var(--amber-soft); }
 .jr-myst-name { font-family: var(--font-journal); font-weight: 600; font-size: 14px; }
 .jr-myst-meta { font-size: 12px; color: var(--ink-soft); }
+/* [R2 hook] pencilled guess, folded voices */
+.jr-myst-pencil { font-family: var(--font-hand); font-size: 14px; color: var(--bark); display: flex; align-items: center; gap: 4px; }
+.jr-myst.folded { border-left-color: rgba(201, 138, 80, .5); background: rgba(227, 182, 133, .12); }
+.jr-myst-voices { cursor: pointer; border-left-style: dashed; }
 
 /* ---------- species page ---------------------------------------------------- */
 .jr-sp-head { display: flex; gap: 16px; align-items: flex-start; padding-right: 30px; }
@@ -584,6 +588,8 @@
 .jr-lg-unvisited { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px dashed rgba(53, 92, 67, .55); color: rgba(53, 92, 67, .7); }
 .jr-mk:hover { z-index: 5; }
 .jr-map-markers .jr-mk-quiet:not(:hover) .jr-mk-label { display: none; }
+/* [INT] a label with no room on the right sits to the left of its icon */
+.jr-mk-left .jr-mk-label { left: auto; right: 18px; }
 .jr-player { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; z-index: 4; }
 .jr-player svg { position: absolute; left: -13px; top: -13px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
 .jr-edge { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: 0; background: none; z-index: 6; }

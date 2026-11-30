@@ -8,7 +8,10 @@ import { SEA_LEVEL, VEG, VEG_INFO, VEG_KIND_COUNT } from './constants.js';
 import { hex, hashByte } from './color.js';
 
 const FLOWER_COLORS = [0xffffff, 0xf6d955, 0x9a7fd6, 0xe58fb0, 0x7fa6e0, 0xe2603c].map(hex);
-const MUSHROOM_COLORS = [0xc8452e, 0xa9794d, 0xd8c8a0, 0x8a5a3a].map(hex);
+// [R5] Decorative toadstools are never doubles of the pickable mushrooms (chanterelle:
+// egg-yolk orange; penny bun: brown cap): scarlet fly agarics with white flecks and a
+// few lilac-grey ones. The brown and cream caps that looked like food are gone.
+const MUSHROOM_COLORS = [0xc8452e, 0xb8392a, 0x8a7a9a, 0xc8452e].map(hex);
 
 const TREE = 0, BUSH = 1, STONE = 2, SMALL = 3;
 const SHAPE = new Uint8Array(VEG_KIND_COUNT).fill(SMALL);

@@ -32,11 +32,21 @@ func (s *Sim) linger(b *bird, p *profile, to *core.Perch, dest *int8, act core.B
 	hl := sqrt32(distXZ2(b.pos, to.Pos))
 	if hl > lingerHop && s.lingerApplies(b, p, act, th) {
 		if b.since < lingerHold(b) {
-			s.stayPut(b, p, th)
-			return true
+			// Out of sight of someone waiting for it, it does not sit tight but hops
+			// to a place close by where they can see it (view.go).
+			pc, ok := s.lingerIntoView(b, p, th)
+			if !ok {
+				s.stayPut(b, p, th)
+				return true
+			}
+			*to, *dest = pc, noPerch
+			hl = sqrt32(distXZ2(b.pos, pc.Pos))
 		}
 		if hl > lingerMax {
 			pc, ok := s.exposedNear(b, p, lingerMax-1)
+			if vp, _, vok := s.watchedNear(b, p, th, lingerMax-1, lingerMax-1); vok {
+				pc, ok = vp, true
+			}
 			if !ok {
 				s.stayPut(b, p, th)
 				return true
@@ -90,4 +100,26 @@ func (s *Sim) stayPut(b *bird, p *profile, th then) {
 	b.moving, b.mv, b.then = false, mvGround, th
 	b.speed = 0
 	s.arrive(b, p)
+}
+
+// lingerIntoView: a lingering bird that the observer cannot see, and that has been
+// waited for long enough, gets a short hop (under lingerHop: not a relocation) to a
+// place close by that is in view.
+func (s *Sim) lingerIntoView(b *bird, p *profile, th then) (core.Perch, bool) {
+	w := s.watched(b)
+	if w <= 0 || !s.chance(w) || s.inView(b, p) {
+		return core.Perch{}, false
+	}
+	pc, _, ok := s.watchedNear(b, p, th, lingerMax-1, lingerHop-0.3)
+	return pc, ok
+}
+
+// watchedNear is a place within r of the bird, for what th is for, that a waiting
+// observer can see (ok false if the bird is not being waited for or there is none).
+func (s *Sim) watchedNear(b *bird, p *profile, th then, r, reach float32) (core.Perch, float32, bool) {
+	u := useOf(th)
+	if u == useNone || s.watched(b) <= 0 {
+		return core.Perch{}, 0, false
+	}
+	return s.viewPerch(b, p, b.pos, u, r, reach)
 }

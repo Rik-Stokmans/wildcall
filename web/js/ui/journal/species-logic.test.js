@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   speciesCards, filterCards, progressCounts, discoveryLadder, nextStepText, infoGates, activityBars, expectedActivity,
   evidenceRows, mysteryCards, mysteryTitle, groupMysteries, ownerLine, photosOfSpecies, recordingsOfSpecies, recordingsOfMystery, similarSpecies, habitatList, studyPercent,
-  isUnlockedSpecies, LEVELS,
+  isUnlockedSpecies, LEVELS, PROMINENT_MYSTERIES, pencilText, speciesCountLine,
 } from './species-logic.js';
 
 const SP = [
@@ -159,4 +159,55 @@ test('[P2] the journal names its owner only when a name was given', () => {
   assert.equal(ownerLine(undefined), '');
   assert.equal(ownerLine('Naturalist'), '', 'the old placeholder is not a name');
   assert.equal(ownerLine('Rik'), 'of Rik');
+});
+
+test('[R2] a beginner sees a handful of mysteries; the rest fold into one row', () => {
+  const p = profile();
+  p.journal.mysteries = Array.from({ length: 15 }, (_, i) => ({
+    id: `m${i + 1}`, label: `The voice ${i + 1}`, level: 2, heard: 3, lastDay: 1,
+    evidence: i % 3 === 0 ? { pitch: 'high', pattern: 'trill', habitat: 'shrub' } : i % 3 === 1 ? { pitch: 'low' } : {},
+  }));
+  p.journal.mysteries[14].pencil = 'wren';
+  const g = groupMysteries(mysteryCards(p), { quarry: new Set(['m8']) });
+  assert.ok(g.cards.length <= PROMINENT_MYSTERIES + 1);
+  assert.equal(g.cards[0].id, 'm8', 'the quest bird comes first, even with nothing noted');
+  assert.equal(g.cards[1].id, 'm15', 'then a pencilled guess');
+  assert.equal(g.cards.length + g.rest.length, 15);
+  assert.equal(g.voices, g.rest.length);
+  assert.ok(g.cards.slice(2).every((c) => c.rows.length === 3), 'then the most evidence');
+});
+
+test('[R2] the engine title is used; letters only fall back to the clues', () => {
+  const p = profile();
+  p.journal.mysteries = [{ id: 'm1', label: 'The very high trill in the shrubs', level: 2, evidence: { pitch: 'very high', pattern: 'trill', habitat: 'shrub' }, pencil: 'wren' }];
+  const [c] = mysteryCards(p);
+  assert.equal(c.title, 'The very high trill in the shrubs');
+  assert.equal(c.pencil, 'wren');
+  assert.equal(pencilText(c.mystery, { wren: { name: 'Wren' } }), 'Wren?');
+  assert.equal(pencilText({}, {}), '');
+});
+
+test('[R2] the species count says what the number is', () => {
+  assert.equal(speciesCountLine({ known: 0, total: 23 }, 40, ['Greenhollow']), '0 of 23 Greenhollow birds identified · 40 in all');
+  assert.equal(speciesCountLine({ known: 2, total: 31 }, 40, ['Greenhollow', 'Marsh']), '2 of 31 birds of the open valleys identified · 40 in all');
+  assert.equal(speciesCountLine({ known: 5, total: 40 }, 40, ['A']), '5 of 40 species identified');
+});
+
+test('[R2] the Research Desk shows the same handful, with the rest behind one row', async () => {
+  const { deskMysteries, activeQuarry } = await import('./species-logic.js');
+  const p = profile();
+  p.quests = { q1: { status: 'active' }, q0: { status: 'complete' } };
+  p.flags = { 'quarry:q1:m9': true, 'quarry:q0:m2': true };
+  p.journal.mysteries = Array.from({ length: 9 }, (_, i) => ({ id: `m${i + 1}`, label: `V${i + 1}`, level: 2, heard: i, evidence: i < 6 ? { pitch: 'high', pattern: 'trill' } : {} }));
+  p.journal.mysteries[0].pencil = 'wren';
+  assert.deepEqual([...activeQuarry(p)], ['m9']);
+  const d = deskMysteries(p, p.journal.mysteries, false, { wren: { name: 'Wren' } });
+  assert.ok(d.list.some((m) => m.id === 'm9'), 'the quest bird is on the desk');
+  assert.ok(d.list.length <= PROMINENT_MYSTERIES + 1);
+  assert.equal(d.folded, 9 - d.list.length);
+  assert.match(d.foldTitle, /^Other voices heard \(\d+\)$/);
+  assert.equal(d.pencil(p.journal.mysteries[0]), 'Heard, unconfirmed: Wren?');
+  assert.equal(d.heardSeen({ heard: 1 }), 'Heard once');
+  assert.equal(d.heardSeen({ heard: 3, seen: 1 }), 'Heard on 3 occasions · seen once');
+  assert.equal(deskMysteries(p, p.journal.mysteries, true).list.length, 9);
 });

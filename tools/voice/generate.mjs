@@ -185,9 +185,10 @@ export function takesInstructions(model) {
 }
 
 /** The JSON body for one line. */
-export function requestBody(text, { model, voice }) {
+export function requestBody(text, { model, voice, instructions, speed }) {
   const body = { model, input: text, voice, response_format: requestFormat(model) };
-  if (takesInstructions(model)) body.instructions = STYLE;
+  if (takesInstructions(model)) body.instructions = instructions || STYLE; // [voices hook] per-person direction
+  if (speed && speed !== 1) body.speed = speed; // [voices hook]
   return body;
 }
 
@@ -310,7 +311,7 @@ export function readManifest(dir) {
   return null;
 }
 
-function writeManifest(dir, m) {
+export function writeManifest(dir, m) { // [voices hook] exported for npc.mjs
   const sorted = {};
   for (const k of Object.keys(m.lines).sort()) sorted[k] = m.lines[k];
   const out = { ...m, lines: sorted };
@@ -319,7 +320,7 @@ function writeManifest(dir, m) {
   fs.renameSync(tmp, path.join(dir, 'manifest.json'));
 }
 
-function haveTool(bin) {
+export function haveTool(bin) { // [voices hook] exported
   for (const p of [bin, `/opt/homebrew/bin/${bin}`, `/usr/local/bin/${bin}`, `/usr/bin/${bin}`]) {
     try { execFileSync(p, ['-version'], { stdio: 'ignore' }); return p; } catch { /* next */ }
   }
@@ -333,11 +334,11 @@ class HttpError extends Error {
 }
 
 /** Fetch the speech for one line; resolves to {bytes: Buffer, type}. */
-export async function synthesize(text, { model, voice, baseUrl, key, fetchImpl = fetch }) {
+export async function synthesize(text, { model, voice, instructions, speed, baseUrl, key, fetchImpl = fetch }) {
   const res = await fetchImpl(`${baseUrl}/audio/speech`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'X-Title': 'Wildcall voice generator' },
-    body: JSON.stringify(requestBody(text, { model, voice })),
+    body: JSON.stringify(requestBody(text, { model, voice, instructions, speed })),
   });
   const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (!res.ok) {
@@ -364,7 +365,7 @@ export async function synthesize(text, { model, voice, baseUrl, key, fetchImpl =
 
 const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529]);
 
-async function withRetry(fn, retries, log) {
+export async function withRetry(fn, retries, log) { // [voices hook] exported
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
@@ -380,7 +381,7 @@ async function withRetry(fn, retries, log) {
 }
 
 /** Space request starts at least 60/rpm seconds apart (shared across workers). */
-function pacer(rpm) {
+export function pacer(rpm) { // [voices hook] exported
   const gap = 60000 / rpm;
   let next = 0;
   return async () => {
@@ -392,7 +393,7 @@ function pacer(rpm) {
 }
 
 /** Convert raw API audio to the shipped clip. Returns {file, dur}. */
-async function encode(raw, type, outBase, o, tools) {
+export async function encode(raw, type, outBase, o, tools) { // [voices hook] exported
   const ext = type.includes('wav') ? 'wav' : type.includes('pcm') ? 'pcm' : 'mp3';
   if (tools.ffmpeg) {
     const tmp = `${outBase}.src.${ext}`;
@@ -443,7 +444,7 @@ export function pcmToWav(pcm, rate = 24000) {
   return Buffer.concat([h, pcm]);
 }
 
-async function fetchPricing(o, model) {
+export async function fetchPricing(o, model) { // [voices hook] exported
   try {
     const res = await fetch(`${o.baseUrl}/models?output_modalities=speech`, { signal: AbortSignal.timeout(8000) });
     if (res.ok) {
@@ -457,7 +458,7 @@ async function fetchPricing(o, model) {
 }
 
 /** Run a pool of workers over items. */
-async function pool(items, n, work) {
+export async function pool(items, n, work) { // [voices hook] exported
   let i = 0;
   const run = async () => { while (i < items.length) { const k = i++; await work(items[k], k); } };
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, run));
@@ -467,6 +468,8 @@ async function pool(items, n, work) {
 // Main
 
 export async function main(argv = process.argv.slice(2), { log = console.log, err = console.error } = {}) {
+  // [voices hook] --npc: the people's voices (tools/voice/npc.mjs, docs/contract.md §13b).
+  if (argv.includes('--npc')) return (await import('./npc.mjs')).npcMain(argv.filter((a) => a !== '--npc'), { log, err });
   const o = parseArgs(argv);
   if (o.help) {
     log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n'));

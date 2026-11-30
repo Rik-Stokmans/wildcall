@@ -2,41 +2,61 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   exaggeration, apparentPx, refPixelAngle, plumageLift, outlineStyle, leafCut, windowStrength, updateLook,
-  pickNearest, motionBoost, windowDepth, nearDepth, EXAG, WINDOW, STRENGTH,
+  pickNearest, motionBoost, windowDepth, nearDepth, EXAG, WINDOW, STRENGTH, opticZoom, setNakedFov,
 } from './visibility.js';
 import { ACT, FLAG } from './constants.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
-test('exaggeration: ~1.35x close up, rising smoothly to ~2.2-2.3x at 30-60 m for a small songbird', () => {
+test('exaggeration: ~1.35x close up, rising smoothly to ~2.8x beyond ~35 m for a small songbird', () => {
   const robin = 0.14;
-  assert.ok(near(exaggeration(robin, 2, 70), EXAG.near, 0.02), 'close up');
-  const e30 = exaggeration(robin, 30, 70), e60 = exaggeration(robin, 60, 70);
-  assert.ok(e30 > 2.15 && e30 <= EXAG.far + 1e-9, `30 m: ${e30}`);
-  assert.ok(e60 > 2.15 && e60 <= EXAG.far + 1e-9, `60 m: ${e60}`);
-  // Monotonic and smooth: no step bigger than a few percent per metre.
-  let prev = exaggeration(robin, 1, 70);
-  for (let d = 1.5; d <= 80; d += 0.5) {
-    const e = exaggeration(robin, d, 70);
+  assert.ok(near(exaggeration(robin, 2, 70, 70), EXAG.near, 0.02), 'close up');
+  const e40 = exaggeration(robin, 40, 70, 70), e60 = exaggeration(robin, 60, 70, 70);
+  assert.ok(e40 > 2.6 && e40 <= EXAG.far + 1e-9, `40 m: ${e40}`);
+  assert.ok(e60 > 2.6 && e60 <= EXAG.far + 1e-9, `60 m: ${e60}`);
+  // Monotonic and smooth: no step bigger than a few percent per 2 % of distance.
+  let prev = exaggeration(robin, 1, 70, 70);
+  for (let d = 1.02; d <= 80; d *= 1.02) {
+    const e = exaggeration(robin, d, 70, 70);
     assert.ok(e >= prev - 1e-9, `monotonic at ${d}`);
-    assert.ok(e - prev < 0.06, `smooth at ${d}`);
+    assert.ok(e - prev < 0.03, `smooth at ${d}`);
     prev = e;
   }
 });
 
 test('exaggeration: large birds stay near true size', () => {
-  assert.ok(exaggeration(0.9, 5, 70) < 1.06, 'heron close');
-  assert.ok(exaggeration(0.9, 60, 70) < 1.2, 'heron far');
-  assert.ok(exaggeration(0.4, 40, 70) < exaggeration(0.14, 40, 70), 'pigeon less than robin');
+  assert.ok(exaggeration(0.9, 5, 70, 70) < 1.06, 'heron close');
+  assert.ok(exaggeration(0.9, 60, 70, 70) < 1.22, 'heron far');
+  assert.ok(exaggeration(0.4, 40, 70, 70) < exaggeration(0.14, 40, 70, 70), 'pigeon less than robin');
 });
 
-test('exaggeration follows apparent size: binoculars do not double-exaggerate', () => {
-  // 8x binoculars: the vertical FOV whose tangent is 8x narrower.
-  const fov8 = (2 * Math.atan(Math.tan((70 * Math.PI) / 360) / 8) * 180) / Math.PI;
-  // A robin at 40 m through 8x looks like one at 5 m with the naked eye.
-  assert.ok(near(exaggeration(0.14, 40, fov8), exaggeration(0.14, 5, 70), 1e-6));
-  assert.ok(exaggeration(0.14, 40, fov8) < 1.5);
-  assert.ok(near(apparentPx(0.14, 40, fov8), apparentPx(0.14, 5, 70), 1e-6));
+const fovFor = (zoom, naked = 70) => (2 * Math.atan(Math.tan((naked * Math.PI) / 360) / zoom) * 180) / Math.PI;
+const drawnPx = (L, d, fov) => (L * exaggeration(L, d, fov, 70)) / d / refPixelAngle(fov);
+
+test('[R3] zooming in is always rewarded in full: the glass magnifies the drawn bird by its power', () => {
+  assert.ok(near(opticZoom(fovFor(8), 70), 8, 1e-9));
+  for (const [L, d] of [[0.095, 8], [0.14, 20], [0.3, 40]]) {
+    // The same bird is drawn the same size in the world, whatever the glass.
+    assert.ok(near(exaggeration(L, d, fovFor(4), 70), exaggeration(L, d, 70, 70), 1e-9));
+    let prev = drawnPx(L, d, 70);
+    for (let z = 1.25; z <= 10; z += 0.25) {
+      const px = drawnPx(L, d, fovFor(z));
+      assert.ok(px >= prev * (z / (z - 0.25)) * 0.999, `zoom ${z} at ${d} m: ${px} vs ${prev}`);
+      prev = px;
+    }
+  }
+});
+
+test('[R3] a small bird through optics is a clear, readable bird (720p)', () => {
+  const wren = 0.095;
+  assert.ok(drawnPx(wren, 8, fovFor(3)) >= 38, `wren 8 m x3: ${drawnPx(wren, 8, fovFor(3))}`);
+  assert.ok(drawnPx(wren, 20, fovFor(4)) >= 26, `wren 20 m x4: ${drawnPx(wren, 20, fovFor(4))}`);
+  assert.ok(drawnPx(0.14, 30, fovFor(6)) >= 40, `robin 30 m x6: ${drawnPx(0.14, 30, fovFor(6))}`);
+  // Close to the naked eye it stays modest.
+  assert.ok(exaggeration(wren, 3, 70, 70) < 1.45, 'wren at 3 m');
+  // The module-level naked FOV is what callers without a 4th argument get.
+  setNakedFov(70);
+  assert.ok(near(exaggeration(wren, 8, fovFor(3)), exaggeration(wren, 8, fovFor(3), 70), 1e-12));
 });
 
 test('drawn songbird size at 1280x720 with the naked eye', () => {
@@ -144,4 +164,15 @@ test('leaf cut per pixel vs the broad card test; the camera-end pinhole', () => 
   assert.equal(leafCut([0.1, 0, -2], 0, cam, bird, 0.25, 4, 1, 4), 0);
   assert.ok(near(nearDepth(20, 6), WINDOW.near));
   assert.equal(nearDepth(5, 4.8), 0);
+});
+
+test('[R3] the legacy curve (paired before/after audits) is the pre-round-8 one', async () => {
+  const { EXAG_DEBUG } = await import('./visibility.js');
+  EXAG_DEBUG.legacy = true;
+  try {
+    assert.ok(near(exaggeration(0.14, 2, 70, 70), 1.35, 0.02));
+    assert.ok(exaggeration(0.14, 60, 70, 70) <= 2.3 + 1e-9);
+    const fov8 = (2 * Math.atan(Math.tan((70 * Math.PI) / 360) / 8) * 180) / Math.PI;
+    assert.ok(near(exaggeration(0.14, 40, fov8, 70), exaggeration(0.14, 5, 70, 70), 1e-6), 'by apparent size through the glass');
+  } finally { EXAG_DEBUG.legacy = false; }
 });

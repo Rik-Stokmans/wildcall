@@ -156,6 +156,18 @@ export function lockedQuests(defs, profile, opts = {}) {
   return out;
 }
 
+/**
+ * [R4] The quest log's quiet "Later" line: the quests not yet open (lockedQuests) are
+ * folded behind one line with a count, so a beginner's Available tab shows only what
+ * can be started now. {count, open, label, rows}: rows are the entries to list (none
+ * while folded).
+ */
+export function laterView(locked, open = false) {
+  const list = locked || [];
+  const isOpen = !!open && list.length > 0;
+  return { count: list.length, open: isOpen, label: 'Later', rows: isOpen ? list : [] };
+}
+
 /** {done, total, frac} over the objectives. */
 export function questProgress(def, state) {
   const rows = objectiveRows(def, state);
@@ -254,6 +266,10 @@ export const SUGGESTED_ORDER = Object.freeze([
   'familiar_voice', 'tea_at_the_cabin', 'golden_hour', 'harrows_places',
 ]);
 export function suggestedQuest(profileQuests) {
+  // [R4] While Mara's first quest is under way it is the next step: nothing else is
+  // pushed at a beginner.
+  const first = profileQuests?.unseen_singer?.status;
+  if (first === 'active' || first === 'complete') return null;
   for (const id of SUGGESTED_ORDER) if (profileQuests?.[id]?.status === 'available') return id;
   return null;
 }

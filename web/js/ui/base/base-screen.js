@@ -1,7 +1,8 @@
 // The Naturalist Cabin: a procedurally drawn room whose hotspots are the stations, plus a
 // station tab bar and the active station's panel. Fully re-rendered from ctx.state on
 // open() and on every 'profile' bus event while open.
-import { el, fill, icon, button, panel, tabs, formatClock, WEATHER_NAMES, WEATHER_ICONS, SEASON_NAMES } from '../kit.js';
+import { el, fill, icon, button, panel, tabs, formatClock, SEASON_NAMES } from '../kit.js';
+import { weatherWord, weatherIconFor } from '../kit/format.js';
 import * as L from './logic.js';
 import { drawCabin, HOTSPOTS, ART_W, ART_H } from './cabin-art.js';
 import { creditsChip } from './views.js';
@@ -28,10 +29,10 @@ function renderKitchen(api) {
   const food = (profile?.inventory || []).filter((s) => ctx.state.items?.[s.item]?.kind === 'ingredient' || ctx.state.items?.[s.item]?.kind === 'food');
   const open = () => { api.snd('open'); ctx.forage?.openCook ? ctx.forage.openCook('cabin') : ctx.ui.open('cook', { at: 'cabin' }); };
   return el('div', { class: 'base-station base-kitchen' },
-    el('h3', { class: 'base-station-title' }, icon('camp', 18), 'Kitchen'),
+    el('h3', { class: 'base-station-title' }, icon('pot', 18), 'Kitchen'), // [R6] a cooking pot, not a tent
     el('p', { class: 'base-muted' }, 'A kettle on the hook and the old iron stove. Teas and cordials go in the kettle; tarts, flatbreads and trail mix need the stove.'),
     el('p', `${known.length} of ${recipes.length} recipes known · ${food.reduce((n, s) => n + (s.qty | 0), 0)} ingredients and food in your pack.`),
-    button('Cook something', { variant: 'primary', icon: 'camp', disabled: !ctx.ui.has('cook'), onClick: open }));
+    button('Cook something', { variant: 'primary', icon: 'pot', disabled: !ctx.ui.has('cook'), onClick: open }));
 }
 
 export function createBaseScreen(ctx) {
@@ -93,8 +94,8 @@ export function createBaseScreen(ctx) {
     if (!p) return;
     fill(chips,
       env ? el('span', { class: 'base-time', title: 'Time of day and weather' },
-        icon(WEATHER_ICONS[env.weather] || 'sunny', 16),
-        `Day ${env.day} · ${formatClock(env.time)} · ${SEASON_NAMES[env.season] || ''}, ${(WEATHER_NAMES[env.weather] || '').toLowerCase()}`) : null,
+        icon(weatherIconFor(env), 16), // [R6] the sky as it is: "clear night", not "sunny" at 22:28
+        `Day ${env.day} · ${formatClock(env.time)} · ${SEASON_NAMES[env.season] || ''}, ${weatherWord(env).toLowerCase()}`) : null,
       creditsChip(p.credits || 0));
     const name = playerName(p); // '' while unnamed (the engine's placeholder is not a name)
     frame.setTitle('Naturalist Cabin', name ? `${name}'s home base` : 'Your home base');

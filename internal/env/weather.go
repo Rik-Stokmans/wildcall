@@ -182,3 +182,20 @@ func LightPhase(e core.Env) core.DayPhase {
 	}
 	return core.PhaseDawn
 }
+
+// [R5 hook] SkyWord is the weather in words as the player sees the sky now: a clear
+// sky is "Sunny" by day, "Clear" in the dawn and evening light and "Clear night"
+// after dark (the cabin header said "Spring, sunny" at 22:28). Other weather keeps
+// its name. Sent as EnvMsg.WeatherWord; clients show it as it comes.
+func SkyWord(e core.Env) string {
+	if e.Weather != core.WeatherSunny {
+		return e.Weather.String()
+	}
+	switch LightPhase(e) {
+	case core.PhaseNight:
+		return "Clear night"
+	case core.PhaseDawn, core.PhaseEvening:
+		return "Clear"
+	}
+	return "Sunny"
+}

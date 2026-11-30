@@ -195,49 +195,72 @@ func TestUnknownIDsFallBackToTheMenu(t *testing.T) {
 }
 
 func TestMaraFirstConversationIsTheTutorial(t *testing.T) {
-	p := newProfile()
-	n := Talk(NPCMara, p)
-	var said []string
-	say := func(n proto.DialogNode) { said = append(said, n.Lines...) }
-	say(n)
-	// Follow "next" choices: welcome, movement, listening, binoculars, journal, quest offer.
-	flags := map[string]bool{}
-	var offer proto.DialogNode
-	for step := 0; step < 12; step++ {
-		var pick *proto.DialogChoice
-		for i := range n.Choices {
-			if n.Choices[i].Kind == choiceNext {
-				pick = &n.Choices[i]
-				break
+	// walk follows the first choice whose id passes pick until the quest offer, and
+	// returns every line said on the way plus the flags set.
+	walk := func(p *proto.Profile, pick func(proto.DialogChoice, int) bool) (said []string, offer proto.DialogNode, flags map[string]bool) {
+		flags = map[string]bool{}
+		n := Talk(NPCMara, p)
+		said = append(said, n.Lines...)
+		for step := 0; step < 12; step++ {
+			var ch *proto.DialogChoice
+			for i := range n.Choices {
+				if n.Choices[i].Kind == choiceNext && pick(n.Choices[i], step) {
+					ch = &n.Choices[i]
+					break
+				}
+			}
+			if ch == nil {
+				t.Fatalf("the tutorial stopped after %d steps: %+v", step, n.Choices)
+			}
+			var acts []Action
+			n, acts = Choose(NPCMara, ch.ID, p)
+			for _, a := range acts {
+				if a.Kind == ActionSetFlag {
+					flags[a.Flag] = true
+				}
+			}
+			said = append(said, n.Lines...)
+			if n.Quest == TutorialQuest {
+				return said, n, flags
 			}
 		}
-		if pick == nil {
-			t.Fatalf("the tutorial stopped after %d steps: %+v", step, n.Choices)
-		}
-		var acts []Action
-		n, acts = Choose(NPCMara, pick.ID, p)
-		for _, a := range acts {
-			if a.Kind == ActionSetFlag {
-				flags[a.Flag] = true
-			}
-		}
-		say(n)
-		if n.Quest == TutorialQuest {
-			offer = n
-			break
-		}
+		return said, proto.DialogNode{}, flags
 	}
+
+	// R4 (friend test): the straight path is short. Greeting, pitch and the accept
+	// lines together are at most six lines, and say what to do before walking.
+	p := newProfile()
+	said, offer, _ := walk(p, func(proto.DialogChoice, int) bool { return true })
 	if offer.Quest != TutorialQuest || offer.Rewards == nil || offer.Rewards.XP != 300 {
-		t.Fatalf("the tutorial never led to the quest offer: %+v", offer)
+		t.Fatalf("the greeting never led to the quest offer: %+v", offer)
+	}
+	taken, _ := Choose(NPCMara, "accept:"+TutorialQuest, p)
+	said = append(said, taken.Lines...)
+	if len(said) > 6 {
+		t.Errorf("Mara's opening is %d lines before the player can walk, want at most 6: %q", len(said), said)
 	}
 	text := strings.ToLower(strings.Join(said, " "))
-	for _, want := range []string{"wasd", "shift", "hold f", "press 1", "right mouse", "press j", "press e", "press t"} {
+	for _, want := range []string{"mara", "singer", "hold f", "ring", "come back", "recorder"} {
 		if !strings.Contains(text, want) {
-			// The lessons use letters and phrases in prose; check the key concepts instead.
-			alt := map[string]string{"wasd": "w, a, s and d", "hold f": "hold f", "press 1": "press 1", "press j": "press j"}[want]
-			if alt == "" || !strings.Contains(text, alt) {
-				t.Errorf("the tutorial never mentions %q", want)
-			}
+			t.Errorf("the opening never mentions %q", want)
+		}
+	}
+	for _, l := range said {
+		if len(l) > 170 {
+			t.Errorf("opening line too long (%d chars): %q", len(l), l)
+		}
+	}
+
+	// The full lessons are still there, one choice away, and still lead to the quest.
+	p = newProfile()
+	said, offer, flags := walk(p, func(c proto.DialogChoice, step int) bool { return step > 0 || c.ID == "t_move" })
+	if offer.Quest != TutorialQuest {
+		t.Fatalf("the lessons never led to the quest offer")
+	}
+	text = strings.ToLower(strings.Join(said, " "))
+	for _, want := range []string{"w, a, s and d", "shift", "hold f", "press 1", "right mouse", "press j", "press e", "press t"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the lessons never mention %q", want)
 		}
 	}
 	for _, f := range []string{"tutorial:move", "tutorial:listen", "tutorial:binoculars", "tutorial:journal", "tutorial:intro"} {
@@ -278,7 +301,7 @@ func TestMaraReactsToProgress(t *testing.T) {
 	p.Rank = 4
 	p.Journal.Rare = []*proto.RareDiscovery{{Title: "Wheatear in the Meadow"}}
 	hi := text(p)
-	if hi == low || !strings.Contains(hi, "13 species") || !strings.Contains(hi, "Field Specialist") || !strings.Contains(hi, "Wheatear in the Meadow") {
+	if hi == low || !strings.Contains(hi, "13 species") || !strings.Contains(hi, "Field Specialist") || !strings.Contains(hi, "rare find") { // [voices hook] the spoken line no longer quotes the title
 		t.Errorf("Mara's reaction to rank, count and rare discovery: %q", hi)
 	}
 }

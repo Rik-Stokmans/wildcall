@@ -116,6 +116,10 @@
 .menu-rep-row { display: grid; grid-template-columns: 128px 1fr 34px; gap: 10px; align-items: center; font-size: 14px; }
 .menu-rep-next { margin: 2px 0 0 138px; font-size: 12px; line-height: 1.3; color: var(--ink-soft); font-style: italic; }
 .menu-rep-row b { text-align: right; font-variant-numeric: tabular-nums; }
+/* [R6] standing with a person: a word on a small name chip, unlike the faction's number bar */
+.menu-standing { margin: 3px 0 0 138px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
+.menu-standing > svg { flex: none; color: var(--ink-soft); }
+.menu-standing-word { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--paper-deep); background: var(--paper-light); font-style: italic; }
 .menu-unlock-rank { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(85, 69, 55, .3); }
 .menu-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
 .menu-statgrid { columns: 2; column-gap: 24px; }
@@ -566,3 +570,13 @@
 .menu-about-licence { margin: 0; padding: 8px 10px; white-space: pre-wrap; font: 11px/1.4 ui-monospace, monospace; color: var(--ink-soft); background: rgba(85, 69, 55, .07); border-radius: var(--r-sm); }
 .menu-footer-leave { display: flex; gap: 8px; }
 @media (max-width: 1100px) { .menu-about { top: calc(100% + 12px); transform: none; width: min(460px, 80vw); max-height: 60vh; } }
+
+/* [R6] Rewards card (encounter/rewards.js): the faction's reputation moves as a number,
+   the standing with its person is a word on the line below. */
+.enc-lines li.enc-rep-line { flex-wrap: wrap; }
+.enc-rep-move { flex: none; margin-left: 6px; color: var(--ink-soft); font-variant-numeric: tabular-nums; font-size: 13px; }
+.enc-lines li .enc-standing { flex-basis: 100%; display: flex; align-items: center; gap: 6px; margin: 0 0 0 26px; font-size: 13px; color: var(--ink-soft); }
+.enc-lines li .enc-standing svg { color: var(--ink-soft); }
+.enc-lines li .enc-standing em { font-style: italic; color: var(--ink); font-size: 13px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--paper-deep); background: var(--paper-light); }
+.enc-lines li .enc-standing.rose em { color: var(--forest-deep); border-color: var(--forest); }
+.enc-lines li .enc-standing span { flex: none; }

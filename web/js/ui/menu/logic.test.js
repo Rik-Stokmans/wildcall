@@ -241,3 +241,36 @@ test('repOutlook names the next unlock per faction', () => {
   assert.equal(L.repOutlook('outfitters', 0, quests, items).line, "at 25: 5% off at Finn's");
   assert.equal(L.repOutlook('outfitters', 130, quests, items).line, "15% off at Finn's");
 });
+
+test('[R6] the equipment tab opens on the slot with gear waiting in the pack', () => {
+  const items = {
+    basic_binoculars: { id: 'basic_binoculars', kind: 'equipment', slot: 'optics', tier: 1 },
+    explorer_binoculars: { id: 'explorer_binoculars', kind: 'equipment', slot: 'optics', tier: 2 },
+    headphones: { id: 'headphones', kind: 'equipment', slot: 'audio' },
+    seed: { id: 'seed', kind: 'supply' },
+  };
+  const p = { equipped: { optics: 'basic_binoculars' }, inventory: [{ item: 'seed' }, { item: 'headphones' }], storage: [{ item: 'explorer_binoculars' }] };
+  assert.equal(L.firstSlotWithGearInPack(p, items), 'audio'); // storage does not count
+  p.inventory.push({ item: 'explorer_binoculars' });
+  assert.equal(L.firstSlotWithGearInPack(p, items), 'optics');
+  assert.equal(L.firstSlotWithGearInPack({ inventory: [{ item: 'seed' }] }, items), '');
+  // the old pair just taken off is not waiting to be worn
+  const swapped = { equipped: { optics: 'explorer_binoculars', audio: 'headphones' }, inventory: [{ item: 'basic_binoculars' }] };
+  assert.equal(L.firstSlotWithGearInPack(swapped, items), '');
+  assert.deepEqual(L.waitingInPack(swapped, items, 'optics'), []);
+});
+
+test('[R6] standing (a word with a person) and reputation (a faction number) are told apart', () => {
+  const npcs = { mara: { id: 'mara', name: 'Mara', faction: 'naturalists' }, finn: { id: 'finn', name: 'Finn', faction: 'outfitters' } };
+  const s = L.standingOf('naturalists', 2, npcs);
+  assert.equal(s.text, 'Mara: Stranger');
+  assert.equal(s.hint, 'Acquaintance at 15 Field Naturalists reputation');
+  assert.equal(L.standingOf('research', 70, npcs).text, 'Trusted'); // nobody speaks for it here
+  // The friend's case: +15 Field Naturalists from 2 → 17 raises Mara's standing visibly.
+  const c = L.repChange('naturalists', 15, 17, npcs);
+  assert.equal(c.before, 2);
+  assert.equal(c.after, 17);
+  assert.equal(c.rose, true);
+  assert.equal(c.line, 'Mara now knows you as: Acquaintance');
+  assert.equal(L.repChange('naturalists', 3, 20, npcs).line, '');
+});

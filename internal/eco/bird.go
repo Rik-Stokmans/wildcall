@@ -138,6 +138,8 @@ type bird struct {
 	fled   bool    // flushed by the observer and not yet back home (Settled)
 	gy     float32 // ground height under the bout's anchor
 	since  float32 // seconds since its last relocation (a flight of more than lingerHop metres; linger.go)
+	watch  float32 // seconds a quiet observer has been waiting close by (view.go)
+	peek   float32 // seconds before a waited-for bird out of sight next looks for a place in view (view.go)
 	circ   uint16  // 1 + index into Sim.circuits for a circuit resident (resident.go); 0 = an ordinary bird
 
 	ff followState // escapes, refuges and flush streaks (followflight.go)
@@ -164,10 +166,14 @@ type bird struct {
 }
 
 func (b *bird) state() core.BirdState {
-	return core.BirdState{
+	st := core.BirdState{
 		ID: b.id, Species: int(b.sp), Act: b.act, Flags: b.flags,
 		Pos: b.pos, Yaw: b.yaw, Speed: b.speed, Cover: b.cover, Fear: b.fear,
 	}
+	if !b.moving && !b.airborne() {
+		st.Perch = uint8(b.destKind) + 1
+	}
+	return st
 }
 
 func (b *bird) has(i int) bool { return i >= 0 && i < maxMem && b.memOK&(1<<uint(i)) != 0 }
@@ -210,6 +216,8 @@ func (s *Sim) stepBird(b *bird, idx int32, dt float32) {
 	}
 	p := &s.prof[b.sp]
 	b.since += dt
+	s.watchTick(b, dt)
+	s.peekTick(b, p, dt)
 
 	if b.singT > 0 {
 		if b.singT -= dt; b.singT <= 0 {
@@ -224,8 +232,8 @@ func (s *Sim) stepBird(b *bird, idx int32, dt float32) {
 		b.lureCD -= dt
 	}
 	if b.mode == mPass {
-		// The pass itself is flown by predTick; the raptor may call as it goes.
-		s.voiceTick(b, p, dt)
+		// The pass itself is flown by predTick, which also lets the raptor call as it
+		// goes once it has moved: a call is reported where the bird really is.
 		s.gridUpdate(b, idx)
 		return
 	}

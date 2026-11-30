@@ -43,7 +43,7 @@ export function createCookScreen(ctx) {
     switch (e.status) {
       case 'ready': return el('span', { class: 'frg-tag ready' }, icon('check', 12), e.batches > 1 ? `Ready ×${e.batches}` : 'Ready');
       case 'missing': return el('span', { class: 'frg-tag missing' }, 'Missing some');
-      case 'station': return el('span', { class: 'frg-tag station' }, icon('home', 12), 'Cabin stove');
+      case 'station': return el('span', { class: 'frg-tag station' }, icon('pot', 12), 'Cabin stove') /* [INT] icon */;
       case 'nofire': return el('span', { class: 'frg-tag nofire' }, e.ready ? 'Have it all' : 'Missing some');
       default: return el('span', { class: 'frg-tag unknown' }, icon('lock', 11), 'Not learned');
     }
@@ -51,7 +51,7 @@ export function createCookScreen(ctx) {
 
   function renderList(groups) {
     fill(listEl, groups.map((g) => el('section', { class: 'frg-cook-group' + (view.at === 'camp' && g.station === 'stove' ? ' dim' : '') },
-      el('h3', { class: 'frg-cook-group-title' }, icon(g.station === 'stove' ? 'home' : 'camp', 15), g.label,
+      el('h3', { class: 'frg-cook-group-title' }, icon(g.station === 'stove' ? 'pot' : 'camp', 15) /* [INT] icon */, g.label,
         view.at === 'camp' && g.station === 'stove' ? el('span', { class: 'frg-faint' }, ' · at the cabin only') : null),
       el('div', { class: 'frg-cook-cards' }, g.recipes.map((e) => {
         const r = e.recipe;
@@ -129,7 +129,7 @@ export function createCookScreen(ctx) {
       el('div', { class: 'frg-cook-actions' },
         qtyEl,
         button(view.pending ? 'Cooking…' : `Cook ${view.qty > 1 ? `×${view.qty}` : ''}`.trim(), {
-          variant: 'primary', icon: 'camp', disabled: !canCook,
+          variant: 'primary', icon: 'pot', disabled: !canCook, // [INT] icon
           onClick: () => {
             view.pending = r.id;
             net.send('cook', { recipe: r.id, qty: view.qty });

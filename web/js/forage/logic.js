@@ -107,7 +107,7 @@ export function gameHours(env) {
 export function gameHoursNow(env, since) {
   const base = gameHours(env);
   const dayLen = Number(env?.dayLen);
-  if (!(dayLen > 0) || !(since > 0)) return base;
+  if (!(dayLen > 0) || !(since > 0) || env?.paused) return base; // [R7 hook] paused: the clock holds
   return base + Math.min(since, 5) * 24 / dayLen; // never run far ahead of the server
 }
 
@@ -352,4 +352,33 @@ export function dipCurve(t) {
   if (t < 0.5) return 1;
   const u = (t - 0.5) / 0.5;
   return 1 - u * u * (3 - 2 * u);
+}
+
+/**
+ * [R5] The pick highlight: a ripe plant within HL_NEAR metres, in front of the player,
+ * is lifted gently towards warm cream (the bird rim's colour family) so the player
+ * sees what can be picked. Subtle: never a marker, eased in and out.
+ */
+export const HL_NEAR = 5.5;
+export const HL_CONE = Math.cos((40 * Math.PI) / 180); // within ~40° of the view
+export const HL_LIFT = 0.5;                            // fraction of the way to cream
+const HL_CREAM = [1.0, 0.95, 0.81];
+
+/** [R5] Highlight target (0..1) of a ripe node at (x, z) seen from feet/eye with forward (fx, fz). */
+export function highlightTarget(nx, nz, px, pz, fx, fz) {
+  const dx = nx - px, dz = nz - pz, d = Math.hypot(dx, dz);
+  if (d > HL_NEAR) return 0;
+  if (d < 0.8) return 1; // at the player's feet: whatever the view
+  const fl = Math.hypot(fx, fz);
+  if (!(fl > 1e-6)) return 0;
+  const c = (dx * fx + dz * fz) / (d * fl);
+  if (c < HL_CONE) return 0;
+  return Math.min(1, (HL_NEAR - d) / 1.5);
+}
+
+/** [R5] The instance colour of a crop with highlight g (crops are drawn untinted). */
+export function cropGlowColor(g, out = [1, 1, 1]) {
+  const k = HL_LIFT * Math.max(0, Math.min(1, g));
+  for (let i = 0; i < 3; i++) out[i] = 1 + (HL_CREAM[i] * 1.35 - 1) * k;
+  return out;
 }

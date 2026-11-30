@@ -167,7 +167,9 @@ export class NarratorBus {
     g.gain.value = gain;
     src.buffer = buf;
     src.connect(g);
-    g.connect(eng.narIn);
+    // [voices hook] route 'people': the people's voices (web/js/voices) skip the narrator's
+    // volume and go to the master; their per-clip gain carries volVoices. They duck alike.
+    g.connect(opts.route === 'people' && eng.master ? eng.master : eng.narIn);
     h.src = src; h.g = g;
     h.dur = buf.duration || 0;
     src.onended = () => h.finish();

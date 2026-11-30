@@ -111,7 +111,7 @@ func valleyQuests() []proto.QuestDef {
 			Story:   "Finn's stall has a sun-bleached photograph of a duck pinned to it and he is tired of looking at it. He wants a bird with its bill full: a worm, a seed, a berry, anything. He has given you two handfuls of seed mix to tip the odds.",
 			Objectives: []proto.ObjectiveDef{
 				o("feeding", KindPhoto, TargetAny, 1, "Photograph a bird in the act of feeding",
-					"Feeding lasts a second or two. Scatter seed (G) in the open, back away, sit (X) and keep the camera raised. Morning is the busiest time.",
+					"Scatter seed (G) at a meadow edge near the cabin or the Woodland Entrance, by day. Walk about 8 m away, sit (X) and keep still with the camera raised: the first bird comes down within a minute or so and feeds for half a minute. If no seed-eater is about you keep your seed; try the other edge.",
 					ParamBehavior, "feeding", ParamMinStars, stars(2)),
 			},
 			Rewards: proto.Reward{
@@ -131,9 +131,10 @@ func valleyQuests() []proto.QuestDef {
 			Story:   "The tower has not been staffed since before June's time, and the path to it grew over long ago. The last keeper was a naturalist; June has always wondered whether her papers are still up there.",
 			Objectives: []proto.ObjectiveDef{
 				o("tower", KindDiscover, "old_watchtower", 1, "Find the Old Watchtower",
-					"It stands on a wooded rise away from the main trail. From open ground, look for a roofline above the trees."),
+					"It stands on a wooded rise away from the main trail, and it is not on your map until you have found it. From open ground, look for a roofline above the trees.",
+					ParamUnmarked, "true"),
 				o("page", KindCollect, "page_0", 1, "Recover the torn journal page",
-					"Climb the tower: the stair runs up the back to the platform. Paper lasts longest out of the rain, and up there it has been tucked under the roof."),
+					"Climb the tower: the stair rises on the side that faces the cabin, and a worn path leads to its foot. Paper lasts longest out of the rain, and up there it has been tucked under the roof."),
 				o("satchel", KindCollect, "cache_watchtower", 1, "Search the weathered satchel",
 					"Somebody left a satchel at the tower. Press E to open it."),
 			},

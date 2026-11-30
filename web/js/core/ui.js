@@ -34,6 +34,15 @@ const ACTION_SCREENS = {
   collection: ['collection', {}],
 };
 
+/** [R7] Milliseconds without any prompt before E opens the pack instead. */
+export const PACK_AFTER_PROMPT_MS = 400;
+
+/** [R7] Pure: does E open the pack? Only with no prompt now and none for a moment. */
+export function packOnInteract({ target, promptGoneAt, now }) {
+  if (target) return false;
+  return !(now - promptGoneAt < PACK_AFTER_PROMPT_MS);
+}
+
 export function createUI(bus, state, input) {
   const screens = new Map();
   const stack = []; // open screen names, bottom → top
@@ -148,11 +157,19 @@ export function createUI(bus, state, input) {
   let lastMenuTab = null;
 
   // E interacts with whatever is in front of the player; with nothing there it opens the
-  // inventory, and pressing it again closes it.
+  // inventory, and pressing it again closes it. [R7] E means one thing at a time: while a
+  // prompt is on screen E performs it (player/controller.js), and the pack opens only
+  // when no prompt has been visible for PACK_AFTER_PROMPT_MS, so a prompt that blinked
+  // off a moment ago never turns E into "open the pack".
   let interactTarget = null;
-  bus.on('interact:target', (t) => { interactTarget = t || null; });
+  let promptGoneAt = -Infinity;
+  bus.on('interact:target', (t) => {
+    if (interactTarget && !t) promptGoneAt = performance.now();
+    interactTarget = t || null;
+  });
   bus.on('action:interact', () => {
-    if (state.mode !== 'play' || interactTarget || !screens.has('menu')) return;
+    if (state.mode !== 'play' || !screens.has('menu')) return;
+    if (!packOnInteract({ target: interactTarget, promptGoneAt, now: performance.now() })) return;
     lastMenuTab = 'inventory';
     ui.open('menu', { tab: 'inventory' });
   });

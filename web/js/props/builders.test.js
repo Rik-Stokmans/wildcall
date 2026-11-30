@@ -213,3 +213,35 @@ test('[P7] a trail signpost has one lettered arm per place', () => {
   for (const p of spec.letters.planes) assert.ok(p.w > 0.5 && p.y > 1 && p.y < 2.2);
   assert.equal(buildSign(ctx(P('sign@1,1', 'sign'))).letters, undefined, 'a plain signpost has no lettering');
 });
+
+test("[R5] nobody walks into Finn's stall between the counter and the shelves", async () => {
+  const { Collision } = await import('../world/collision.js');
+  for (const id of ['shop_finn', 'shop@3,4']) {
+    const spec = buildShop(ctx(P(id, 'shop')));
+    const col = new Collision();
+    for (const c of spec.blockers) col.addBlocker({ x: c.lx, z: c.lz, r: c.r });
+    // walk at the middle of the stall from every side, as the controller does
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const p = { x: Math.sin(a) * 6, y: 0, z: Math.cos(a) * 6 };
+      for (let i = 0; i < 400; i++) {
+        const dx = 0 - p.x, dz = 0.1 - p.z, d = Math.hypot(dx, dz);
+        if (d < 0.05) break;
+        p.x += (dx / d) * 0.05; p.z += (dz / d) * 0.05;
+        col.collide(p, 0.35);
+      }
+      assert.ok(Math.abs(p.z - 0.1) > 0.6 || Math.abs(p.x) > 1.4, `${id}: from ${k * 22.5}° the player got inside the stall (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
+    }
+  }
+});
+
+test('[R5] the Woodland Entrance arch carries its name on both faces of the board', () => {
+  const spec = buildLandmark(ctx(P('woodland_entrance', 'landmark', { name: 'Woodland Entrance' })));
+  assert.equal(spec.style, 'arch');
+  assert.equal(spec.letters?.planes?.length, 1, 'the board is lettered');
+  const p = spec.letters.planes[0];
+  assert.equal(p.name, 'Woodland Entrance');
+  assert.ok(p.y > 2.5 && p.y < 3.4 && p.w > 1.2 && p.w < 2.2, 'the lettering sits on the board');
+  // the faces of the board (centre z -0.05, 0.1 thick) are within 1 cm of the letters
+  assert.ok(Math.abs(p.n0 + p.d - 0) < 0.01 && Math.abs(p.n0 - p.d + 0.1) < 0.01);
+});

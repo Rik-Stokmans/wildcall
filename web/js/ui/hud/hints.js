@@ -4,8 +4,9 @@
 // ctx.store.adventure.storage and is reloaded whenever the bound adventure changes, so
 // a second New Adventure on the same computer, or a second friend, sees the first-time
 // hints again.
-import { hintBlocked, eveningDue, nestMaterialDue, darkForMarks, TUTORIAL_QUEST } from './nudges.js';
+import { hintBlocked, eveningDue, nestMaterialDue, darkForMarks, nearPickable, TUTORIAL_QUEST } from './nudges.js';
 import { bindQuestWorld } from './quest.js';
+import { questSearchArea } from './search-area.js';
 
 export const HINTS = {
   movement: { keys: ['W', 'A', 'S', 'D'], text: 'to walk. Hold Shift to run, double-tap Shift to sprint, C to crouch. Slow steps spook fewer birds.' },
@@ -22,7 +23,9 @@ export const HINTS = {
   nestMaterial: { keys: [], text: 'That bird is carrying nest material. Watch where it goes, and keep your distance.', once: true, seconds: 13, icon: 'nest' },
   finn: { keys: [], text: "Finn keeps an outfitter's stall at the Woodland Entrance. Follow the soft mark on your compass when you are ready.", once: true, seconds: 24, icon: 'shop' },
   cabin: { keys: ['E'], text: 'at the cabin door to use its stations: the research desk, the equipment rack and the kitchen.', once: true, seconds: 16, icon: 'cabin' },
-  forage: { keys: ['E'], text: 'to pick this plant. Foraged things go in your pack and are pressed into the Herbarium.', once: true, seconds: 12, icon: 'leaf' },
+  forage: { keys: ['E'], text: 'to pick: a plant right here has something to give. Walk up to it until the prompt shows. What you pick goes in your pack and the Herbarium.', once: true, seconds: 13, icon: 'leaf' },
+  // [R4] The lessons Mara no longer gives before the first walk arrive when needed.
+  map: { keys: ['M'], text: 'opens your map. It shows where an errand says to look, never where a bird is.', once: true, seconds: 12, icon: 'map' },
   nest: { keys: ['J'], text: 'A nest! Watch it quietly from a distance. It is noted in your journal under Nests.', once: true, seconds: 12, icon: 'nest' },
   cook: { keys: [], text: 'You have ingredients. Cook them at the cabin stove or over a camp fire for a meal that helps in the field.', once: true, seconds: 13, icon: 'heart' },
 };
@@ -162,6 +165,26 @@ export function installGuidance(ctx, hud) {
   bus.on('tool', ({ active, raised } = {}) => {
     if (raised && active === 'binoculars' && darkForMarks(state?.env)) dark();
   });
+  // [R4] The first time a quest points somewhere (the singer's bushes, Tea's plant):
+  // one line about the map, which shows where to look and never a bird.
+  let areaSeen = false;
+  const areaCheck = () => {
+    if (areaSeen || !questSearchArea(state?.profile)) return;
+    areaSeen = true;
+    want('map', 14);
+  };
+  bus.on('profile', areaCheck);
+  bus.on('ui:open', ({ name } = {}) => { if (name === 'map') done('map'); });
+  // [R4] Foraging was invisible: the first time a plant with something to pick is within
+  // a few metres, say "E: pick" (the hint waits until the tutorial is handed in).
+  const pickCheck = () => {
+    if (state?.mode !== 'play' || !tracker()?.available?.('forage')) return;
+    let targets = null;
+    try { targets = ctx.forage?.interactables?.(); } catch { targets = null; }
+    if (nearPickable(targets, ctx.player?.feet, 5)) want('forage', 0.3);
+  };
+  // unref: the check never keeps a test process (node) alive; in the page it is a number.
+  if (typeof setInterval === 'function') { const iv = setInterval(pickCheck, 1000); iv?.unref?.(); }
   // A tutorial already under way when the adventure loads needs no "talk to Mara".
   bus.on('profile', () => {
     const st = state?.profile?.quests?.[TUTORIAL_QUEST]?.status;

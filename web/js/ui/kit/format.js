@@ -201,6 +201,40 @@ export function rarityColor(r) { return `var(--rarity-${clampRarity(r)})`; }
 export const SEASON_NAMES = ['Spring', 'Summer', 'Autumn', 'Winter'];
 export const WEATHER_NAMES = ['Sunny', 'Cloudy', 'Rain', 'Wind'];
 export const WEATHER_ICONS = ['sunny', 'cloudy', 'rain', 'wind'];
+/**
+ * [R6] The sky in words, as it is now. The engine sends its own word (env.weatherWord,
+ * env.SkyWord, engineer R5): it is used as it comes. Without it, the same rule here:
+ * a clear sky is "Sunny" by day, "Clear" in the dawn and evening light and "Clear
+ * night" after dark (phase Night, or daylight under 0.05; without a phase, the clock's
+ * phase, core.PhaseAt: night before 04:30 and from 21:30). Never "sunny" at 22:28.
+ */
+function hourOf(env) { return ((((Number(env?.time) || 0) % 24) + 24) % 24); }
+function lightPhase(env) {
+  if (typeof env?.light === 'number' && env.light < 0.05) return 'Night';
+  if (env?.phase) return env.phase;
+  const h = hourOf(env);
+  return h >= 4.5 && h < 7 ? 'Dawn' : h >= 18 && h < 21.5 ? 'Evening' : h < 4.5 || h >= 21.5 ? 'Night' : 'Day';
+}
+export function skyIsDark(env) { return lightPhase(env) === 'Night'; }
+export function weatherWord(env) {
+  if (typeof env?.weatherWord === 'string' && env.weatherWord.trim()) return env.weatherWord.trim();
+  const w = Math.max(0, Math.min(3, env?.weather | 0));
+  if (w !== 0) return WEATHER_NAMES[w];
+  const ph = lightPhase(env);
+  return ph === 'Night' ? 'Clear night' : ph === 'Dawn' || ph === 'Evening' ? 'Clear' : 'Sunny';
+}
+/** The icon that goes with weatherWord: a moon for a clear night, dawn light for "Clear". */
+export function weatherIconFor(env) {
+  const w = Math.max(0, Math.min(3, env?.weather | 0));
+  if (w !== 0) return WEATHER_ICONS[w];
+  const word = weatherWord(env);
+  return word === 'Clear night' ? 'moon' : word === 'Clear' ? 'dawn' : 'sunny';
+}
+/** A forecast slot {hour, weather} in words, by the clock's phase at that hour. */
+export function forecastWord(slot) {
+  return weatherWord({ weather: slot?.weather, time: slot?.hour });
+}
+
 export const DISCOVERY_LEVELS = ['', 'Unknown', 'Heard', 'Encountered', 'Identified', 'Documented', 'Studied'];
 export const WILD_RARITY_NAMES = ['Common', 'Uncommon', 'Rare', 'Legendary'];
 

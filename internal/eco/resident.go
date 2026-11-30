@@ -255,6 +255,7 @@ func (s *Sim) stepCircuit(b *bird, idx int32, dt float32) {
 		b.callCD -= dt
 	}
 	b.dive, b.fear, b.quiet = 0, 0, 0
+	s.watchTick(b, dt) // [R1] someone waiting for it (view.go: circuitViewPost)
 	c.lastSong += dt
 	c.songT -= dt // the song clock runs on through its flights: it sings as soon as it lands if due
 	c.heat = max32(0, c.heat-dt/circuitCool)
@@ -316,8 +317,17 @@ func (s *Sim) stepCircuit(b *bird, idx int32, dt float32) {
 		}
 	}
 
+	// [R1] Waited for and out of sight on this post: it soon moves to one of its posts
+	// that the watcher can see (view.go).
+	vk := s.circuitViewPost(b, c)
+	if vk >= 0 && c.hold > circuitShowHold {
+		c.hold = circuitShowHold
+	}
 	if c.hold -= dt; c.hold <= 0 && b.singT <= 0 {
 		k := (c.post + 1) % n
+		if vk >= 0 {
+			k = vk
+		}
 		if n > 1 && (!s.obs.Present || distXZ2(c.def.Posts[k].Pos, s.obs.Pos) > sq(1.3*s.circuitFlush(c))) {
 			s.circuitGo(b, c, k, false)
 			s.gridUpdate(b, idx)

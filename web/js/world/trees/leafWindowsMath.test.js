@@ -28,3 +28,16 @@ test('[P2] nests inside the cone and range get windows, nearest the axis first',
   const many = Array.from({ length: 9 }, (_, i) => ({ x: 0, y: 0, z: -5 - i, size: 0.1 }));
   assert.equal(pickNestWindows(many, cam).length, MAX_NEST_WINDOWS);
 });
+
+import { lensLeaves, lensLeafCut, LENS_LEAVES } from './leafWindowsMath.js';
+
+test('[R3] lens cone: leaves within a couple of metres in front of a raised optic are cleared', () => {
+  const lens = lensLeaves({}, 17.5, 16 / 9);
+  assert.equal(lens.reach, LENS_LEAVES.reach);
+  const cam = [0, 1.6, 0], fwd = [0, 0, -1];
+  assert.ok(lensLeafCut([0, 1.6, -1], cam, fwd, lens) > 0.99, 'on the axis, 1 m out');
+  assert.ok(lensLeafCut([0.3, 1.5, -1.5], cam, fwd, lens) > 0.5, 'inside the generous cone');
+  assert.equal(lensLeafCut([0, 1.6, -6], cam, fwd, lens), 0, 'the bush 6 m away stays');
+  assert.equal(lensLeafCut([0, 1.6, 1], cam, fwd, lens), 0, 'behind the player');
+  assert.equal(lensLeafCut([2.5, 1.6, -1], cam, fwd, lens), 0, 'off to the side');
+});

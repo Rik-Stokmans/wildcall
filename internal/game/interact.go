@@ -385,3 +385,50 @@ func (s *Session) nextNumbered(prefix string, n int) string {
 	}
 	return ""
 }
+
+// ---------------------------------------------------------------------------
+// [R6] Buy and wear: gear bought at Finn's goes on in one step.
+
+// wornPhrase is where a piece of gear is once it is worn, for the buy toast.
+var wornPhrase = map[string]string{
+	progress.SlotBackpack:   "now on your back",
+	progress.SlotNavigation: "now in your pocket",
+	progress.SlotClothing:   "now what you are wearing",
+}
+
+// buyWearText is the buy toast's line: what the player now wears, and where the item
+// it replaced went (the pack, or cabin storage when the pack had no room).
+func buyWearText(name, slot, prevName, old string) string {
+	where := wornPhrase[slot]
+	if where == "" {
+		where = "now in your hands"
+	}
+	text := name + " – " + where + "."
+	switch old {
+	case progress.OldPack:
+		text += " Your " + prevName + " went into your pack."
+	case progress.OldStorage:
+		text += " No room in your pack: your " + prevName + " went to cabin storage."
+	}
+	return text
+}
+
+// msgBuyWear buys a piece of equipment and puts it on at once (proto.ItemAction.Wear).
+// The caller (msgBuy) has checked that the player is at Finn's stall.
+func (s *Session) msgBuyWear(m proto.ItemAction) {
+	s.settleLedger()
+	prev, old, err := progress.BuyWear(s.p, m.Item)
+	if err != nil {
+		s.failErr(err)
+		return
+	}
+	def, _ := progress.Item(m.Item)
+	prevName := prev
+	if pd, ok := progress.Item(prev); ok {
+		prevName = pd.Name
+	}
+	s.ledger(s.p.Credits-s.ledgerCredits, "Bought "+def.Name)
+	s.send(proto.SToast, proto.Toast{Kind: "item", Title: "Bought", Text: buyWearText(def.Name, def.Slot, prevName, old), Icon: def.Icon, Group: "buywear:" + def.ID})
+	s.deedRep(content.FactionOutfitters, "gear", m.Item, repBuyGear, "Finn remembers a good customer")
+	s.changed()
+}

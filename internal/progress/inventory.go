@@ -727,6 +727,22 @@ func CanBuy(p *proto.Profile, itemID string) error {
 	if def == nil {
 		return fail(ErrUnknown, "There is no such item.")
 	}
+	if err := canBuyBase(p, def); err != nil {
+		return err
+	}
+	if g := PackGrid(p); g.Room(itemID, 1) < 1 {
+		if _, _, ok := wearPlan(p, def); ok {
+			return nil // a bigger backpack is put on at once (WearsOnBuy)
+		}
+		return packFull(g, def)
+	}
+	return nil
+}
+
+// canBuyBase is CanBuy without the room check: stocked, rank, Finn's trust, not
+// already owned, credits.
+func canBuyBase(p *proto.Profile, def *proto.ItemDef) error {
+	itemID := def.ID
 	if def.Price <= 0 {
 		return fail(ErrNotForSale, "The %s is not something money can buy.", def.Name)
 	}
@@ -734,19 +750,13 @@ func CanBuy(p *proto.Profile, itemID string) error {
 		return fail(ErrRank, "Finn keeps the %s for naturalists of %s rank.", def.Name, RankTitle(def.ReqRank))
 	}
 	if rep := p.Rep[FactionOutfitters]; rep < def.ReqRep {
-		return fail(ErrReputation, "Finn only sells the %s to customers he knows well (Finn's trust %d of %d: buy and upgrade your gear with him, or help with his requests).", def.Name, rep, def.ReqRep)
+		return fail(ErrReputation, "Finn only sells the %s to customers he knows well: reputation with Finn's Outfitters %d of %d. Buy and upgrade your gear with him, or help with his requests, to raise it.", def.Name, rep, def.ReqRep)
 	}
 	if !stackable(def) && Owned(p, itemID) {
 		return fail(ErrAlreadyOwned, "You already own the %s.", def.Name)
 	}
 	if price := discounted(p, def.Price); p.Credits < price {
 		return fail(ErrCredits, "The %s costs %d Field Credits (you have %d).", def.Name, price, p.Credits)
-	}
-	if g := PackGrid(p); g.Room(itemID, 1) < 1 {
-		if _, _, ok := wearPlan(p, def); ok {
-			return nil // a bigger backpack is put on at once (WearsOnBuy)
-		}
-		return packFull(g, def)
 	}
 	return nil
 }
@@ -812,6 +822,92 @@ func Buy(p *proto.Profile, itemID string) error {
 	p.Inventory = g.Stacks
 	Recompute(p)
 	return nil
+}
+
+// Where the item taken off goes when BuyWear puts new gear on.
+const (
+	OldNone    = ""        // the slot was empty
+	OldPack    = "pack"    // the old item went into the backpack
+	OldStorage = "storage" // no room in the pack: it went to cabin storage
+)
+
+// wearOnBuyPlan is how BuyWear puts a bought piece of equipment on at once: the item
+// goes straight into its slot (it never needs a spot in the pack), and the item it
+// replaces goes into the pack where it fits (the layout is kept when it can be, as in
+// Equip) or else to cabin storage. old says which (OldNone, OldPack, OldStorage). ok is
+// false when it is not equipment or — only for a backpack — the things carried would
+// not fit the new pack's grid even without the old pack. It changes nothing.
+func wearOnBuyPlan(p *proto.Profile, def *proto.ItemDef) (pack []proto.ItemStack, equip map[string]string, old string, ok bool) {
+	if def == nil || def.Kind != KindEquipment || def.Slot == "" {
+		return nil, nil, OldNone, false
+	}
+	equip = make(map[string]string, len(slots))
+	for k, v := range p.Equipped {
+		equip[k] = v
+	}
+	prev := equip[def.Slot]
+	equip[def.Slot] = def.ID
+	nw, nh := packDims(StatsFor(p, equip))
+	lim := packLimit(equip)
+	if prev == "" {
+		pack, ok = fitPack(p.Inventory, nw, nh, lim, nil, -1, -1)
+		return pack, equip, OldNone, ok
+	}
+	if pack, ok = fitPack(p.Inventory, nw, nh, lim, []proto.ItemStack{{Item: prev, Qty: 1}}, -1, -1); ok {
+		return pack, equip, OldPack, true
+	}
+	if pack, ok = fitPack(p.Inventory, nw, nh, lim, nil, -1, -1); ok {
+		return pack, equip, OldStorage, true
+	}
+	return nil, nil, OldNone, false
+}
+
+// CanBuyWear reports why the player cannot buy this piece of equipment and wear it at
+// once (BuyWear), or nil. The checks are CanBuy's, except that the new item needs no
+// room in the pack: it goes straight into its slot.
+func CanBuyWear(p *proto.Profile, itemID string) error {
+	def := itemIndex[itemID]
+	if def == nil {
+		return fail(ErrUnknown, "There is no such item.")
+	}
+	if def.Kind != KindEquipment || def.Slot == "" {
+		return fail(ErrInvalid, "The %s is not something you wear: it works from your pack.", def.Name)
+	}
+	if err := canBuyBase(p, def); err != nil {
+		return err
+	}
+	if _, _, _, ok := wearOnBuyPlan(p, def); !ok {
+		equip := make(map[string]string, len(slots))
+		for k, v := range p.Equipped {
+			equip[k] = v
+		}
+		equip[def.Slot] = def.ID
+		w, h := packDims(StatsFor(p, equip))
+		return fail(ErrPackFull, "Your things will not all fit in the %s (%d×%d). Move some to storage first.", def.Name, w, h)
+	}
+	return nil
+}
+
+// BuyWear buys a piece of equipment from Finn and puts it on straight away: one step
+// instead of buy, open the pack, equip. The item it replaces goes into the pack, or
+// to cabin storage when the pack has no room for it (old says which: OldPack,
+// OldStorage, or OldNone for an empty slot; prev is that item's id). On failure the
+// profile is unchanged.
+func BuyWear(p *proto.Profile, itemID string) (prev, old string, err error) {
+	if err := CanBuyWear(p, itemID); err != nil {
+		return "", OldNone, err
+	}
+	def := itemIndex[itemID]
+	prev = p.Equipped[def.Slot]
+	pack, equip, old, _ := wearOnBuyPlan(p, def)
+	p.Credits -= discounted(p, def.Price)
+	p.Inventory = pack
+	p.Equipped = equip
+	if old == OldStorage {
+		storeForce(p, prev, 1)
+	}
+	Recompute(p)
+	return prev, old, nil
 }
 
 // CanBuyUpgrade reports why an item upgrade cannot be bought right now, or nil.

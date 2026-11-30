@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS = {
   volMusic: 0.35,
   volUI: 0.6,
   volNarrator: 0.9,
+  volVoices: 0.9,       // the people you talk to (recorded dialogue)
+  spokenDialogue: true, // dialogue lines are heard in each person's recorded voice; lines without a clip are text only
   narrator: 'off',    // off | sparse | normal | chatty  — how often the narrator speaks. Off unless the player turns it on.
   narratorOptIn: false, // true once the player has switched the narrator on themselves (see createState)
   sensitivity: 1.0,

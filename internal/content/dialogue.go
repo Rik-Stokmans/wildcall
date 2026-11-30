@@ -119,6 +119,7 @@ type speaker struct {
 	topics []topic
 	custom func(c *dctx, id string) (nodeDef, []Action, bool)
 	report map[string][]string // per-quest lines when the finished quest is brought back
+	offer  map[string][]string // per-quest pitch lines in place of voice.offer
 	taken  map[string][]string // per-quest lines after accepting
 	done   map[string][]string // per-quest lines after the hand-in
 	// shop marks the speaker that runs the shop (adds the shop choice to the hub).
@@ -491,8 +492,12 @@ func (c *dctx) offerNode(id string) nodeDef {
 	// The NPC says only their own pitch line: the quest's Summary and Story are
 	// written as narration ("Finn wants…", "Mara has heard…") and are shown on the
 	// quest card beside the speech, never put in the giver's mouth.
+	lines := c.sp.offer[id]
+	if len(lines) == 0 {
+		lines = []string{c.sp.voice.offer}
+	}
 	return nodeDef{
-		lines:   []string{c.sp.voice.offer},
+		lines:   lines,
 		quest:   q.ID,
 		rewards: &rw,
 		choices: []proto.DialogChoice{

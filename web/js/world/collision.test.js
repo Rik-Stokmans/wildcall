@@ -15,7 +15,7 @@ function vegOf(list) {
 
 test('solid and crown radii follow the kind table', () => {
   assert.ok(solidRadius(VEG.OAK, 1) > 0.3);
-  assert.equal(solidRadius(VEG.SHRUB, 1), 0);
+  assert.ok(solidRadius(VEG.SHRUB, 1) > 0.6); // [R5] shrubs are walk-around (was 0: walk-through)
   assert.equal(solidRadius(VEG.ROCK, 0.5), 0); // pebbles are stepped over
   assert.ok(solidRadius(VEG.ROCK, 1.5) > 0);
   assert.ok(crownRadius(VEG.PINE, 1) > 2);
@@ -94,4 +94,39 @@ test('sweep finds the first trunk on a straight path, and crowns only at crown h
   assert.equal(c.sweep(0, 12, 40, 12, 0.5, () => 1.5), -1);
   assert.ok(c.sweep(0, 12, 40, 12, 0.5, () => 7) > 0.3);
   assert.equal(c.sweep(0, 12, 40, 12, 0.5, () => 40), -1); // high above the trees
+});
+
+test('[R5] a shrub and the big forage bushes are walk-around: the eye stays out of the leaves', async () => {
+  const { VEG_INFO, FORAGE_INFO } = await import('./constants.js');
+  const shrub = VEG_INFO[4];
+  assert.equal(shrub.name, 'shrub');
+  // the player (r 0.35) stops at the leaves of a shrub (crown 1.15 m at scale 1), so
+  // the eye is never inside them (seen in the game: at 1.25 m from a 1.25x shrub the
+  // view was all leaves)
+  for (const s of [0.8, 1, 1.25, 1.35]) assert.ok(solidRadius(4, s) + 0.35 >= 1.15 * s + 0.1, `shrub at scale ${s}`);
+  assert.equal(solidRadius(4, 0.5), 0, 'a tiny shrub can be stepped through');
+  // forage/plants.js KIND_INFO (radius, k) of these kinds (plants.js needs three.js)
+  const KIND_INFO = { 18: { radius: 1.4, k: 1 }, 21: { radius: 1.6, k: 1 }, 22: { radius: 1.4, k: 1 }, 23: { radius: 1.5, k: 1 }, 32: { radius: 1.2, k: 1 } };
+  for (const name of ['bramble', 'elder', 'dog_rose', 'hazel', 'sea_buckthorn']) {
+    const i = FORAGE_INFO.findIndex((f) => f.name === name);
+    assert.ok(i >= 0, name);
+    for (const s of [0.8, 1.25]) {
+      const r = solidRadius(18 + i, s);
+      // forage/index.js interactables: radius min(2.1, max(1.2, radius·scale·k·0.8 + 0.6)); reach ≥ 1.5
+      const info = KIND_INFO[name === 'sea_buckthorn' ? 32 : 18 + i];
+      // [INT] player/field.js interactReach adds INTERACT_REACH.default.extra (0.75 m)
+      const reach = Math.max(1.5, Math.min(2.1, Math.max(1.2, info.radius * s * info.k * 0.8 + 0.6))) + 0.75;
+      assert.ok(r >= 0.45 && r + 0.35 < reach - 0.1, `${name} at ${s}: stops at ${(r + 0.35).toFixed(2)} m, pick reach ${reach.toFixed(2)} m`);
+    }
+    // [INT] the tall bushes (crown at eye height): the eye stops outside the leaf radius
+    // (seen in round 8: 1.26 m from an elder of radius 1.6 the view was all leaves).
+    // Scales 0.8-1.2 (internal/world/forage.go).
+    if (name === 'elder' || name === 'hazel') {
+      for (const s of [0.8, 1, 1.2]) {
+        assert.ok(solidRadius(18 + i, s) + 0.35 >= 1.05 * KIND_INFO[18 + i].radius * s, `${name} at ${s}: eye inside the leaves`);
+        const reach = Math.min(2.1, Math.max(1.2, KIND_INFO[18 + i].radius * s * 0.8 + 0.6)) + 0.75;
+        assert.ok(solidRadius(18 + i, s) + 0.35 < reach - 0.1, `${name} at ${s}: out of pick reach`);
+      }
+    }
+  }
 });

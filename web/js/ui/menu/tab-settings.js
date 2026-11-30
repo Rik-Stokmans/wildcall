@@ -81,6 +81,10 @@ export function renderSettings(ctx, st) {
 
   const left = el('div', { class: 'menu-col', 'data-scroll': 'set-l' },
     SLIDERS.map(([title, rows]) => section(title, el('div', { class: 'menu-card menu-settings-card' }, rows.map(slider)))),
+    // [voices hook] the people's recorded voices in conversations (web/js/voices), apart from the narrator.
+    section('Conversations', el('div', { class: 'menu-card menu-settings-card' },
+      toggle('spokenDialogue', 'Spoken dialogue', 'The people you meet say their lines aloud'),
+      slider(['volVoices', 'Voices', 0, 1, 0.01, pct]))),
     section('Narrator', narratorBody),
     section('Comfort', el('div', { class: 'menu-card menu-settings-card' },
       toggle('invertY', 'Invert vertical look'),

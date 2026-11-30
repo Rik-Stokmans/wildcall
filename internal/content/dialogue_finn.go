@@ -36,7 +36,7 @@ func finnSpeaker() *speaker {
 		},
 		taken: map[string][]string{
 			"perfect_moment": {
-				"Brilliant. Here are two handfuls of seed mix to tip the odds. Press G to scatter it, step well back, sit down with X, and keep the camera up. A bird feeds for only a second or two, so have the shutter ready.",
+				"Brilliant. Here are two handfuls of seed mix to tip the odds. Press G to scatter it at a meadow edge, by the cabin or out here, walk about eight metres off, sit down with X, keep the camera up and give it a minute. When one comes down it feeds for half a minute or so, so you have time to frame it.",
 			},
 		},
 		done: map[string][]string{

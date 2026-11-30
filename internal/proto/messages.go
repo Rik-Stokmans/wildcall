@@ -56,6 +56,9 @@ const (
 	CPlace        = "place"        // PlaceItem: move a stack to a cell of the backpack or storage grid
 	CTidy         = "tidy"         // TidyMsg: let the game re-pack a grid neatly
 	CDebug        = "debug"        // DebugMsg (only honoured when the server runs with -dev)
+	// [R7] PauseMsg: the client has a blocking screen open (dialogue, rewards, menu,
+	// journal, map, shop, cabin…); the world holds still until it closes.
+	CPause = "pause"
 )
 
 type Hello struct {
@@ -119,6 +122,9 @@ type Photo struct {
 type Identify struct {
 	Mystery string `json:"mystery"`
 	Species string `json:"species"`
+	// [R2] Pencil: the player insists on a guess the engine called thin; it is
+	// pencilled in as "heard, unconfirmed" instead of judged.
+	Pencil bool `json:"pencil,omitempty"`
 }
 
 type Interact struct {
@@ -139,6 +145,9 @@ type QuestAction struct {
 type ItemAction struct {
 	Item    string `json:"item"`
 	Upgrade string `json:"upgrade,omitempty"`
+	// [R6] buy only: put the bought equipment on at once; the item it replaces goes
+	// into the pack, or to cabin storage when there is no room (progress.BuyWear).
+	Wear bool `json:"wear,omitempty"`
 }
 
 type SlotAction struct {
@@ -218,6 +227,17 @@ type TidyMsg struct {
 type DebugMsg struct {
 	Cmd  string   `json:"cmd"`
 	Args []string `json:"args"`
+}
+
+// [R7] PauseMsg asks the engine to hold the world still (Paused true) or to let it run
+// again. While paused the game clock, weather, the ecosystem, buffs and every timer
+// hold; client messages are still handled (dialogue, shop, cabin rest). The client
+// repeats {paused: true} every few seconds while the screen stays open: a pause not
+// renewed for 90 s lapses, so the game can never stay frozen with no screen open.
+// Screen names the screen (diagnostics only).
+type PauseMsg struct {
+	Paused bool   `json:"paused"`
+	Screen string `json:"screen,omitempty"`
 }
 
 // ===========================================================================
@@ -324,6 +344,12 @@ type EnvMsg struct {
 	Phase    string         `json:"phase"`    // "Dawn" … "Night"
 	Forecast []ForecastSlot `json:"forecast"` // next 12 hours, 3-hour slots (client shows what Stats.Forecast allows)
 	DayLen   float32        `json:"dayLen"`   // real seconds per in-game day
+	// [R7] Paused: the world is holding still behind a blocking screen; clients stop
+	// advancing their local copy of the clock until an env without it arrives.
+	Paused bool `json:"paused,omitempty"`
+	// [R5] WeatherWord: the sky in words as it is now ("Sunny", "Clear night",
+	// "Rain"; env.SkyWord). Clients show it as it comes.
+	WeatherWord string `json:"weatherWord,omitempty"`
 }
 
 type ForecastSlot struct {
@@ -493,7 +519,9 @@ type RecResult struct {
 	Notes []string `json:"notes"`
 }
 
-// IdentifyResult.Outcome: certain|probable|wrong|insufficient
+// IdentifyResult.Outcome: certain|probable|wrong|insufficient, and [R2] thin (the evidence
+// is too thin to name it: Feedback says what would help; nothing changed) and pencilled
+// (the guess is pencilled in as "heard, unconfirmed", Guess names it)
 type IdentifyResult struct {
 	Outcome    string   `json:"outcome"`
 	Mystery    string   `json:"mystery"`

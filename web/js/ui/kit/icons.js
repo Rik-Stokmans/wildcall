@@ -135,6 +135,31 @@ export const ICONS = {
   trash: p('M4.5 6.5h15M9 6.5V4.2h6v2.3M6.4 6.5l.9 13.3h9.4l.9-13.3M10 10.4v6M14 10.4v6'),
   heart: p('M12 20.2C5.6 15.4 3.4 12.2 3.4 9a4.4 4.4 0 0 1 8.6-1.3A4.4 4.4 0 0 1 20.6 9c0 3.2-2.2 6.4-8.6 11.2z'),
   flag: p('M6 21V3.8M6 4.6h11.4l-2.6 3.6 2.6 3.6H6'),
+
+  /* ---------------------------------------------------- [R6] more gear */
+  // A telescope on its legs (spotting scope), a hiking boot with a tread, a barometer
+  // dial, a folding stool.
+  scope: p('M3 11.2 16.2 6l1.5 3.8L4.5 15zM17.7 6.4l2.6-1 1.3 3.2-2.6 1M10.4 12.6v2M10.4 14.6 6.6 21M10.4 14.6 14.2 21M10.4 14.6V21') + dot(10.4, 14.6, 1),
+  boot: p('M6.4 3.2h5.8v7.2l6.2 2.8a2.8 2.8 0 0 1 1.6 2.6v2.6H6.4zM4.8 18.4H21v2.4H4.8zM6.4 6.2h5.8M12.2 10.4l-2.6 1.2M12.2 13.2l-2.6 1.2'),
+  gauge: '<circle cx="12" cy="12" r="8.8"/>' + p('M12 12l3.6-4.4M8 16.4h8M6.4 10.2l1.4.6M12 5.6v1.6M17.6 10.2l-1.4.6') + dot(12, 12, 1.3),
+  stool: p('M3.6 8.2h16.8M6 8.2l12 12.4M18 8.2 6 20.6M4.4 20.6h3.4M16.2 20.6h3.4M7.6 8.2V5.4h8.8v2.8'),
+
+  /* ---------------------------------------------- [R6] larder and kitchen */
+  // Ingredients and dishes, each drawn as what it is (no more houses for flour).
+  honey: '<rect x="6.6" y="3.4" width="10.8" height="3.2" rx="1"/>' + p('M7.6 6.6h8.8c1.7 1.4 2.6 3.4 2.6 6.2v4.8a2.6 2.6 0 0 1-2.6 2.6H7.6A2.6 2.6 0 0 1 5 17.6v-4.8c0-2.8.9-4.8 2.6-6.2zM5 11.6h14M10.4 11.6v2.6a1.1 1.1 0 0 0 2.2 0v-1'),
+  jar: '<rect x="6.6" y="3.4" width="10.8" height="3.2" rx="1"/><rect x="5.6" y="6.6" width="12.8" height="14" rx="2.6"/>' + p('M5.6 10.4h12.8') + dot(10.2, 14.6, 1.3) + dot(13.8, 14, 1.3) + dot(12.2, 17.2, 1.3),
+  flour: p('M7.4 7.4C5.4 9.6 4.8 13 5.2 17a3 3 0 0 0 3 3h7.6a3 3 0 0 0 3-3c.4-4-.2-7.4-2.2-9.6zM8 7.4h8M9 7.4 7.6 3.8M12 7.4V3.4M15 7.4l1.4-3.6M12 11v6.4M12 13.2l-1.8-1.4M12 13.2l1.8-1.4M12 15.6l-1.8-1.4M12 15.6l1.8-1.4'),
+  grain: p('M12 21.2V6.4M12 6.4c-1-1-1-2.4 0-3.4 1 1 1 2.4 0 3.4zM12 10.4c-2.4-.2-3.8-1.6-3.8-3.8 2.4.2 3.6 1.6 3.8 3.8zM12 10.4c2.4-.2 3.8-1.6 3.8-3.8-2.4.2-3.6 1.6-3.8 3.8zM12 14.6c-2.4-.2-3.8-1.6-3.8-3.8 2.4.2 3.6 1.6 3.8 3.8zM12 14.6c2.4-.2 3.8-1.6 3.8-3.8-2.4.2-3.6 1.6-3.8 3.8zM12 18.8c-2.4-.2-3.8-1.6-3.8-3.8 2.4.2 3.6 1.6 3.8 3.8zM12 18.8c2.4-.2 3.8-1.6 3.8-3.8-2.4.2-3.6 1.6-3.8 3.8z'),
+  berry: '<circle cx="8.4" cy="15.6" r="3.4"/><circle cx="15.6" cy="15.6" r="3.4"/><circle cx="12" cy="10.4" r="3.4"/>' + p('M12 7V3.6M12 5c1.6-1.6 3.6-1.8 5.2-1.2-1 1.8-3.2 2.4-5.2 1.2') + dot(11, 9.4, 0.6) + dot(7.4, 14.6, 0.6) + dot(14.6, 14.6, 0.6),
+  nut: p('M4.8 10.2c0-3.6 3.2-6 7.2-6s7.2 2.4 7.2 6zM12 4.2V2.6M6.2 10.2c0 5.4 2.6 9 5.8 10.6 3.2-1.6 5.8-5.2 5.8-10.6M8.2 7.2l1.2 3M12 6.2v4M15.8 7.2l-1.2 3'),
+  mushroom: p('M3.4 12.4C3.4 7.6 7.2 4 12 4s8.6 3.6 8.6 8.4zM9.2 12.4v6.2a2.4 2.4 0 0 0 2.4 2.4h.8a2.4 2.4 0 0 0 2.4-2.4v-6.2M6.6 9.4c1.4-1.6 3-2.4 5-2.6') ,
+  flower: '<circle cx="12" cy="5.8" r="2.4"/><circle cx="16" cy="8.7" r="2.4"/><circle cx="14.5" cy="13.3" r="2.4"/><circle cx="9.5" cy="13.3" r="2.4"/><circle cx="8" cy="8.7" r="2.4"/>' + dot(12, 9.6, 1.5) + p('M12 15.8V21.2M12 18.6c-1.6-1.8-3.6-2.2-5-1.6 1 1.8 3 2.4 5 1.6'),
+  cup: p('M5 9h11v6.4a4.4 4.4 0 0 1-4.4 4.4H9.4A4.4 4.4 0 0 1 5 15.4zM16 10.8h1.4a2.4 2.4 0 0 1 0 4.8H16M8.4 6.6c-.8-1 .8-1.8 0-3M11.8 6.6c-.8-1 .8-1.8 0-3M3.4 21.2h14.2'),
+  bottle: '<rect x="10" y="2.4" width="4" height="2.4" rx=".6"/>' + p('M10.4 4.8v3c-2 1.2-3.4 2.8-3.4 5.2v6.4a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V13c0-2.4-1.4-4-3.4-5.2v-3M7 13.6h10M7 17.6h10'),
+  bowl: p('M3.4 11.4h17.2a8.6 7.6 0 0 1-17.2 0zM9.4 20.2h5.2M8.6 8.4c-.8-1 .8-1.8 0-3M12 8.4c-.8-1 .8-1.8 0-3M15.4 8.4c-.8-1 .8-1.8 0-3'),
+  bread: p('M4 13.6C4 9.6 7.6 7.2 12 7.2s8 2.4 8 6.4v4.4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM9.2 9.6l-1.6 3M12.8 9l-1.6 3M16.4 9.6l-1.6 3'),
+  pie: p('M2.8 13.8h18.4l-1.6 4.6a2 2 0 0 1-1.9 1.4H6.3a2 2 0 0 1-1.9-1.4zM4.2 13.8c.8-4 4-6.2 7.8-6.2s7 2.2 7.8 6.2M9 8.6v5.2M15 8.6v5.2M6.2 11h11.6'),
+  pot: p('M4 10h16v6.4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM2.4 10h19.2M9.4 10V8.8a2.6 2.6 0 0 1 5.2 0V10M7.6 6.6c-.8-1 .8-1.8 0-3M16.4 6.6c-.8-1 .8-1.8 0-3'),
 };
 
 /** Alternative names callers may plausibly use (item data, ad-hoc UI) → canonical icon. */
@@ -143,7 +168,8 @@ export const ICON_ALIASES = {
   coin: 'credits', gold: 'credits', tent: 'camp', mic: 'microphone', binocular: 'binoculars',
   bag: 'backpack', x: 'close', ok: 'check', warn: 'warning', frame: 'wall', photo: 'camera',
   audio: 'acoustics', optics: 'binoculars', navigation: 'compass', trail: 'footprint', track: 'footprint',
-  cog: 'settings', xpstar: 'xp', quill: 'feather', scope: 'viewpoint', crate: 'storage',
+  cog: 'settings', xpstar: 'xp', quill: 'feather', crate: 'storage', // [R6] 'scope' is a real icon now
+  rep: 'reputation', // [R6] the engine's reputation toasts (game/standing.go) use 'rep'
 };
 
 export const ICON_NAMES = Object.keys(ICONS);
@@ -157,6 +183,8 @@ export const ICON_VOCABULARY = {
   weather: 'sunny cloudy rain wind mist moon dawn',
   ui: 'close back forward up down plus minus search filter sort pin play pause stop eye ear note info warning home shop upgrade storage desk wall settings',
   poi: 'cabin tower station camp viewpoint hide landmark npc page relic cache gate',
+  gear: 'scope boot gauge stool', // [R6]
+  larder: 'honey jar flour grain berry nut mushroom flower cup bottle bowl bread pie pot', // [R6]
 };
 
 /** Resolve aliases; returns the canonical name or null when the icon is unknown. */

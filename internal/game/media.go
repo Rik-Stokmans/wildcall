@@ -102,7 +102,17 @@ func (s *Session) msgPhoto(d []byte) {
 				s.maybeConfirm(e, sp, meta.Stars)
 			}
 			pos := birdPos(birds, main.ID, meta)
-			s.questEvent(content.Photographed(sp.ID, main.Act.Key(), meta.Stars, s.at(pos)))
+			// [INT] A frame of birds at the seed: when the bird the frame is scored on
+			// is only perched but another, about as big in the frame, is feeding, the
+			// quest hears about the feeding one (round 8: three of four birds in the
+			// shot were feeding and Finn's quest did not count it).
+			qb, qsp, qpos := main, sp, pos
+			if fb, ok := feedingAlongside(sc.Birds); ok {
+				if fsp := s.spAt(fb.Species); fsp != nil {
+					qb, qsp, qpos = fb, fsp, birdPos(birds, fb.ID, meta)
+				}
+			}
+			s.questEvent(content.Photographed(qsp.ID, qb.Act.Key(), meta.Stars, s.at(qpos)))
 			if rd, ok := field.RareFromPhoto(ctx, sc); ok {
 				rd.Photo = id
 				s.logRare(rd, sp.ID, pos)

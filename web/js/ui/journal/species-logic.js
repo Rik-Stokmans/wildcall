@@ -251,42 +251,146 @@ export function ownerLine(name) {
   return n && n !== 'Naturalist' ? `of ${n}` : '';
 }
 
-/** A voice only heard, with no clue noted yet: folded into one "Voices heard" row. */
+/** A voice only heard, with no clue noted yet: always folded into "Other voices heard". */
 export function isBareVoice(card) {
-  return !!card && card.rows.length === 0 && (card.level || 0) <= LEVELS.HEARD && !card.photos && !card.recs;
+  return !!card && card.rows.length === 0 && (card.level || 0) <= LEVELS.HEARD && !card.photos && !card.recs && !card.pencil;
+}
+
+/** [R2] How many mysteries a beginner sees at once; the rest fold into one expandable row. */
+export const PROMINENT_MYSTERIES = 4;
+
+/**
+ * [R2] How promising a mystery is to work on now: a quest's bird first, then a pencilled
+ * guess, then the most evidence (clues, a look, a photo or recording), then the most
+ * recently noticed. Higher is better.
+ */
+export function mysteryPromise(card, quarry) {
+  if (!card) return -1;
+  let s = 0;
+  if (quarry && quarry.has && quarry.has(card.id)) s += 1000;
+  if (card.pencil) s += 200;
+  s += 40 * card.rows.length + 30 * Math.min(1, card.seen) + 30 * Math.min(1, card.photos + card.recs);
+  s += 3 * Math.min(10, card.lastDay || card.firstDay || 0);
+  s += 4 * Math.min(3, card.wellHeard || 0) + Math.min(5, card.heard || 0); // listened to properly, met again
+  return s;
 }
 
 /**
- * The mysteries as the journal lists them: `cards` with at least one clue (or seen,
- * photographed, recorded), and `voices`, the count of voices only heard with nothing
- * noted - one quiet "Voices heard (n)" row instead of a page of empty letters.
+ * The mysteries as the journal and the Research Desk list them (round 8: a beginner
+ * carries a handful): `cards` are the few most promising (at most `max`, quest birds
+ * always), `rest` everything else (best first), and `voices` = rest.length, shown as one
+ * "Other voices heard (n)" row that opens to the rest. Bare voices (nothing noted) never
+ * take a prominent place.
+ * @param opts { quarry: Set<mysteryId>, max }
  */
-export function groupMysteries(cards) {
-  const out = { cards: [], voices: 0 };
-  for (const c of cards || []) {
-    if (isBareVoice(c)) out.voices++;
-    else out.cards.push(c);
+export function groupMysteries(cards, opts = {}) {
+  const max = opts.max ?? PROMINENT_MYSTERIES;
+  const quarry = opts.quarry || null;
+  const list = (cards || []).map((c, i) => ({ c, i, score: mysteryPromise(c, quarry) }));
+  list.sort((a, b) => b.score - a.score || a.i - b.i);
+  const out = { cards: [], rest: [], voices: 0 };
+  for (const { c } of list) {
+    const q = !!(quarry && quarry.has && quarry.has(c.id));
+    if (q || (!isBareVoice(c) && out.cards.length < max)) out.cards.push(c);
+    else out.rest.push(c);
+  }
+  out.voices = out.rest.length;
+  return out;
+}
+
+/** [R2] The pencilled guess of a mystery as the player wrote it: "Blackcap?", or ''. */
+export function pencilText(m, speciesById) {
+  if (!m?.pencil) return '';
+  return `${speciesById?.[m.pencil]?.name || 'your guess'}?`;
+}
+
+/** [R2] Mystery ids an active quest is about (profile flags "quarry:<quest>:<mystery>"). */
+export function activeQuarry(profile) {
+  const live = new Set((profile?.journal?.mysteries || []).map((m) => m.id));
+  const active = new Set(Object.entries(profile?.quests || {}).filter(([, q]) => q?.status === 'active').map(([id]) => id));
+  const out = new Set();
+  for (const [k, on] of Object.entries(profile?.flags || {})) {
+    if (!on || !k.startsWith('quarry:')) continue;
+    const rest = k.slice(7), i = rest.lastIndexOf(':');
+    if (i > 0 && active.has(rest.slice(0, i)) && live.has(rest.slice(i + 1))) out.add(rest.slice(i + 1));
   }
   return out;
 }
 
-/** Mystery cards titled by their best clue (the server label stays as `label`); keep the server order. */
+/**
+ * [R2] The Research Desk's mysteries: the same handful the journal shows, then (when
+ * `open`) the rest; `folded` is how many wait behind the "Other voices heard" row.
+ * `list` keeps the desk's own order inside each group.
+ */
+export function deskMysteries(profile, sorted, open = false, speciesById = {}) {
+  const cards = mysteryCards(profile);
+  const g = groupMysteries(cards, { quarry: activeQuarry(profile) });
+  const top = new Set(g.cards.map((c) => c.id));
+  const raw = sorted || profile?.journal?.mysteries || [];
+  const head = raw.filter((m) => top.has(m.id));
+  const tail = raw.filter((m) => !top.has(m.id));
+  const n = tail.length;
+  return {
+    list: open ? [...head, ...tail] : head,
+    folded: n,
+    foldTitle: `Other voices heard (${n})`,
+    foldText: open ? 'Click to fold them away again' : 'Fainter leads: click to show them. Very thin ones fade after a couple of days.',
+    pencil: (m) => (m?.pencil ? `Heard, unconfirmed: ${pencilText(m, speciesById)}` : ''),
+    /** "Heard once", "Heard on 3 occasions · seen once": encounters, not calls. */
+    heardSeen: (m) => {
+      const h = m?.heard | 0, s = m?.seen | 0;
+      const parts = [h ? (h === 1 ? 'heard once' : `heard on ${h} occasions`) : '', s ? (s === 1 ? 'seen once' : `seen ${s} times`) : ''].filter(Boolean);
+      const t = parts.join(' · ') || 'noticed';
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    },
+  };
+}
+
+/**
+ * Mystery cards in server order. The title is the engine's own (round 8: titled by the
+ * best clues, "The very high trill in the shrubs", numbered when two are alike); an old
+ * lettered label falls back to the client's title from the clues.
+ */
 export function mysteryCards(profile, names = DEFAULT_LEVEL_NAMES) {
-  return (profile?.journal?.mysteries || []).map((m) => ({
-    id: m.id,
-    label: m.label || 'Unknown bird',
-    title: mysteryTitle(m.evidence) || m.label || 'Unknown bird',
-    level: m.level,
-    levelName: names[m.level] || DEFAULT_LEVEL_NAMES[m.level] || 'Unknown',
-    rows: evidenceRows(m.evidence),
-    heard: m.heard || 0,
-    seen: m.seen || 0,
-    photos: (m.photos || []).length,
-    recs: (m.recs || []).length,
-    wrong: m.wrong || [],
-    canIdentify: evidenceRows(m.evidence).length >= 2,
-    mystery: m,
-  }));
+  return (profile?.journal?.mysteries || []).map((m) => {
+    const label = m.label || '';
+    const lettered = !label || /^Unknown bird\b/.test(label);
+    return {
+      id: m.id,
+      label: label || 'Unknown bird',
+      title: (lettered ? mysteryTitle(m.evidence) : label) || label || 'An unfamiliar voice',
+      level: m.level,
+      levelName: names[m.level] || DEFAULT_LEVEL_NAMES[m.level] || 'Unknown',
+      rows: evidenceRows(m.evidence),
+      heard: m.heard || 0,
+      seen: m.seen || 0,
+      photos: (m.photos || []).length,
+      recs: (m.recs || []).length,
+      wrong: m.wrong || [],
+      pencil: m.pencil || '',
+      wellHeard: m.wellHeard || 0,
+      firstDay: m.firstDay || 0,
+      lastDay: m.lastDay || m.firstDay || 0,
+      canIdentify: evidenceRows(m.evidence).length >= 2,
+      mystery: m,
+    };
+  });
+}
+
+/**
+ * [R2] The Species page's count, said plainly (round 8: "0 of 23" read as the whole game
+ * against the README's 40): the birds of the open regions, then the whole catalogue.
+ * "0 of 23 Greenhollow birds identified · 40 in all".
+ * @param counts progressCounts(...) of the open regions' cards
+ * @param allCount the number of species in the game
+ * @param regionNames names of the open regions
+ */
+export function speciesCountLine(counts, allCount, regionNames = []) {
+  const known = counts?.known | 0, total = counts?.total | 0;
+  const names = (regionNames || []).filter(Boolean);
+  const where = names.length === 1 ? `${names[0]} birds` : 'birds of the open valleys';
+  if (!allCount || allCount <= total) return `${known} of ${total} species identified`;
+  return `${known} of ${total} ${where} identified · ${allCount} in all`;
 }
 
 export function photosOfSpecies(profile, id) {

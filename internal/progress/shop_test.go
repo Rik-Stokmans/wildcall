@@ -103,7 +103,7 @@ func TestReputationRefusalNamesFinnsTrust(t *testing.T) {
 	Recompute(p)
 	err := CanBuy(p, gated.ID)
 	wantErr(t, err, ErrReputation)
-	want := "Finn's trust " + strconv.Itoa(gated.ReqRep-12) + " of " + strconv.Itoa(gated.ReqRep)
+	want := "reputation with Finn's Outfitters " + strconv.Itoa(gated.ReqRep-12) + " of " + strconv.Itoa(gated.ReqRep) // [R6] reputation, said as such
 	if !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "help with his requests") {
 		t.Errorf("refusal %q, want it to contain %q", err, want)
 	}

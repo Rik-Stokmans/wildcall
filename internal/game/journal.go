@@ -58,16 +58,6 @@ func (s *Session) at(pos core.Vec3) content.At {
 // ---------------------------------------------------------------------------
 // Mysteries
 
-func mysteryLetters(n int) string {
-	// 0 → A … 25 → Z, 26 → AA …
-	var b []byte
-	for n >= 0 {
-		b = append([]byte{byte('A' + n%26)}, b...)
-		n = n/26 - 1
-	}
-	return string(b)
-}
-
 // mysteryOf returns the open mystery of a species (nil if none).
 func (s *Session) mysteryOf(spID string) *proto.Mystery {
 	for _, m := range s.p.Journal.Mysteries {
@@ -95,8 +85,10 @@ func (s *Session) ensureMystery(sp *core.Species, level int, pos core.Vec3) *pro
 		n := s.seq.Mystery
 		s.seq.Mystery++
 		m = &proto.Mystery{
-			ID:       "m" + strconv.Itoa(n+1),
-			Label:    "Unknown bird " + mysteryLetters(n),
+			ID: "m" + strconv.Itoa(n+1),
+			// [R2] Titled by its best clues, never a letter ("The high trill in the
+			// shrubs"); reviewMysteries keeps the title in step with the evidence.
+			Label:    field.MysteryTitle(nil, level >= proto.LevelEncountered),
 			Level:    level,
 			Evidence: map[string]string{},
 			Photos:   []string{}, Recs: []string{}, Wrong: []string{},
@@ -113,8 +105,227 @@ func (s *Session) ensureMystery(sp *core.Species, level int, pos core.Vec3) *pro
 		s.changed()
 	}
 	m.Pos = pos
+	migrateHeard(m)               // [R2] an older save's call count becomes encounters first
+	m.LastDay = s.clock.Env().Day // [R2] for fading very thin mysteries
 	s.noteQuarry(sp.ID, m.ID)
 	return m
+}
+
+// ---------------------------------------------------------------------------
+// [R2] What a guess is worth, and the pile of mysteries
+
+// FadeDays: a very thin mystery (fewer than field.MinEvidence clues, never seen, no
+// photo, recording or pencilled guess, no quest about it) that has not been noticed
+// for this many days fades from the journal. Hearing it again starts a fresh one.
+const fadeDays = 2
+
+// countHeard records one hearing of a mystery's voice: encounters, not calls, and the
+// phrases of its song heard well (field.Heard.HeardWell). Called from onHeard.
+func (s *Session) countHeard(m *proto.Mystery, h *field.Heard) {
+	if s.board.Encounter(m.Species) {
+		m.Heard++
+		s.changed()
+	}
+	if h.HeardWell(s.pose.Yaw) && m.WellHeard < 99 {
+		m.WellHeard++
+		s.changed()
+	}
+}
+
+// mysteryOnFile reports a rated photograph or recording of the mystery: the player
+// has the bird on file, which names it as surely as a good look.
+func (s *Session) mysteryOnFile(mysteryID string) bool {
+	if mysteryID == "" {
+		return false
+	}
+	for _, ph := range s.p.Journal.Photos {
+		if ph != nil && ph.Stars > 0 && len(ph.Subjects) > 0 && ph.Subjects[0].Mystery == mysteryID {
+			return true
+		}
+	}
+	for _, r := range s.p.Journal.Recordings {
+		if r != nil && r.Stars > 0 && r.Mystery == mysteryID {
+			return true
+		}
+	}
+	return false
+}
+
+// isQuarry reports a mystery an active quest points at (quarry.go).
+func (s *Session) isQuarry(mysteryID string) bool {
+	suffix := ":" + mysteryID
+	for k, on := range s.p.Flags {
+		if on && strings.HasPrefix(k, quarryPrefix) && strings.HasSuffix(k, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// referenced reports a photo, recording or note that still points at the mystery.
+func (s *Session) referenced(mysteryID string) bool {
+	for _, ph := range s.p.Journal.Photos {
+		for _, sub := range ph.Subjects {
+			if sub.Mystery == mysteryID {
+				return true
+			}
+		}
+	}
+	for _, r := range s.p.Journal.Recordings {
+		if r.Mystery == mysteryID {
+			return true
+		}
+	}
+	for _, o := range s.p.Journal.Observations {
+		if o.Mystery == mysteryID {
+			return true
+		}
+	}
+	return false
+}
+
+// reviewMysteries keeps the open mysteries honest (twice a second): titles follow the
+// best clues, pencilled guesses are confirmed or corrected once the evidence is
+// strong, and very thin mysteries fade after a while.
+func (s *Session) reviewMysteries() {
+	if s.p == nil || len(s.p.Journal.Mysteries) == 0 || s.tick%5 != 0 {
+		return
+	}
+	for _, m := range s.p.Journal.Mysteries {
+		if migrateHeard(m) {
+			s.changed()
+		}
+	}
+	s.settlePencils()
+	s.fadeMysteries()
+	s.retitleMysteries()
+}
+
+// callsPerEncounter is the rough number of calls one encounter used to count as, for
+// saves from before encounters (a voice singing for a while was "heard 80×").
+const callsPerEncounter = 20
+
+// migrateHeard turns an older save's call count into encounters, once: a mystery from
+// before this rule has no LastDay; from then on it has one.
+func migrateHeard(m *proto.Mystery) bool {
+	if m == nil || m.LastDay != 0 {
+		return false
+	}
+	if m.Heard > 1 {
+		m.Heard = (m.Heard + callsPerEncounter - 1) / callsPerEncounter
+	}
+	m.LastDay = m.FirstDay
+	if m.LastDay == 0 {
+		m.LastDay = 1
+	}
+	return true
+}
+
+// settlePencils confirms a pencilled guess (full XP, counts, quests) or corrects a
+// wrong one once the evidence would name the bird outright.
+func (s *Session) settlePencils() {
+	ctx := s.fieldCtx()
+	for _, m := range append([]*proto.Mystery(nil), s.p.Journal.Mysteries...) {
+		if m == nil || m.Pencil == "" || m.Species == "" {
+			continue
+		}
+		sp := s.spByID(m.Species)
+		if sp == nil {
+			continue
+		}
+		conf := field.ConfidenceFor(m.Species, m.Evidence, m.Wrong, field.MysteryContext(ctx, m), s.p.Stats, s.species)
+		if field.EvidenceCount(m.Evidence) < field.MinEvidence || !field.StrongEvidence(m.Evidence, conf, m.WellHeard, s.mysteryOnFile(m.ID)) {
+			continue
+		}
+		title := m.Label
+		if m.Pencil == m.Species {
+			res := s.nameMystery(m, sp, conf, proto.IdentifyResult{Mystery: m.ID, Guess: m.Pencil, Notes: []string{}})
+			text := "Your pencilled guess holds: " + sp.Name + " is in your journal."
+			if res.Outcome == "probable" {
+				text = "Your pencilled guess holds: " + sp.Name + " is in your journal as probable."
+			}
+			s.toast("journal", "Confirmed: "+sp.Name, text, res.XP, "check")
+			continue
+		}
+		guessName := "that guess"
+		if g := s.spByID(m.Pencil); g != nil {
+			guessName = withArticleName(g.Name)
+		}
+		m.Wrong, _ = addUnique(m.Wrong, m.Pencil)
+		m.Pencil = ""
+		s.changed()
+		s.toast("journal", title, "What you have noted now does not fit "+guessName+". The pencil note is rubbed out: press T to name it.", 0, "note")
+	}
+}
+
+// withArticleName is "a Blackcap" / "an Eurasian…" with the field package's rule.
+func withArticleName(name string) string {
+	if name == "" {
+		return name
+	}
+	if field.SoundsLikeYou(name) {
+		return "a " + name
+	}
+	switch name[0] {
+	case 'A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u':
+		return "an " + name
+	}
+	return "a " + name
+}
+
+// fadeMysteries lets very thin mysteries go (fadeDays).
+func (s *Session) fadeMysteries() {
+	day := s.clock.Env().Day
+	out := s.p.Journal.Mysteries[:0]
+	faded := false
+	for _, m := range s.p.Journal.Mysteries {
+		if m == nil {
+			continue
+		}
+		last := m.LastDay
+		if last == 0 {
+			last = m.FirstDay
+		}
+		thin := field.EvidenceCount(m.Evidence) < field.MinEvidence && m.Seen == 0 && m.Pencil == "" &&
+			len(m.Photos) == 0 && len(m.Recs) == 0
+		if thin && day-last >= fadeDays && !s.isQuarry(m.ID) && !s.referenced(m.ID) {
+			delete(s.mysteryBird, m.ID)
+			faded = true
+			continue
+		}
+		out = append(out, m)
+	}
+	if faded {
+		// Clear the tail so the dropped pointers are not kept alive by the backing array.
+		for i := len(out); i < len(s.p.Journal.Mysteries); i++ {
+			s.p.Journal.Mysteries[i] = nil
+		}
+		s.p.Journal.Mysteries = out
+		s.changed()
+	}
+}
+
+// retitleMysteries keeps every mystery titled by its best clues; two alike are told
+// apart by a number ("The high trill in the woods (2)").
+func (s *Session) retitleMysteries() {
+	var seen map[string]int
+	for _, m := range s.p.Journal.Mysteries {
+		if m == nil {
+			continue
+		}
+		t := field.MysteryTitle(m.Evidence, m.Seen > 0 || m.Level >= proto.LevelEncountered)
+		if seen == nil {
+			seen = map[string]int{}
+		}
+		seen[t]++
+		if n := seen[t]; n > 1 {
+			t += " (" + strconv.Itoa(n) + ")"
+		}
+		if m.Label != t {
+			m.Label = t
+			s.changed()
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +367,8 @@ func (s *Session) noteEncounter(e *proto.SpeciesEntry, pos core.Vec3, seen bool)
 		if ph >= 0 && ph < len(e.Phases) {
 			e.Phases[ph]++
 		}
-	} else {
+	} else if s.board.Encounter(e.ID) {
+		// [R2] Count encounters, not calls: a bird singing for ten minutes was heard once.
 		e.Heard++
 	}
 	hab := s.world.HabitatAt(pos.X, pos.Z).Key()
@@ -208,7 +420,7 @@ func (s *Session) msgIdentify(d []byte) {
 		s.fail("That identification could not be read.")
 		return
 	}
-	res, err := s.identify(m.Mystery, m.Species)
+	res, err := s.identifyAs(m.Mystery, m.Species, m.Pencil)
 	if err != nil {
 		s.failErr(err)
 		return
@@ -221,6 +433,14 @@ type gentleErr string
 func (e gentleErr) Error() string { return string(e) }
 
 func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error) {
+	return s.identifyAs(mysteryID, guess, false)
+}
+
+// identifyAs judges an identification. [R2] On thin evidence (field.StrongEvidence)
+// the guess is not judged at all: the result says what would help (outcome "thin"),
+// and with pencil set the guess is pencilled in as "heard, unconfirmed" instead.
+// Neither tells the player whether the guess was right.
+func (s *Session) identifyAs(mysteryID, guess string, pencil bool) (proto.IdentifyResult, error) {
 	m := s.mysteryByID(mysteryID)
 	if m == nil {
 		return proto.IdentifyResult{}, gentleErr("That bird is no longer an open mystery in your journal.")
@@ -250,6 +470,29 @@ func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error
 	}
 	conf := field.ConfidenceFor(guess, m.Evidence, m.Wrong, ic, s.p.Stats, s.species)
 	res.Confidence = conf
+	// [R2] Thin is judged on the evidence, not on the guess: the leading candidate of
+	// the table the player sees (a wrong guess on a clear look is still judged).
+	top := 0
+	if cands := field.Candidates(m.Evidence, m.Wrong, ic, s.p.Stats, s.species); len(cands) > 0 {
+		top = cands[0].Confidence
+	}
+	if !field.StrongEvidence(m.Evidence, top, m.WellHeard, s.mysteryOnFile(m.ID)) {
+		// [R2] A guess is not a species (lead decision b).
+		advice := field.ThinAdvice(m.Evidence, m.WellHeard)
+		if !pencil {
+			res.Outcome = "thin"
+			res.Feedback = advice
+			return res, nil
+		}
+		res.Outcome = "pencilled"
+		res.Feedback = advice
+		if m.Pencil != guess {
+			m.Pencil = guess
+			s.changed()
+		}
+		res.XP = s.award("pencil", m.ID, field.PencilXP)
+		return res, nil
+	}
 	if guess != m.Species {
 		res.Outcome = "wrong"
 		res.Feedback = field.MisfitNote(gsp, m.Evidence)
@@ -275,7 +518,13 @@ func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error
 		s.narrate(narrator.Event{Kind: narrator.Identified, Outcome: res.Outcome, Mismatch: key, Subject: m.ID})
 		return res, nil
 	}
-	sp := gsp
+	res = s.nameMystery(m, gsp, conf, res)
+	return res, nil
+}
+
+// nameMystery turns a mystery into a species entry: the right guess on strong
+// evidence, from the identification screen or a pencilled guess confirmed later.
+func (s *Session) nameMystery(m *proto.Mystery, sp *core.Species, conf int, res proto.IdentifyResult) proto.IdentifyResult {
 	// Certain needs the confidence AND one colour or marking key: a silhouette and a
 	// habit name a family, not a species. [P2]
 	probable := conf < field.CertainConfidence || !field.CertainEvidence(m.Evidence)
@@ -288,9 +537,8 @@ func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error
 	res.First = true
 	res.XP = s.award(progress.SrcIdentify, sp.ID, progress.IdentifyXP(sp.FirstIDXP(), probable))
 	s.deedRep(content.FactionResearch, "identify", sp.ID, repIdentify, "a new species on the record")
-	if probable {
-		res.Notes = append(res.Notes, "Logged as a probable identification. It will be confirmed once the evidence is stronger or you have a good photo or recording.")
-	}
+	// [R2] The result card already says "probable" and how to confirm it: no second
+	// note saying the same thing.
 	at := content.Place(core.RegionID(m.Region), s.world.HabitatAt(m.Pos.X, m.Pos.Z), s.clock.Env().Phase())
 	s.questEvent(content.Identified(sp.ID, e.Method, sp.Rarity, at))
 	for _, l := range content.LoreFor("identify:" + sp.ID) {
@@ -303,7 +551,7 @@ func (s *Session) identify(mysteryID, guess string) (proto.IdentifyResult, error
 		s.logRare(rd, sp.ID, m.Pos)
 	}
 	s.narrate(narrator.Event{Kind: narrator.Identified, Outcome: res.Outcome, Known: sp, Subject: m.ID})
-	return res, nil
+	return res
 }
 
 // retryNeedsEvidence reports whether, with this many species ruled out on a
@@ -518,6 +766,7 @@ func (s *Session) afterChange() {
 		s.changed()
 	}
 	s.storyItems()
+	s.reviewMysteries() // [R2] titles, pencilled guesses, fading
 	if added := s.tracker.Sync(s.p); len(added) > 0 {
 		s.changed()
 	}

@@ -92,3 +92,19 @@ export function sightingView(s, speciesName = () => '', isQuarry = () => false, 
     moment: !!s.moment,
   };
 }
+
+/**
+ * [R3] The "right there but hidden" line (ctx.birds.peek, birds/peekLogic.js): while an
+ * optic is raised and the bird being glassed lies in the field but stays hidden, the
+ * sighting card says so in plain words and what to do. Shown on the engine's card when
+ * it is about the same bird, or on a card of its own when there is none (`own`); never
+ * over a card about another bird.
+ * @param {{id:number, text:string}|null} peek
+ * @param {number} shownBird  the bird the engine's card is showing (0 = none)
+ * @returns {{text: string, own: boolean}|null}
+ */
+export function peekLine(peek, shownBird) {
+  if (!peek || !peek.text) return null;
+  if (shownBird && shownBird !== peek.id) return null;
+  return { text: peek.text, own: !shownBird };
+}

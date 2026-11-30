@@ -14,6 +14,11 @@ export function renderEquipment(ctx, st) {
   const p = state.profile;
   if (!p) return el('div', { class: 'menu-empty' }, 'Your gear is not ready yet.');
   if (!L.SLOTS.includes(st.slot)) st.slot = L.SLOTS[0];
+  // [R6] Until the player picks a slot, open on the first slot with gear waiting in the
+  // pack (just bought, found), so wearing it is one click away.
+  const packGear = L.firstSlotWithGearInPack(p, state.items) + ':' + (p.inventory || []).map((x) => x.item).join(',');
+  if (st.packGearSeen !== packGear) { st.packGearSeen = packGear; st.slotPicked = false; }
+  if (!st.slotPicked) st.slot = L.firstSlotWithGearInPack(p, state.items) || st.slot;
   const slot = st.slot;
   const cur = state.items[p.equipped?.[slot]];
   const curMods = L.effectiveMods(cur, p);
@@ -23,7 +28,7 @@ export function renderEquipment(ctx, st) {
     const def = state.items[p.equipped?.[s]];
     const alts = L.alternativesForSlot(p, state.items, s).length;
     return el('button', { class: 'menu-slot' + (s === slot ? ' selected' : ''), type: 'button',
-      onclick: () => { st.slot = s; sfx(ctx, 'click'); st.rerender(); } },
+      onclick: () => { st.slot = s; st.slotPicked = true; sfx(ctx, 'click'); st.rerender(); } },
     el('span', { class: 'menu-slot-icon' }, icon(SLOT_ICON[s] || 'backpack', 22)),
     el('span', { class: 'menu-slot-text' },
       el('span', { class: 'menu-slot-name' }, L.SLOT_NAMES[s]),
@@ -59,7 +64,7 @@ export function renderEquipment(ctx, st) {
       return el('div', { class: 'menu-alt' },
         el('div', { class: 'menu-alt-head' }, itemCard(def, { compact: true }),
           el('div', { class: 'menu-alt-titles' }, el('strong', def.name), el('span', { class: 'menu-faint' }, where === 'storage' ? 'In cabin storage' : 'In your pack')),
-          button('Equip', { variant: 'primary', small: true, disabled: where === 'storage', title: where === 'storage' ? 'Collect it from storage at the cabin first.' : '',
+          button('Equip', { variant: 'primary', small: true, icon: 'check', disabled: where === 'storage', title: where === 'storage' ? 'Collect it from storage at the cabin first.' : `Wear the ${def.name}; the ${cur?.name || 'old one'} goes into your pack`,
             onClick: () => { sfx(ctx, 'equip'); net.send('equip', { item: def.id }); } })),
         el('div', { class: 'menu-compare' }, rows.length
           ? rows.map((r) => el('div', { class: `menu-cmp ${r.good ? 'good' : 'bad'}` },
@@ -69,11 +74,15 @@ export function renderEquipment(ctx, st) {
         def.cons?.length ? el('div', { class: 'menu-faint menu-alt-cons' }, 'Trade-offs: ' + def.cons.join('; ')) : null);
     }) : note('You do not own anything else for this slot yet. Finn and the wilds may have something.'));
 
+  // [R6] Gear waiting in the pack comes first ("Ready to wear"), above what is worn now,
+  // so one click puts it on without scrolling past the upgrades.
+  const ready = L.waitingInPack(p, state.items, slot).length > 0;
   return el('div', { class: 'menu-equipment' },
     el('div', { class: 'menu-equip-slots', 'data-scroll': 'equip-slots' }, slotList),
     el('div', { class: 'menu-equip-main', 'data-scroll': 'equip-main' },
-      section(L.SLOT_NAMES[slot], current),
-      section('Other options', altList)));
+      ready ? section('Ready to wear', altList) : null,
+      section(cur ? `${L.SLOT_NAMES[slot]}: worn now` : L.SLOT_NAMES[slot], current),
+      ready ? null : section('Other options', altList)));
 }
 
 function upgradesBlock(cur, p, state) {

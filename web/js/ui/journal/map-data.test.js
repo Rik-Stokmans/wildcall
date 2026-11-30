@@ -194,3 +194,37 @@ test('[P7] someone on the cabin porch is named on the cabin label', () => {
   assert.equal(m.find((x) => x.key === 'home').label, 'Naturalist Cabin · Mara');
   assert.ok(m.some((x) => x.key === 'npc:mara'));
 });
+
+test('[R5] an unmarked place (the Old Watchtower) is neither a place nor a quest pin until found', () => {
+  const um = new Map([...pois, ['old_watchtower', { ...pois.get('old_watchtower'), data: { unmarked: '1' } }]]);
+  const qs = { q1: { status: 'active', tracked: true, progress: {} } };
+  const m = buildMarkers({ ...base, pois: um, questStates: qs, isExplored: () => true });
+  assert.ok(!m.some((x) => x.key === 'loc:old_watchtower'), 'no faint "not yet visited" label');
+  assert.ok(!m.some((x) => x.key === 'quest:q1:a'), 'no quest pin on the tower');
+  const found = buildMarkers({ ...base, pois: um, questStates: qs, locations: { old_watchtower: { name: 'Old Watchtower', kind: 'watchtower', pos: { x: 200, z: -200 } } } });
+  assert.ok(found.some((x) => x.key === 'loc:old_watchtower'), 'on the map once discovered');
+});
+
+test('[INT] a person\'s label with no room on the right goes to the left of the pin', async () => {
+  const { quietLabels } = await import('./map-data.js');
+  // round 8: Alder's pin just left of the Creekside pin, its label quiet
+  const q = quietLabels([
+    { key: 'loc:creek', type: 'place', x: 140, y: 100, label: 'Creekside' },
+    { key: 'npc:alder', type: 'npc', x: 100, y: 104, label: 'Alder' },
+  ]);
+  assert.ok(!q.has('npc:alder'), 'Alder keeps a label');
+  assert.ok(q.left.has('npc:alder'), 'drawn to the left of the pin');
+  assert.ok(!q.left.has('loc:creek'));
+});
+
+test('[INT] Professor Alder at his lab keeps a label beside the Creekside pin', async () => {
+  const { quietLabels } = await import('./map-data.js');
+  // positions from the round-8 integration replay (screen px)
+  const q = quietLabels([
+    { key: 'loc:creekside', type: 'place', x: 656, y: 355, label: 'Creekside' },
+    { key: 'loc:lab', type: 'place', x: 640, y: 362, label: 'Creekside Field Lab' },
+    { key: 'npc:alder', type: 'npc', x: 641, y: 361, label: 'Professor Alder' },
+    { key: 'npc:june', type: 'npc', x: 674, y: 318, label: 'June' },
+  ]);
+  assert.ok(!q.has('npc:alder'), 'Alder is named on the map');
+});

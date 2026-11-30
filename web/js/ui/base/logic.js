@@ -55,7 +55,7 @@ export const STATIONS = [
   { id: 'upgrades', label: 'Cabin Upgrades', icon: 'upgrade' },
   { id: 'rest', label: 'Rest', icon: 'moon' },
   // c-field hook: the kitchen opens the field-kitchen screen ('cook', web/js/forage).
-  { id: 'kitchen', label: 'Kitchen', icon: 'camp' },
+  { id: 'kitchen', label: 'Kitchen', icon: 'pot' }, // [R6] a cooking pot, not a tent
 ];
 export const STATION_IDS = STATIONS.map((s) => s.id);
 
@@ -298,7 +298,8 @@ export function itemRequirements(item, profile, ranks) {
   if (num(item?.reqRep) > 0) {
     const trust = num(obj(profile?.rep).outfitters);
     out.push({ code: 'rep', met: trust >= item.reqRep,
-      text: `Finn's trust ${trust}/${item.reqRep}` });
+      // [R6] the number is reputation with a faction, and says so
+      text: `Reputation with ${factionName('outfitters')}: ${trust} of ${item.reqRep}` });
   }
   return out;
 }
@@ -314,9 +315,15 @@ export const NO_ROOM_TEXT = 'No room in your pack: tidy it, or leave something i
  */
 export function wearsOnBuy(item, profile, stats, items) {
   if (!items || !item || item.kind !== 'equipment' || item.slot !== 'backpack') return false;
+  return newPackHolds(item, profile, stats, items, true);
+}
+
+/** Everything carried (and the old pack, when withOld) fits a new backpack's grid. */
+function newPackHolds(item, profile, stats, items, withOld) {
   const all = withItem(items, item);
-  const curId = obj(profile?.equipped).backpack || '';
-  const cur = curId && all[curId] ? effectiveMods(all[curId], profile) : {};
+  const wornId = obj(profile?.equipped).backpack || '';
+  const curId = withOld ? wornId : '';
+  const cur = wornId && all[wornId] ? effectiveMods(all[wornId], profile) : {};
   const { w, h } = Pack.packSize(stats || profile?.stats);
   const W = Math.max(1, Math.round(w - num(cur.packW) + num(item.mods?.packW)));
   const H = Math.max(1, Math.round(h - num(cur.packH) + num(item.mods?.packH)));
@@ -328,6 +335,39 @@ export function wearsOnBuy(item, profile, stats, items) {
   if (inside && (!curId || Pack.hasRoomFor(kept, all, curId))) return true;
   const extra = curId ? [{ item: curId, qty: 1, x: 0, y: 0 }] : [];
   return !!Pack.tidyLayout({ ...kept, stacks: [...stacks, ...extra] }, all);
+}
+
+/**
+ * [R6] "Buy and wear": what happens when this piece of equipment is bought and put on at
+ * once (progress.BuyWear). The new item never needs room in the pack; the one it
+ * replaces goes into the pack (where it fits, or after the engine's tidy) or else to
+ * cabin storage. → null when the item cannot be worn (not equipment), else
+ * { ok, old: 'none'|'pack'|'storage', prev (ItemDef|null) }; ok is false only for a
+ * backpack whose grid cannot hold the things carried. A hint the server confirms.
+ */
+export function wearOutcome(item, profile, stats, items) {
+  if (!item || item.kind !== 'equipment' || !item.slot) return null;
+  const all = withItem(items || {}, item);
+  const prevId = obj(profile?.equipped)[item.slot] || '';
+  const prev = prevId ? all[prevId] || null : null;
+  if (item.slot === 'backpack') {
+    // the grid changes size: the old pack goes in with everything else, else to storage
+    if (newPackHolds(item, profile, stats, all, true)) return { ok: true, old: prevId ? 'pack' : 'none', prev };
+    if (prevId && newPackHolds(item, profile, stats, all, false)) return { ok: true, old: 'storage', prev };
+    return { ok: false, old: 'none', prev };
+  }
+  if (!prev) return { ok: true, old: 'none', prev: null };
+  const m = packModel(profile, stats, all);
+  const fits = Pack.hasRoomFor(m, all, prevId) || Pack.fitsAfterTidy(m, all, prevId);
+  return { ok: true, old: fits ? 'pack' : 'storage', prev };
+}
+
+/** [R6] The line under "Buy and wear" saying where the item taken off will go. */
+export function wearOutcomeText(w) {
+  if (!w || !w.ok || !w.prev) return '';
+  return w.old === 'storage'
+    ? `No room in your pack: your ${w.prev.name} will go to cabin storage.`
+    : `Your ${w.prev.name} will go into your pack.`;
 }
 
 /**
@@ -372,12 +412,14 @@ export function maxBuyQuantity(item, profile, stats, items, cap = 20) {
 
 /**
  * Can the player buy this shop item right now?
- * → { canBuy, price, issues: [{code, text}], requirements: [{code, met, text}], owned, noRoom, tidyFits, wearNow }
+ * → { canBuy, price, issues: [{code, text}], requirements: [{code, met, text}], owned, noRoom, tidyFits, wearNow, wear, canWear }
  * Codes: unsold, owned, rank, rep, credits, capacity. The room check needs `items` (ItemDefs
  * by id, for the footprints already in the pack); it mirrors the server, which refuses a
  * buy when the item has no spot as the pack is packed now. tidyFits: a quick tidy would
  * make room (a hint; the player tidies, the shop never rearranges their pack).
  * wearNow: a backpack with no room that the engine will put on at once (wearsOnBuy).
+ * wear / canWear [R6]: wearOutcome() for equipment not owned, and whether "Buy and wear"
+ * is possible (every issue but a full pack cleared: the new gear goes straight on).
  */
 export function purchaseCheck(item, profile, stats, ranks = [], items = null) {
   const price = unitPrice(item?.price, stats?.discount);
@@ -403,7 +445,10 @@ export function purchaseCheck(item, profile, stats, ranks = [], items = null) {
     const all = withItem(items, item);
     tidyFits = Pack.fitsAfterTidy(packModel(profile, stats, all), all, item.id);
   }
-  return { canBuy: issues.length === 0, price, issues, requirements, owned, noRoom, tidyFits, wearNow };
+  // [R6] Buy and wear: gear that goes into a slot needs no room in the pack.
+  const wear = !owned ? wearOutcome(item, profile, stats, items) : null;
+  const canWear = !!wear && wear.ok && issues.every((i) => i.code === 'capacity');
+  return { canBuy: issues.length === 0, price, issues, requirements, owned, noRoom, tidyFits, wearNow, wear, canWear };
 }
 
 /** Owned equipment mods including purchased upgrades. */
@@ -592,7 +637,25 @@ export function mysteryList(profile) {
     (num(b.level) - num(a.level)) || (Object.keys(obj(b.evidence)).length - Object.keys(obj(a.evidence)).length) || String(a.id).localeCompare(String(b.id), 'en', { numeric: true }));
 }
 
-export function evidenceCount(m) { return Object.keys(obj(m?.evidence)).length; }
+// [R6] counted as the engine counts (field.EvidenceCount): only clues with a value.
+export function evidenceCount(m) { return Object.values(obj(m?.evidence)).filter((v) => v != null && String(v).trim() !== '').length; }
+
+/** [R6] The fewest clues the engine judges an identification on (field.MinEvidence). */
+export const MIN_ID_CLUES = 2;
+
+/**
+ * [R6] Can the Research Desk offer "Identify" for this mystery? The engine answers an
+ * identification on fewer than two clues with "not enough to go on" (game/journal.go
+ * identifyAs), so the desk does not offer one it will refuse.
+ * → { ok, reason } (reason '' when ok).
+ */
+export function identifyGate(m) {
+  const n = evidenceCount(m);
+  if (n >= MIN_ID_CLUES) return { ok: true, reason: '' };
+  return { ok: false, reason: n === 0
+    ? 'No clues yet: listen to it (hold F) or get a look at it. Two clues are needed to name it.'
+    : 'One clue so far: one more (its voice, where it sings, or a look at it) and you can try to name it.' };
+}
 
 /** Recordings still waiting for desk analysis, best first. */
 export function unanalyzedRecordings(profile) {

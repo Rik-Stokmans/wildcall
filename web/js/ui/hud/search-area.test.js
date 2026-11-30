@@ -48,3 +48,13 @@ test('buildMarkers adds the active quest search area as a quest marker with its 
   const off = buildMarkers({ quests, questStates: { q: { status: 'complete', tracked: true, progress: {}, area } }, home: { x: 0, z: 0 } });
   assert.ok(!off.some((x) => x.key === 'quest:q:area'));
 });
+
+// R4: Tea at the Cabin's area is a plant to pick, and its line says so.
+test('a forage area reads as a plant to pick', () => {
+  const p = { quests: { tea_at_the_cabin: { status: 'active', tracked: true, area: { name: 'the elder by the cabin', x: 1, z: 2, radius: 6 } } } };
+  const a = questSearchArea(p);
+  assert.equal(a.kind, 'forage');
+  assert.equal(areaLine(a), 'Pick from the elder by the cabin (E beside it)');
+  assert.match(areaLine(a, true), /press E beside it to pick/);
+  assert.equal(questSearchArea({ quests: { unseen_singer: { status: 'active', area: { name: 'x', x: 0, z: 0 } } } }).kind, 'search');
+});

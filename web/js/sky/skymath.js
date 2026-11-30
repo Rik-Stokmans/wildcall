@@ -555,6 +555,7 @@ export class EnvInterp {
     if (Number.isFinite(env.season)) t.season = env.season;
     if (Number.isFinite(env.weather)) t.weather = env.weather;
     if (Number.isFinite(env.dayLen) && env.dayLen > 0) this.dayLen = env.dayLen;
+    this.paused = !!env.paused; // [R7 hook] the engine holds the clock behind a blocking screen
     if (Number.isFinite(env.time)) {
       t.time = wrapHour(env.time);
       const d = hourDiff(this.cur.time, t.time);
@@ -571,7 +572,7 @@ export class EnvInterp {
   step(dt) {
     const c = this.cur;
     if (!(dt > 0)) return c;
-    const rate = 24 / this.dayLen;
+    const rate = this.paused ? 0 : 24 / this.dayLen; // [R7 hook]
     // Bleed the clock error away over ~1 s on top of the normal advance.
     const fix = this.timeErr * Math.min(1, dt * 1.5);
     this.timeErr -= fix;

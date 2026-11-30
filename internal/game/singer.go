@@ -393,6 +393,7 @@ func (s *Session) syncSinger() {
 	if s.p == nil || s.sim == nil || s.world == nil {
 		return
 	}
+	s.syncForageGuide() // [R4 hook] Tea at the Cabin points at a pickable plant (forage_guide.go)
 	st, want := s.singerWanted()
 	if want && s.singer.id == 0 {
 		if !s.singer.planned {

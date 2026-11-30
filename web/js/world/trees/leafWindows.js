@@ -35,9 +35,15 @@
 //     (internal/field/nest.go NestView), so "Nest found" means the player saw it.
 //   updateOpticWindows(ctx, nests) writes both (called by the nests module each frame).
 import * as THREE from 'three';
-import { evidenceCone, opticRaised, pickNestWindows, MAX_NEST_WINDOWS, NEST_WINDOW_RANGE } from './leafWindowsMath.js';
+import { evidenceCone, opticRaised, pickNestWindows, MAX_NEST_WINDOWS, NEST_WINDOW_RANGE, lensLeaves, LENS_LEAVES } from './leafWindowsMath.js';
 
-export { evidenceCone, opticRaised, pickNestWindows, MAX_NEST_WINDOWS, NEST_WINDOW_RANGE };
+export { evidenceCone, opticRaised, pickNestWindows, MAX_NEST_WINDOWS, NEST_WINDOW_RANGE, lensLeaves, LENS_LEAVES };
+
+const _lens = { spread: 0, reach: 0, pad: 0 };
+function lensCone(v, fov, aspect) {
+  lensLeaves(_lens, fov, aspect);
+  v.set(_lens.spread, _lens.reach, _lens.pad, 0);
+}
 
 export const MAX_LEAF_WINDOWS = 12;
 
@@ -52,6 +58,10 @@ export const LEAF_WINDOWS = {
   uLeafNestA: { value: Array.from({ length: MAX_NEST_WINDOWS }, () => new THREE.Vector4(0, -1e4, 0, 0)) },
   uLeafNestB: { value: Array.from({ length: MAX_NEST_WINDOWS }, () => new THREE.Vector4(0.1, 0, 0, 0)) },
   uLeafNestN: { value: 0 },
+  // [R3] the lens cone: leaves within a couple of metres in front of a raised optic are
+  // cleared (they would fill the glass). x = lateral growth per metre, y = reach (m;
+  // 0 = off), z = radius at the lens (m).
+  uLeafLens: { value: new THREE.Vector4(0.5, 0, 0.3, 0) },
 };
 
 const UNIFORMS = /* glsl */`
@@ -62,6 +72,7 @@ uniform vec4 uLeafOptic;
 uniform vec4 uLeafNestA[${MAX_NEST_WINDOWS}];
 uniform vec4 uLeafNestB[${MAX_NEST_WINDOWS}];
 uniform int uLeafNestN;
+uniform vec4 uLeafLens;
 // Cut 0..1 of the windows at world point p; cardR widens the test by a card's half-size
 // (vertex stage: "may this card overlap a window?"), 0 for an exact pixel; jit scales
 // the radii per card (0.95..1.4: never below the bird itself) so the window's rim
@@ -99,6 +110,18 @@ float leafWindowCut(vec3 p, float cardR, float jit) {
       float rn = (max(s, 0.0) / max(L, 1e-4) * B.x * widen + 0.02) * jit;
       float fn = (1.0 - smoothstep(rn * 0.6, rn, d)) * (1.0 - smoothstep(nearD * 0.75, nearD + cardR, s));
       cut = max(cut, fn * str);
+    }
+  }
+  // [R3] The lens cone: a raised optic never looks through the leaves right in front of
+  // it (they would fill the glass, magnified and blurred). Leaf cards only.
+  if (uLeafLens.y > 0.0) {
+    vec3 lp = p - cameraPosition;
+    float ls = dot(lp, uLeafOptic.xyz);
+    if (ls > -cardR && ls < uLeafLens.y + cardR) {
+      float ld = length(lp - uLeafOptic.xyz * ls) - cardR;
+      float lr = (uLeafLens.z + max(ls, 0.0) * uLeafLens.x) * jit;
+      float lf = (1.0 - smoothstep(lr * 0.75, lr, ld)) * (1.0 - smoothstep(uLeafLens.y * 0.7, uLeafLens.y + cardR, ls));
+      cut = max(cut, lf);
     }
   }
   // Nests seen through raised optics: a slim sight line from the camera that stops just
@@ -139,7 +162,7 @@ varying vec3 vLeafW;
  */
 export const LEAF_WINDOW_VERTEX = /* glsl */`
 #ifdef TREE_CARDS
-  vLeafNear = (uLeafWinN > 0 || uLeafNestN > 0) ? leafWindowCut(wc, cardR, 1.4) : 0.0;
+  vLeafNear = (uLeafWinN > 0 || uLeafNestN > 0 || uLeafLens.y > 0.0) ? leafWindowCut(wc, cardR, 1.4) : 0.0;
   vLeafJit = 0.95 + 0.45 * fract(aTree.w * 7.31);
   vLeafW = wv;
 #endif
@@ -187,12 +210,13 @@ export function updateOpticWindows(ctx, nests) {
   const U = LEAF_WINDOWS;
   const cam = ctx?.camera;
   const on = !!cam && !OPTIC_DEBUG.off && ctx.state?.settings?.leafFade !== false && opticRaised(ctx.tools);
-  if (!on) { U.uLeafOptic.value.w = 0; U.uLeafNestN.value = 0; return; }
+  if (!on) { U.uLeafOptic.value.w = 0; U.uLeafNestN.value = 0; U.uLeafLens.value.y = 0; return; }
   cam.updateMatrixWorld();
   _pos.setFromMatrixPosition(cam.matrixWorld);
   _fwd.set(0, 0, -1).transformDirection(cam.matrixWorld);
   const cone = evidenceCone(cam.fov);
   U.uLeafOptic.value.set(_fwd.x, _fwd.y, _fwd.z, Math.cos(cone));
+  lensCone(U.uLeafLens.value, cam.fov, cam.aspect); // [R3]
   _cam.x = _pos.x; _cam.y = _pos.y; _cam.z = _pos.z;
   _cam.fx = _fwd.x; _cam.fy = _fwd.y; _cam.fz = _fwd.z; _cam.cone = cone;
   const pick = pickNestWindows(nests, _cam);

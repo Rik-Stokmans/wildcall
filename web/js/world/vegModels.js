@@ -478,6 +478,12 @@ function mushroom() {
     b.tube([[x, -0.03, z, r * 0.3], [x, h, z, r * 0.24]], 5, () => SHROOM.stem);
     b.tint = 1; // the instance colour paints the cap
     b.dome([x, h - 0.005, z], r, r * 0.7, 6, SHROOM.rim, SHROOM.top, SHROOM.gill);
+    // [R5] white flecks on the cap (untinted): a toadstool, not something to pick
+    b.tint = 0;
+    for (let k = 0; k < 3; k++) {
+      const a = k * 2.1 + x * 7, d = r * 0.42;
+      b.dome([x + Math.cos(a) * d, h + r * 0.5, z + Math.sin(a) * d], r * 0.16, r * 0.09, 4, SHROOM.top, SHROOM.top, SHROOM.top);
+    }
   }
   return b.build();
 }

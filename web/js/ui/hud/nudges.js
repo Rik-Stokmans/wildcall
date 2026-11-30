@@ -17,15 +17,34 @@ export const NUDGE_ORDER = ['mara', 'finn', 'cabin', 'guide', 'nest', 'forage', 
 /** Hints that wait while Mara's tutorial is not yet accepted: "talk to Mara" comes first. */
 const AFTER_MARA = new Set(['focus', 'follow', 'binoculars']);
 
+/** [R4] Hints that wait until the first quest is handed in: a beginner sees only what is relevant now. */
+const AFTER_TUTORIAL = new Set(['forage', 'cook']);
+
 /**
  * Must this hint wait right now? (HintTracker.gate) The listening and binocular hints
  * wait until the tutorial is known to be taken up; before the profile has arrived the
- * first voices are already heard, so "not known yet" waits too.
+ * first voices are already heard, so "not known yet" waits too. The foraging and
+ * cooking hints wait until the tutorial is handed in.
  */
 export function hintBlocked(id, profile) {
-  if (!AFTER_MARA.has(id)) return false;
   const st = profile?.quests?.[TUTORIAL_QUEST]?.status;
+  if (AFTER_TUTORIAL.has(id)) return st !== 'turned_in';
+  if (!AFTER_MARA.has(id)) return false;
   return !st || st === 'available';
+}
+
+/**
+ * [R4] Is a plant with something to pick within `r` metres? `targets` are the forage
+ * module's interactables ({kind:'forage', verb:'Pick'|'Look', pos}); only ripe ones
+ * ('Pick') count. The first-time "E: pick" hint fires on this, before the prompt.
+ */
+export function nearPickable(targets, feet, r = 5) {
+  if (!feet || !Array.isArray(targets)) return false;
+  for (const t of targets) {
+    if (t?.kind !== 'forage' || !/pick/i.test(t.verb || '') || !t.pos) continue;
+    if (Math.hypot(t.pos.x - feet.x, t.pos.z - feet.z) <= r) return true;
+  }
+  return false;
 }
 
 const phaseOf = (env) => String(env?.phase || '').toLowerCase();

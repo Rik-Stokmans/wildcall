@@ -227,13 +227,21 @@ func TestBirdsLingerForACalmObserver(t *testing.T) {
 			for _, b := range s.Near(obs.Pos, 28, nil) {
 				// Nest duty (ferrying material or food) is left alone, and so are flocks,
 				// swimmers and anything flushed.
+				// [R1] Nest trips end the track: a bird back from one is followed afresh
+				// (it can read "perched" on arrival, but that move was nest duty).
+				if ib := s.find(b.ID); ib != nil && (ib.mode == mNest || ib.then == thenNestPick || ib.then == thenNestBuild || ib.then == thenNestSit || ib.then == thenNestVisit) {
+					delete(tr, b.ID)
+					continue
+				}
 				if b.Act.Airborne() || b.Act == core.ActFleeing || b.Act == core.ActHiding || b.Act == core.ActNesting ||
 					s.prof[b.Species].flock || b.Act == core.ActSwimming {
 					continue
 				}
 				k := tr[b.ID]
 				if k == nil {
-					tr[b.ID] = &track{last: b.Pos, moved: now}
+					// [R1] When it last moved before it came into range is not known:
+					// only the gap between two relocations seen here is judged.
+					tr[b.ID] = &track{last: b.Pos, moved: -1e6}
 					continue
 				}
 				if d := b.Pos.DistXZ(k.last); d > lingerHop+0.5 {

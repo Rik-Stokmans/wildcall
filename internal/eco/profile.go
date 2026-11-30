@@ -208,7 +208,8 @@ func buildProfile(sp *core.Species) profile {
 	default: // ground, seeds, scavenge
 		p.feed = feedGround
 	}
-	p.lureEater = b.Feeding == "ground" || b.Feeding == "seeds" || b.Feeding == "scavenge"
+	p.lureEater = b.Feeding == "ground" || b.Feeding == "seeds" || b.Feeding == "scavenge" || seedVisitors[sp.ID]
+	p.lureEater = p.lureEater && !seedShy[sp.ID]
 
 	switch sp.Move.Flight {
 	case "undulating":

@@ -8,8 +8,9 @@
 //
 // Public API (ctx.encounter):
 //   openIdentify(mysteryOrId?, extra?)  open the identification screen; with no argument it
-//                                       uses the bird currently under observation, else
-//                                       the voice being followed (identify by ear)
+//                                       uses what T identifies (tTarget): the bird watched
+//                                       through an optic, else the voice being followed
+//   tTarget()                           [R2] what T would identify right now (for the HUD)
 //   showOverlay(name, data)             queue an overlay screen ('rewards'|'rareitem'|'region'|'rankup')
 //   lastSighting                        latest net:sighting with a bird (or null)
 import { createIdentify } from './identify.js';
@@ -18,7 +19,7 @@ import { createRewards } from './rewards.js';
 import { createRareItem } from './rareitem.js';
 import { createRegion } from './region.js';
 import { createRankUp } from './rankup.js';
-import { OverlayQueue, earTarget } from './logic.js';
+import { OverlayQueue, tTarget } from './logic.js';
 
 const OVERLAYS = new Set(['rewards', 'rareitem', 'region', 'rankup']);
 /** Pause between queued overlays so each one lands on its own beat. */
@@ -64,44 +65,44 @@ export default {
 
     /* ---- identification entry point --------------------------------------- */
     let lastSighting = null;
-    // The last unnamed bird actually watched, so that T still works when it has just
-    // hopped behind a leaf (the sighting drops to bird 0 for a moment).
-    let lastMystery = null;
-    const RECENT_MYSTERY_S = 20;
+    // [R2] The last unnamed bird watched THROUGH AN OPTIC, so that T still works when it
+    // has just hopped behind a leaf (the sighting drops to bird 0 for a moment).
+    let lastWatched = null;
+    const opticNow = () => {
+      const t = ctx.tools;
+      return !!t?.raised && (t.active === 'binoculars' || t.active === 'camera');
+    };
     bus.on('net:sighting', (s) => {
       lastSighting = s && s.bird ? s : null;
-      if (s && s.bird && s.mystery) lastMystery = { s, at: performance.now() };
+      if (s && s.bird && s.mystery && opticNow()) lastWatched = { s, at: performance.now(), tool: ctx.tools?.active };
     });
 
-    function openIdentify(target, extra = {}) {
-      let mystery = target;
-      let sighting = extra.sighting || null;
-      if (!mystery) {
-        sighting = sighting || lastSighting;
-        const recent = lastMystery && performance.now() - lastMystery.at < RECENT_MYSTERY_S * 1000 ? lastMystery.s : null;
-        if ((!sighting || !sighting.bird) && recent && state.profile?.journal?.mysteries?.some((m) => m.id === recent.mystery)) {
-          return ui.open('identify', { mystery: recent.mystery, sighting: null });
-        }
-        if (!sighting || !sighting.bird) {
-          // [P2] Nothing in view: the voice being followed (Q, or the one the ring
-          // follows) can be named by ear - by day or by night - once its voice is noted.
-          const pick = earTarget(ctx.soundring?.followClue, state.profile?.journal?.mysteries);
-          if (pick.mystery) return ui.open('identify', { mystery: pick.mystery, sighting: null });
-          bus.emit('toast', { kind: 'info', title: pick.title, text: pick.text });
-          return false;
-        }
-        if (sighting.known) {
-          const sp = state.speciesById[sighting.known];
-          bus.emit('toast', { kind: 'info', title: sp ? `You know this one: ${sp.name}` : 'You already know this bird', text: 'It is already in your journal.' });
-          return false;
-        }
-        mystery = sighting.mystery;
-        if (!mystery) {
-          bus.emit('toast', { kind: 'info', title: 'Keep watching', text: 'Give it a moment longer before you try to name it.' });
-          return false;
-        }
+    /** [R2] What T would identify right now (encounter/logic.js tTarget). */
+    function target() {
+      return tTarget({
+        sighting: lastSighting,
+        optic: opticNow(),
+        recent: lastWatched ? { sighting: lastWatched.s, age: (performance.now() - lastWatched.at) / 1000 } : null,
+        follow: ctx.soundring?.followClue || null,
+        mysteries: state.profile?.journal?.mysteries,
+      });
+    }
+
+    function openIdentify(target0, extra = {}) {
+      if (target0) return ui.open('identify', { mystery: target0, sighting: extra.sighting || null, subject: extra.subject || null });
+      const t = target();
+      if (t.ready && t.mystery) {
+        const subject = t.kind === 'voice' ? { kind: 'voice', clue: t.clue }
+          : { kind: 'bird', optic: !!t.optic, tool: t.optic ? (ctx.tools?.active || lastWatched?.tool) : '' };
+        return ui.open('identify', { mystery: t.mystery, sighting: t.sighting, subject });
       }
-      return ui.open('identify', { mystery, sighting });
+      let title = t.title, text = t.text;
+      if (t.kind === 'known') {
+        const sp = state.speciesById[t.species];
+        title = sp ? `You know this one: ${sp.name}` : 'You already know this bird';
+      }
+      bus.emit('toast', { kind: 'info', title, text });
+      return false;
     }
 
     // T: identify the bird under observation (also closes the screen again).
@@ -113,6 +114,8 @@ export default {
 
     ctx.encounter = {
       openIdentify,
+      /** [R2] What T would identify now: { kind 'bird'|'voice'|'known'|'none', ready, mystery, clue, sighting }. */
+      tTarget: target,
       showOverlay,
       get lastSighting() { return lastSighting; },
     };

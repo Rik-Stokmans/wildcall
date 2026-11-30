@@ -75,6 +75,12 @@ const (
 	ParamWhat     = "what"     // research submit: photo | recording
 	ParamSlot     = "slot"     // cook | eat: drink | meal | snack
 	ParamNear     = "near"     // hear: "true" = the voice was within NearHearM of the player (Event.Within)
+	// ParamUnmarked (R4) is not a filter: "true" on a discover objective whose target is
+	// a POI id says the story asks the player to FIND that place. The map keeps such a
+	// place unlabelled until it is discovered through the POI's own Data["unmarked"] =
+	// "1" (world/home.go, read by web/js/ui/journal/map-data.js isUnmarked); a game test
+	// (internal/game/r4_forage_guide_test.go) keeps the two in step.
+	ParamUnmarked = "unmarked"
 )
 
 // NearHearM is how close a voice must be for a hear objective with ParamNear: the

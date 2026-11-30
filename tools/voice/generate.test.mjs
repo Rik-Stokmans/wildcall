@@ -216,7 +216,8 @@ test('synthesize: raw stream, JSON url delivery, and error JSON', async () => {
 // ---- the CLI end to end ----
 
 test('--dry-run prints count, characters and estimated cost, needs no key', async () => {
-  const r = await run(['--dry-run'], { key: '' });
+  // [voices hook] write to an empty temp pack, never the real web/voice (where some test lines are already voiced).
+  const r = await run(['--dry-run', '--out', path.join(tmpDir(), 'voice')], { key: '' });
   assert.equal(r.code, 0, r.stderr);
   const chars = LINES.reduce((s, l) => s + l.text.length, 0);
   assert.match(r.stdout, new RegExp(`lines: ${LINES.length}`));

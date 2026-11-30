@@ -212,3 +212,15 @@ test('Phase 3: buffs read in real minutes', () => {
   assert.equal(L.buffDuration({ minutes: 1 }), '1 minute');
   assert.equal(L.buffDuration({ hours: 3 }), '', 'no game-hour durations are shown');
 });
+
+test('[R5] a ripe plant a few metres ahead is gently highlighted; behind or far is not', async () => {
+  const { highlightTarget, cropGlowColor, HL_NEAR } = await import('./logic.js');
+  assert.ok(highlightTarget(0, 3, 0, 0, 0, 1) > 0.5, 'three metres straight ahead');
+  assert.equal(highlightTarget(0, -3, 0, 0, 0, 1), 0, 'behind the player');
+  assert.equal(highlightTarget(0, HL_NEAR + 1, 0, 0, 0, 1), 0, 'too far');
+  assert.equal(highlightTarget(3, 0.2, 0, 0, 0, 1), 0, 'off to the side, out of view');
+  assert.equal(highlightTarget(0.3, -0.3, 0, 0, 0, 1), 1, 'at the feet, whatever the view');
+  const none = cropGlowColor(0), full = cropGlowColor(1);
+  assert.deepEqual(none, [1, 1, 1], 'no glow: the crop as drawn');
+  assert.ok(full[0] > 1.05 && full[0] < 1.2 && full[2] < full[0], 'a warm, subtle lift');
+});

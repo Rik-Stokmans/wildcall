@@ -6,7 +6,7 @@ import { el, icon, button, stars, progressBar, rarityColor, DISCOVERY_LEVELS, WI
 import {
   speciesCards, filterCards, progressCounts, discoveryLadder, nextStepText, infoGates, activityBars, expectedActivity, mysteryCards, groupMysteries, ownerLine,
   photosOfSpecies, photosOfMystery, recordingsOfSpecies, recordingsOfMystery, observationsOfSpecies, similarSpecies, habitatList,
-  studyPercent, METHOD_LABELS, GENERIC_BIRD, difficultyInfo, nestInfo, marginNote, oldJournalState,
+  studyPercent, METHOD_LABELS, GENERIC_BIRD, difficultyInfo, nestInfo, marginNote, oldJournalState, pencilText, speciesCountLine, activeQuarry,
 } from './species-logic.js';
 import { regionName, capital, formatDay, clockText, plural, wildRarityColorIndex, SEASON_LABELS } from './format.js';
 import { qualityWord } from './journal-logic.js';
@@ -28,8 +28,8 @@ export function renderSpecies(env) {
   const cards = speciesCards(ctx.state.species, profile);
   const mysteries = mysteryCards(profile, DISCOVERY_LEVELS);
   const counts = progressCounts(cards);
-  // [P2] voices only heard, with nothing noted yet, fold into one quiet row
-  const grouped = groupMysteries(mysteries);
+  // [R2] a handful of the most promising mysteries; the rest fold into one row
+  const grouped = groupMysteries(mysteries, { quarry: activeQuarry(profile) });
   const shown = filterCards(cards, s.filter);
 
   // Drop a selection that no longer exists (e.g. a mystery that was just identified).
@@ -39,13 +39,14 @@ export function renderSpecies(env) {
   const left = el('div', { class: 'jr-col' },
     el('div', { class: 'jr-page-head' },
       el('h2', 'Species'),
-      el('div', { class: 'jr-page-sub' }, `${counts.known} of ${counts.total} identified`, counts.documented ? ` · ${counts.documented} documented` : '')),
+      el('div', { class: 'jr-page-sub' }, countLine(ctx, profile, counts), counts.documented ? ` · ${counts.documented} documented` : '')),
     segmented(FILTERS, s.filter, (id) => { s.filter = id; uiSound(ctx, 'click'); env.rerender(); }),
     el('div', { class: 'jr-scroll', 'data-scroll': 'species-grid' },
       mysteries.length && s.filter !== 'known' ? el('div', { class: 'jr-mysteries' },
         sectionTitle('Mysteries', 'heard or seen, not yet named'),
         el('div', { class: 'jr-myst-list' }, grouped.cards.map((m) => mysteryCard(env, m)),
-          grouped.voices ? voicesRow(grouped.voices) : null)) : null,
+          grouped.voices ? voicesRow(env, grouped) : null,
+          grouped.voices && s.foldOpen ? grouped.rest.map((m) => mysteryCard(env, m, true)) : null)) : null,
       shown.length ? el('div', { class: 'jr-grid' }, shown.map((c) => speciesCard(env, c)))
         : emptyNote(s.filter === 'known' ? 'No species identified yet. Listen, watch, and name what you find.' : 'Nothing here yet.', 'bird')));
 
@@ -78,26 +79,39 @@ function speciesCard(env, c) {
   return card;
 }
 
-function mysteryCard(env, m) {
+/** [R2] "0 of 23 Greenhollow birds identified · 40 in all". */
+function countLine(ctx, profile, counts) {
+  const names = (profile?.regions || []).map((r) => regionName(ctx.state.regions, r));
+  return speciesCountLine(counts, (ctx.state.species || []).length, names);
+}
+
+function mysteryCard(env, m, folded = false) {
   const { ctx, st } = env;
   const sel = st.species.sel?.type === 'mystery' && st.species.sel.id === m.id;
   return el('button', {
-    type: 'button', class: 'jr-myst' + (sel ? ' selected' : ''),
+    type: 'button', class: 'jr-myst' + (sel ? ' selected' : '') + (folded ? ' folded' : ''),
     onclick: () => { st.species.sel = { type: 'mystery', id: m.id }; uiSound(ctx, 'page'); env.rerender(); },
   },
   el('div', { class: 'jr-myst-art' }, illustration(GENERIC_BIRD, { size: 44, silhouette: true })),
   el('div', { class: 'jr-myst-body' },
     el('div', { class: 'jr-myst-name' }, m.title),
-    el('div', { class: 'jr-myst-meta' }, m.title !== m.label ? `${m.label} · ` : '', m.levelName, m.rows.length ? ` · ${plural(m.rows.length, 'clue')}` : '')));
+    m.pencil ? el('div', { class: 'jr-myst-pencil' }, icon('note', 11), `Heard, unconfirmed: ${pencilText(m, ctx.state.speciesById)}`) : null,
+    el('div', { class: 'jr-myst-meta' }, m.levelName, m.rows.length ? ` · ${plural(m.rows.length, 'clue')}` : '')));
 }
 
-/** One row for every voice only heard so far (nothing noted): hold F to begin a page. */
-function voicesRow(n) {
-  return el('div', { class: 'jr-myst jr-myst-voices', title: 'Hold F while a bird sings to note its voice: it then gets a page of its own.' },
-    el('div', { class: 'jr-myst-art' }, icon('ear', 26)),
-    el('div', { class: 'jr-myst-body' },
-      el('div', { class: 'jr-myst-name' }, `Voices heard (${n})`),
-      el('div', { class: 'jr-myst-meta' }, 'Hold F while one sings to note it')));
+/** [R2] One row for every other voice heard: opens to the rest of the mysteries. */
+function voicesRow(env, grouped) {
+  const { ctx, st } = env;
+  const open = !!st.species.foldOpen;
+  return el('button', {
+    type: 'button', class: 'jr-myst jr-myst-voices' + (open ? ' open' : ''), 'aria-expanded': String(open),
+    title: open ? 'Fold them away again' : 'Show the other voices you have heard',
+    onclick: () => { st.species.foldOpen = !open; uiSound(ctx, 'click'); env.rerender(); },
+  },
+  el('div', { class: 'jr-myst-art' }, icon('ear', 26)),
+  el('div', { class: 'jr-myst-body' },
+    el('div', { class: 'jr-myst-name' }, `Other voices heard (${grouped.voices})`),
+    el('div', { class: 'jr-myst-meta' }, open ? 'Click to fold them away' : 'Click to show them · hold F while one sings to note it')));
 }
 
 /** Right page when nothing is selected: a short, welcoming summary. */
@@ -112,7 +126,7 @@ function coverPage(env, counts, mysteryCount) {
       ? 'Open a page to read your notes on a bird, replay its voice, or look back at the photographs you took.'
       : 'Nothing is written here yet. Listen for unfamiliar voices, watch quietly, and put a name to what you find.'),
     mysteryCount ? el('p', { class: 'jr-cover-text amber' }, `${plural(mysteryCount, 'mystery bird')} waiting for a name.`) : null,
-    el('p', { class: 'jr-cover-text small' }, 'Birds are never marked on the map. Each one has to be earned.'));
+    el('p', { class: 'jr-cover-text small' }, 'The map shows where to look, never where a bird is. Each one has to be earned.')); // [R4 hook] wording
 }
 
 /* -------------------------------------------------------------------------- */
@@ -130,23 +144,24 @@ function mysteryPage(env, m) {
       el('div', { class: 'jr-sp-art' }, illustration(GENERIC_BIRD, { size: 104, silhouette: true })),
       el('div', { class: 'jr-sp-titles' },
         el('h2', m.title),
-        el('div', { class: 'jr-sci' }, m.title !== m.label ? `${m.label} · species unknown` : 'Species unknown'),
+        el('div', { class: 'jr-sci' }, m.pencil ? `Heard, unconfirmed: ${pencilText(m, ctx.state.speciesById)}` : 'Species unknown'),
         el('div', { class: 'jr-sp-chips' }, chip(m.levelName, { tone: 'amber' }),
-          m.heard ? chip(`Heard ${m.heard}×`, { ico: 'ear' }) : null, m.seen ? chip(`Seen ${m.seen}×`, { ico: 'eye' }) : null))),
+          m.heard ? chip(m.heard === 1 ? 'Heard once' : `Heard on ${m.heard} occasions`, { ico: 'ear' }) : null, m.seen ? chip(`Seen ${m.seen}×`, { ico: 'eye' }) : null))),
     el('div', { class: 'jr-scroll', 'data-scroll': 'mystery' },
       sectionTitle('What you know so far'),
       m.rows.length ? el('div', { class: 'jr-evidence' }, m.rows.map((r) => el('div', { class: 'jr-ev' }, el('span', r.label), el('b', r.value))))
         : emptyNote('No clues yet. Keep listening and watching: every detail you notice is written down here.', 'eye'),
+      m.pencil ? el('p', { class: 'jr-muted' }, `Pencilled in as ${pencilText(m, ctx.state.speciesById)} It does not count as a species until a good look or a proper listen (hold F) confirms it.`) : null,
       wrongNames.length ? el('p', { class: 'jr-muted' }, `Ruled out: ${wrongNames.join(', ')}.`) : null,
       recs.length ? [sectionTitle('Recordings'), el('div', { class: 'jr-list' }, recs.map((r) => recRow(env, r)))] : null,
       photos.length ? [sectionTitle('Photographs'), photoStrip(env, photos)] : null,
       el('div', { class: 'jr-actions' },
         button('Identify', {
-          variant: 'primary', icon: 'search', disabled: m.rows.length === 0,
-          title: m.rows.length ? 'Name this bird' : 'Gather a little evidence first',
+          variant: 'primary', icon: 'search', disabled: !m.canIdentify, // [R2] the engine needs two clues
+          title: m.canIdentify ? 'Name this bird' : 'Two clues are needed first',
           onClick: () => { uiSound(ctx, 'click'); ctx.ui.open('identify', { mystery: m.id }); },
         }),
-        m.rows.length === 0 ? el('span', { class: 'jr-muted' }, 'Gather a little evidence first.') : null)));
+        !m.canIdentify ? el('span', { class: 'jr-muted' }, m.rows.length ? 'One more clue first: hold F while it sings, or watch it.' : 'Gather a little evidence first.') : null)));
 }
 
 /* -------------------------------------------------------------------------- */

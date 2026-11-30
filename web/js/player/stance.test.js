@@ -130,3 +130,17 @@ test('stance indicator fades out a few seconds after a change', () => {
   assert.equal(indicatorAlpha(Infinity), 0);
   assert.equal(indicatorAlpha(NaN), 0);
 });
+
+// [R7] X right after backing away: the S key still held must not stand the player up.
+import { seatedStep } from './stance.js';
+test('keys held when sitting down do not stand the player up; a fresh press does', () => {
+  let st = { stand: false, hold: true };                      // X pressed while S is held
+  st = seatedStep({ sitting: true, hold: st.hold, moving: true, jump: false });
+  assert.deepEqual(st, { stand: false, hold: true });         // still held: stays seated
+  st = seatedStep({ sitting: true, hold: st.hold, moving: false, jump: false });
+  assert.deepEqual(st, { stand: false, hold: false });        // let go
+  st = seatedStep({ sitting: true, hold: st.hold, moving: true, jump: false });
+  assert.deepEqual(st, { stand: true, hold: false });         // a fresh press stands up
+  assert.deepEqual(seatedStep({ sitting: true, hold: true, moving: true, jump: true }), { stand: true, hold: false });
+  assert.deepEqual(seatedStep({ sitting: false, hold: true, moving: true, jump: false }), { stand: false, hold: false });
+});

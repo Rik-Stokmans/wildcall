@@ -1,6 +1,7 @@
 // Journal Display, Photography Wall, Storage, Cabin Upgrades and Rest.
 import { el, icon, button, progressBar, stars, formatClock, label,
   WEATHER_NAMES, WEATHER_ICONS, SEASON_NAMES } from '../kit.js';
+import { weatherWord, weatherIconFor, forecastWord } from '../kit/format.js'; // [R6]
 import * as L from './logic.js';
 import { emptyState, sectionTitle, issueRow, priceTag } from './views.js';
 
@@ -126,16 +127,17 @@ export function renderRest(api) {
   const sel = L.REST_OPTIONS.find((o) => o.id === api.view.rest) || L.REST_OPTIONS[0];
   const plans = L.REST_OPTIONS.map((o) => L.restPlan(env, api.stats, o));
   const plan = plans.find((p) => p.option.id === sel.id);
-  const wx = (w) => `${WEATHER_NAMES[w] || 'Mild'} skies`;
+  // [R6] the same words as the cabin header: a clear sky at a night hour is a clear night
+  const wx = (p) => { const w = forecastWord({ weather: p.forecast, hour: p.option.hour }); return w === 'Clear night' ? 'a clear night' : `${w.toLowerCase()} skies`; };
   const forecastText = (p) => {
-    if (p.forecastState === 'ok') return `Forecast: ${wx(p.forecast)}`;
+    if (p.forecastState === 'ok') return `Forecast: ${wx(p)}`;
     if (p.forecastState === 'far') return 'Beyond your forecast range';
-    return 'You cannot read the sky well enough to forecast yet';
+    return 'No forecast yet: a Pocket Barometer or Weather Sense reads the sky ahead'; // [R6]
   };
   return el('div', { class: 'base-station base-rest' }, el('div', { class: 'base-station-scroll' },
-    el('div', { class: 'base-rest-now' }, icon(WEATHER_ICONS[env.weather] || 'sunny', 22),
+    el('div', { class: 'base-rest-now' }, icon(weatherIconFor(env), 22),
       el('div', el('b', `Day ${env.day ?? 1}, ${formatClock(env.time ?? 0)}`),
-        el('div', { class: 'base-muted' }, `${SEASON_NAMES[env.season] || ''} · ${WEATHER_NAMES[env.weather] || ''}`))),
+        el('div', { class: 'base-muted' }, `${SEASON_NAMES[env.season] || ''} · ${weatherWord(env)}`))),
     sectionTitle('Rest until...'),
     el('div', { class: 'base-rest-grid' }, plans.map((p) => el('button', { class: 'base-rest-opt' + (p.option.id === sel.id ? ' active' : ''), type: 'button',
       onclick: () => { api.snd('click'); api.view.rest = p.option.id; api.rerender(); } },
@@ -149,7 +151,7 @@ export function renderRest(api) {
       el('div', { class: 'base-rest-phase' }, `${plan.option.label} runs from ${formatClock(plan.option.from)} to ${formatClock(plan.option.to)}; you wake at ${plan.wakeClock}${plan.nextDay ? ' tomorrow' : ''}.`),
       el('div', { class: 'base-rest-facts' },
         el('span', icon('moon', 14), `${plan.duration} will pass`),
-        el('span', icon(plan.forecastState === 'ok' ? WEATHER_ICONS[plan.forecast] || 'cloudy' : 'cloudy', 14), forecastText(plan))),
+        el('span', icon(plan.forecastState === 'ok' ? weatherIconFor({ weather: plan.forecast, time: plan.option.hour }) : 'info', 14), forecastText(plan))),
       button(`Rest until ${plan.option.label.toLowerCase()}`, { variant: 'primary', icon: 'moon',
         onClick: () => { api.send('cabin', { action: 'rest', until: plan.option.hour }, 'page'); } }),
       el('div', { class: 'base-muted' }, 'Resting is always safe: the woods will be exactly as you left them, just a little later.'))));

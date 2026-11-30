@@ -10,6 +10,8 @@ export const SLOT_NAMES = {
 };
 // One display name per faction, from the kit's table (mirrors core.FactionName).
 export { FACTIONS as FACTION_NAMES, FACTION_ORDER, factionName } from '../kit.js';
+import { FACTIONS as FACTION_TITLES } from '../kit.js'; // [R6] local binding for standingOf
+import { repTier } from '../encounter/logic.js'; // [R6] the standing words (one table)
 
 /** Index a list (or already-indexed object) of defs by id. */
 export function byId(list) {
@@ -251,6 +253,23 @@ export function alternativesForSlot(profile, items, slot) {
   return out;
 }
 
+/**
+ * [R6] Gear in the pack that is waiting to be worn: for an empty slot, or a higher tier
+ * than what is worn there now (a new find or a buy kept in the pack). The pair just
+ * taken off is not "waiting": it is the old one.
+ */
+export function waitingInPack(profile, items, slot) {
+  const defs = byId(items);
+  const worn = defs[profile?.equipped?.[slot]];
+  return alternativesForSlot(profile, items, slot)
+    .filter((a) => a.where === 'inventory' && (!worn || (a.def.tier | 0) > (worn.tier | 0)));
+}
+
+/** [R6] The first slot (in SLOTS order) with gear waiting in the pack, or ''. */
+export function firstSlotWithGearInPack(profile, items) {
+  return SLOTS.find((slot) => waitingInPack(profile, items, slot).length > 0) || '';
+}
+
 function round(v) { return Math.round(v * 1000) / 1000; }
 
 /* -------------------------------------------------------------- stats view */
@@ -304,7 +323,7 @@ export function rankProgress(rank, profile, quests) {
   num('level', 'Player level', profile?.level || 1, rank.reqLevel);
   num('species', 'Species identified', speciesIdentified(profile), rank.reqSpecies);
   num('docs', 'Species documented', speciesDocumented(profile), rank.reqDocs);
-  num('rep', 'Total reputation', totalReputation(profile), rank.reqRep);
+  num('rep', 'Reputation, all factions together', totalReputation(profile), rank.reqRep); // [R6]
   if (rank.reqQuest) {
     const status = profile?.quests?.[rank.reqQuest]?.status || '';
     const done = status === 'turned_in';
@@ -383,6 +402,54 @@ export function repOutlook(faction, rep, quests = {}, items = {}) {
     parts.push(`at ${next.at}: ${same.join(', ')}`);
   }
   return { now, next, line: parts.join(' · ') };
+}
+
+/* ------------------------------------------------------- [R6] standing vs reputation */
+
+// Two different things, each with its own words everywhere it is shown:
+//   reputation: a faction's number ("Field Naturalists 17"), what quests and deeds pay;
+//   standing:   how that faction's person regards you ("Mara: Acquaintance"), a word that
+//               follows the reputation tiers (encounter/logic.js REP_TIERS, the dialogue
+//               panel's table).
+// The engine keeps only the reputation number; the standing word is read from it.
+
+/** The person who speaks for a faction (NPCDef with that faction), or null. */
+export function factionPerson(faction, npcs) {
+  return Object.values(npcs || {}).find((n) => n?.faction === faction) || null;
+}
+
+/**
+ * The standing word with a faction's person for a reputation score.
+ * → { person: 'Mara'|'', word: 'Acquaintance', next: 'Trusted'|'', nextMin: 60,
+ *     text: 'Mara: Acquaintance', hint: 'Trusted at 60 Field Naturalists reputation' }
+ */
+export function standingOf(faction, rep, npcs) {
+  const t = repTier(rep);
+  const person = factionPerson(faction, npcs)?.name || '';
+  const fname = FACTION_TITLES[faction] || faction;
+  return {
+    person, word: t.name, next: t.next, nextMin: t.nextMin,
+    text: person ? `${person}: ${t.name}` : t.name,
+    hint: t.next ? `${t.next} at ${t.nextMin} ${fname} reputation` : 'As high as it goes',
+  };
+}
+
+/**
+ * A reputation change from a reward, with the standing it leads to.
+ * `after` is the reputation once the reward is paid.
+ * → { faction, name, amount, before, after, standing (standingOf after), rose: bool,
+ *     line: 'Mara now knows you as Acquaintance' | '' }
+ */
+export function repChange(faction, amount, after, npcs) {
+  const a = Math.max(0, after | 0);
+  const before = Math.max(0, a - (amount | 0));
+  const was = standingOf(faction, before, npcs);
+  const now = standingOf(faction, a, npcs);
+  const rose = now.word !== was.word;
+  return {
+    faction, name: FACTION_TITLES[faction] || faction, amount: amount | 0, before, after: a, standing: now, rose,
+    line: rose && now.person ? `${now.person} now knows you as: ${now.word}` : '',
+  };
 }
 
 export function nextUnlocks(profile, ranks) {

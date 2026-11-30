@@ -172,6 +172,30 @@ type BirdState struct {
 	Speed   float32 // m/s
 	Cover   float32 // 0..1 cover of its current perch (0 when airborne)
 	Fear    float32 // 0..1 current alarm level
+	// [R1] Perch is 1 + the PerchKind it sits on (0 = in the air or not known): the
+	// clue card's habitat word comes from where the bird really is (PerchHabitat).
+	Perch uint8
+}
+
+// PerchHabitat is the habitat a bird sits in, from its perch (BirdState.Perch) and
+// the land's habitat under it: low in a bush is "Dense shrubs" and up in a crown is
+// woodland, whatever the map says a step away. [R1]
+func PerchHabitat(perch uint8, land Habitat) Habitat {
+	if perch == 0 {
+		return land
+	}
+	switch PerchKind(perch - 1) {
+	case PerchShrub:
+		return HabShrub
+	case PerchReed:
+		return HabMarsh
+	case PerchCanopy, PerchBranch, PerchTrunk, PerchCavity:
+		if land == HabConifer {
+			return land
+		}
+		return HabWoodland
+	}
+	return land
 }
 
 // Observer is what the ecosystem needs to know about the player (spec §6.4, §12.4).

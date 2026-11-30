@@ -23,6 +23,8 @@ func (s *Sim) fly(b *bird, p *profile, to core.Perch, dest int8, act core.BirdAc
 	if s.linger(b, p, &to, &dest, act, th) {
 		return // stays where it is for now: someone is quietly closing in (linger.go)
 	}
+	// Someone is waiting close by: the bird lands where they can see it (view.go).
+	to, dest = s.intoView(b, p, to, dest, act, th)
 	b.ff.burst = false // an escape (followflight.go) sets it again after this
 	b.from, b.to = b.pos, to.Pos
 	b.destKind, b.destCover, b.dest = to.Kind, to.Cover, dest
@@ -222,7 +224,7 @@ func (s *Sim) arrive(b *bird, p *profile) {
 		b.timer = s.rnd(40, 150)
 	case thenLure:
 		b.mode, b.act, b.base = mLure, core.ActFeeding, core.ActForaging
-		b.timer = s.rnd(10, 25)
+		b.timer = s.lureVisit(b)
 		b.sub = s.rnd(1.5, 4)
 	case thenBathe:
 		b.mode, b.act = mBathe, core.ActBathing

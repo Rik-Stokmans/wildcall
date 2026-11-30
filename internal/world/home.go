@@ -317,9 +317,14 @@ func newHomeLayout(g *gen) *homeLayout {
 	// its foot 10-13.5 m out). The tower stands on a rise, so that ground falls away
 	// and the bottom step was left hanging in the air. A second pad at the tower's
 	// base height under the stair lets every stair meet the ground.
+	// [R5] The stair now faces the cabin (the way a player comes), so the pad lies on
+	// the cabin side, and a faint worn path (a hidden tread: no levelling, not on any
+	// map) leads from the open ground up to the bottom step.
 	{
-		fx, fz := headingDir(float64(float32(heading(cabin.x-tower.x, cabin.z-tower.z)))) // = the POI yaw below
-		hl.ov.pads = append(hl.ov.pads, pad{tower.x - fx*towerStairPad, tower.z - fz*towerStairPad, 5.5, 6, towerY})
+		fx, fz := headingDir(float64(float32(heading(cabin.x-tower.x, cabin.z-tower.z)))) // tower -> cabin
+		px, pz := tower.x+fx*towerStairPad, tower.z+fz*towerStairPad
+		hl.ov.pads = append(hl.ov.pads, pad{px, pz, 5.5, towerStairBlend(towerY, px, pz, ground), towerY})
+		hl.ov.segs = append(hl.ov.segs, towerPath(tower.x, tower.z, fx, fz, math.Sin(tower.x*0.37+tower.z*0.11))...) // no rng draw: the rest of the layout stays put
 	}
 	hcabY := addPad(hcab.x, hcab.z, 6, 6)
 	campY := addPad(camp.x, camp.z, 5, 5)
@@ -406,7 +411,9 @@ func newHomeLayout(g *gen) *homeLayout {
 	add("ranger_station", "ranger_station", "Greenhollow Ranger Station", ranger.x, rangerY, ranger.z, yawTo(ranger.x, ranger.z, creekside.x, creekside.z), false, nil)
 	jx, jz := ranger.x+rfx*5, ranger.z+rfz*5
 	add("npc_june", "npc", "June", jx, rangerY, jz, yawTo(jx, jz, creekside.x, creekside.z), false, map[string]string{"npc": "june"})
-	add("old_watchtower", "watchtower", "Old Watchtower", tower.x, towerY, tower.z, yawTo(tower.x, tower.z, cabin.x, cabin.z), false, nil)
+	// [R5] yaw points away from the cabin so the stair (local +Z) faces it; "unmarked":
+	// the map does not show it before it is found (the quest says to look for it).
+	add("old_watchtower", "watchtower", "Old Watchtower", tower.x, towerY, tower.z, yawTo(cabin.x, cabin.z, tower.x, tower.z), false, map[string]string{"unmarked": "1"})
 	add("hidden_pond", "pond", "Hidden Pond", pondS.x, -1.15, pondS.z, 0, true, nil)
 	hcx, hcz := hb.c.at(hide.a, 0)
 	add("hide_creek", "hide", "Creek Hide", hide.x, hideY, hide.z, yawTo(hide.x, hide.z, hcx, hcz), false, nil)
@@ -453,6 +460,14 @@ func (hb *homeBuilder) viewYaw(x, z float64) float64 {
 	return best
 }
 
+// signBeforeArch is how many trail points (~2.5 m each) before the Woodland Entrance
+// arch its signpost stands.
+const signBeforeArch = 3
+
+// signClear is how far a signpost keeps from the arch, the stall and other signposts:
+// the arch's half-span with its beam (2.4 m) plus the longest painted arm (1.85 m).
+const signClear = 5.0
+
 // signDest is a place a signpost arm points to.
 type signDest struct {
 	name string
@@ -480,28 +495,50 @@ func (hb *homeBuilder) addSigns(add func(id, kind, name string, x, y, z float64,
 		arms      []signDest
 	}
 	weAt := nearestIndex(mainPts, we.x, we.z)
+	// [R5] The entrance signpost stands a few trail points before the arch (on the
+	// cabin side), never beside it: its long arms used to cut through the arch posts.
+	weSign := max(weAt-signBeforeArch, 1)
 	csAt := max(nearestIndex(mainPts, creekside.x, creekside.z)-2, 1)
 	sp := spurPts[min(3, len(spurPts)-1)]
 	back := func(i int) signDest { p := along(i, -3); return signDest{"Naturalist Cabin", p[0], p[1]} }
 	on := func(i int, name string) signDest { p := along(i, 3); return signDest{name, p[0], p[1]} }
 	js := []junction{
 		{"sign_meadow", "Greenhollow Trail", spurAt, sp, []signDest{{meadowArm[0].name, sp[0], sp[1]}, on(spurAt, "Old Oak · Creekside"), back(spurAt)}},
-		{"sign_entrance", "Woodland Entrance", weAt, [2]float64{shopArm[0].x, shopArm[0].z}, []signDest{shopArm[0], on(weAt, "Old Oak · Meadow"), back(weAt)}},
+		{"sign_entrance", "Woodland Entrance", weSign, [2]float64{shopArm[0].x, shopArm[0].z}, []signDest{shopArm[0], on(weAt, "Old Oak · Meadow"), back(weSign)}},
 		{"sign_creekside", "Creekside", csAt, [2]float64{labArm[0].x, labArm[0].z}, []signDest{labArm[0], on(csAt+2, "Ranger Station"), back(csAt)}},
 	}
+	var placed [][2]float64 // [R5] signs already stood, plus the arch and the stall
+	placed = append(placed, [2]float64{we.x, we.z}, [2]float64{shopArm[0].x, shopArm[0].z})
 	for _, j := range js {
-		p := mainPts[j.at]
-		a, b := along(j.at, -1), along(j.at, 1)
-		tx, tz := b[0]-a[0], b[1]-a[1]
-		l := math.Max(hypot(tx, tz), 1e-6)
-		nx, nz := -tz/l, tx/l
-		if (j.side[0]-p[0])*nx+(j.side[1]-p[1])*nz > 0 {
-			nx, nz = -nx, -nz // stand on the far side from the branch
+		var x, z, nx, nz float64
+		// [R5] step back towards the cabin until the post is clear of the arch, the
+		// stall and the other signs (a junction can fall right at the arch).
+		for step := 0; step < 8; step++ {
+			at := max(j.at-step, 1)
+			p := mainPts[at]
+			a, b := along(at, -1), along(at, 1)
+			tx, tz := b[0]-a[0], b[1]-a[1]
+			l := math.Max(hypot(tx, tz), 1e-6)
+			nx, nz = -tz/l, tx/l
+			if (j.side[0]-p[0])*nx+(j.side[1]-p[1])*nz > 0 {
+				nx, nz = -nx, -nz // stand on the far side from the branch
+			}
+			x, z = p[0]+nx*3.2, p[1]+nz*3.2
+			if hb.g.height(x, z) < 1.0 { // never in the creek: try the other side
+				x, z = p[0]-nx*3.2, p[1]-nz*3.2
+			}
+			ok := true
+			for _, q := range placed {
+				if hypot(q[0]-x, q[1]-z) < signClear {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				break
+			}
 		}
-		x, z := p[0]+nx*3.2, p[1]+nz*3.2
-		if hb.g.height(x, z) < 1.0 { // never in the creek: try the other side
-			x, z = p[0]-nx*3.2, p[1]-nz*3.2
-		}
+		placed = append(placed, [2]float64{x, z})
 		var arms []signArm
 		for _, d := range j.arms {
 			arms = append(arms, signArm{d.name, heading(d.x-x, d.z-z)})
@@ -551,7 +588,50 @@ func compassWord(yaw float64) string {
 // .height = 7.931 m). The torn page (page_0) lies on those boards.
 const oldTowerPlatform = 7.93
 
-// towerStairPad is how far behind the Old Watchtower (along its stair) the stair pad
+// towerPath is the faint worn path to the Old Watchtower's stair: from ~45 m out on
+// the cabin side, curving gently, to the bottom step (12.5 m out along the stair).
+// fx, fz is the unit direction from the tower to the cabin; bend in [-1, 1].
+func towerPath(tx, tz, fx, fz, bend float64) []trailSeg {
+	px, pz := -fz, fx // sideways
+	var out []trailSeg
+	const n = 10
+	prevX, prevZ := 0.0, 0.0
+	for i := 0; i <= n; i++ {
+		t := float64(i) / n
+		d := lerp(towerPathFoot, towerPathFoot+32, t)
+		side := bend * 6 * math.Sin(t*math.Pi) * t
+		x, z := tx+fx*d+px*side, tz+fz*d+pz*side
+		if i > 0 {
+			out = append(out, trailSeg{ax: prevX, az: prevZ, bx: x, bz: z, hidden: true})
+		}
+		prevX, prevZ = x, z
+	}
+	return out
+}
+
+// towerStairBlend is how wide the stair pad eases back into the natural ground: wide
+// enough that the bank it leaves is never steeper than a player can walk up (the
+// controller stops at a grade of 0.62; a smoothstep blend peaks at 1.5x the mean
+// grade), from the largest drop or rise around the pad. [R5]
+func towerStairBlend(y, px, pz float64, ground func(x, z float64) float64) float64 {
+	drop := 0.0
+	for i := 0; i < 12; i++ {
+		a := float64(i) * math.Pi / 6
+		for _, d := range []float64{10, 14, 18, 22, 26} {
+			drop = math.Max(drop, math.Abs(y-ground(px+math.Sin(a)*d, pz+math.Cos(a)*d)))
+		}
+	}
+	return math.Min(math.Max(6, 1.5*drop/towerBankGrade), 36)
+}
+
+// towerBankGrade is the mean grade the stair pad's bank is made for (peak 1.5x).
+const towerBankGrade = 0.24
+
+// towerPathFoot is where the worn path ends: at the foot of the stair (towerLayout's
+// flight ends 10-13.5 m out; the wide bottom step reaches a little further).
+const towerPathFoot = 12.0
+
+// towerStairPad is how far out from the Old Watchtower (along its stair) the stair pad
 // is centred: with its 5.5 m radius the ground is level with the tower's base from
 // 3.5 to 14.5 m out, which covers every stair foot towerLayout can build.
 const towerStairPad = 9.0

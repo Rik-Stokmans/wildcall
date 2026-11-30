@@ -69,7 +69,7 @@ export const VEG_INFO = Object.freeze([
   /* 1 birch       */ { name: 'birch', maxLod: 2, height: 10, trunk: 0.17, minSolid: 0, crown: 2.3, cover: 0.7, season: 'broadleaf', bend: 0.38, flutter: 0.06, freq: 1.5, shadow: true, decor: false },
   /* 2 pine        */ { name: 'pine', maxLod: 2, height: 14, trunk: 0.3, minSolid: 0, crown: 2.9, cover: 0.82, season: 'evergreen', bend: 0.3, flutter: 0.02, freq: 0.9, shadow: true, decor: false },
   /* 3 snag        */ { name: 'snag', maxLod: 2, height: 8, trunk: 0.3, minSolid: 0, crown: 0, cover: 0, season: '', bend: 0.03, flutter: 0, freq: 1.3, shadow: true, decor: false },
-  /* 4 shrub       */ { name: 'shrub', maxLod: 1, height: 1.6, trunk: 0, minSolid: 0, crown: 0, cover: 0, season: 'shrub', bend: 0.07, flutter: 0.03, freq: 1.9, shadow: true, decor: false },
+  /* 4 shrub       */ { name: 'shrub', maxLod: 1, height: 1.6, trunk: 1.0, minSolid: 0.6, crown: 0, cover: 0, season: 'shrub', bend: 0.07, flutter: 0.03, freq: 1.9, shadow: true, decor: false },
   /* 5 reeds       */ { name: 'reeds', maxLod: 1, height: 2, trunk: 0, minSolid: 0, crown: 0, cover: 0, season: 'reed', bend: 0.34, flutter: 0.04, freq: 1.7, shadow: false, decor: false },
   /* 6 rock        */ { name: 'rock', maxLod: 1, height: 1, trunk: 0.5, minSolid: 0.9, crown: 0, cover: 0, season: '', bend: 0, flutter: 0, freq: 1, shadow: true, decor: false },
   /* 7 flowers     */ { name: 'flowers', maxLod: 0, height: 0.45, trunk: 0, minSolid: 0, crown: 0, cover: 0, season: 'herb', bend: 0.1, flutter: 0.025, freq: 2.4, shadow: false, decor: true },
@@ -91,13 +91,20 @@ export const VEG_INFO = Object.freeze([
  * Only the sweet chestnut is a real tree: solid trunk, broad crown.
  */
 const FORAGE_PLAIN = { maxLod: 1, trunk: 0, minSolid: 0, crown: 0, cover: 0, forage: true };
+/**
+ * [R5] The big forage bushes (bramble, elder, dog rose, hazel, sea buckthorn) are
+ * walk-around obstacles like the plain shrub: a solid core well inside the leaves, so
+ * the camera never ends up inside them, while the pick prompt (reach 1.2-2.1 m) still
+ * reaches from where the player stops.
+ */
+const BUSH = { minSolid: 0.6 };
 export const FORAGE_INFO = Object.freeze([
-  /* 18 bramble        */ { ...FORAGE_PLAIN, name: 'bramble' },
+  /* 18 bramble        */ { ...FORAGE_PLAIN, ...BUSH, name: 'bramble', trunk: 0.7 },
   /* 19 strawberry     */ { ...FORAGE_PLAIN, name: 'wild_strawberry' },
   /* 20 bilberry       */ { ...FORAGE_PLAIN, name: 'bilberry' },
-  /* 21 elder          */ { ...FORAGE_PLAIN, name: 'elder' },
-  /* 22 dog rose       */ { ...FORAGE_PLAIN, name: 'dog_rose' },
-  /* 23 hazel          */ { ...FORAGE_PLAIN, name: 'hazel' },
+  /* 21 elder          */ { ...FORAGE_PLAIN, ...BUSH, name: 'elder', trunk: 1.7 } /* [INT] its crown is at eye height: the camera stops outside it */,
+  /* 22 dog rose       */ { ...FORAGE_PLAIN, ...BUSH, name: 'dog_rose', trunk: 0.75 },
+  /* 23 hazel          */ { ...FORAGE_PLAIN, ...BUSH, name: 'hazel', trunk: 1.55 } /* [INT] tall: the camera stops outside the leaves */,
   /* 24 sweet chestnut */ { ...FORAGE_PLAIN, name: 'sweet_chestnut', maxLod: 2, trunk: 0.45, crown: 4.4, cover: 0.85 },
   /* 25 nettle         */ { ...FORAGE_PLAIN, name: 'nettle' },
   /* 26 wild garlic    */ { ...FORAGE_PLAIN, name: 'wild_garlic' },
@@ -106,7 +113,7 @@ export const FORAGE_INFO = Object.freeze([
   /* 29 young pine     */ { ...FORAGE_PLAIN, name: 'young_pine' },
   /* 30 chanterelle    */ { ...FORAGE_PLAIN, name: 'chanterelle' },
   /* 31 penny bun      */ { ...FORAGE_PLAIN, name: 'penny_bun' },
-  /* 32 sea buckthorn  */ { ...FORAGE_PLAIN, name: 'sea_buckthorn' },
+  /* 32 sea buckthorn  */ { ...FORAGE_PLAIN, ...BUSH, name: 'sea_buckthorn', trunk: 0.8 },
   /* 33 samphire       */ { ...FORAGE_PLAIN, name: 'samphire' },
   /* 34 cloudberry     */ { ...FORAGE_PLAIN, name: 'cloudberry' },
   /* 35 wild thyme     */ { ...FORAGE_PLAIN, name: 'wild_thyme' },

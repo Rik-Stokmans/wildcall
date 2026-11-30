@@ -21,6 +21,36 @@ export function choiceIndex(code) {
   return m[1] === '0' ? 9 : Number(m[1]) - 1;
 }
 
+/**
+ * [R4] What a number key does in a conversation. It is never lost: while a line is
+ * still typing, or more lines wait, the first press shows the rest of the speech and
+ * the choices ('reveal'); once the choices are up it picks one ('choose').
+ * @returns 'reveal' | 'choose' | 'none'
+ */
+export function numberKeyAction({ typing = false, atEnd = true, choices = [], index = -1 } = {}) {
+  if (index < 0) return 'none';
+  if (typing || !atEnd) return 'reveal';
+  return choices[index] ? 'choose' : 'none';
+}
+
+/**
+ * [R4] The faction panel beside a portrait. The reward says "+15 Field Naturalists";
+ * the panel must read as that same faction reputation (not a personal standing with
+ * the speaker), with the live number: the turn-in node is dressed before the reward
+ * is paid, so the profile's value wins over the node's.
+ */
+export function repPanel(faction, nodeRep, profileRep, name, person = '') {
+  const rep = Number.isFinite(profileRep) ? profileRep : Number.isFinite(nodeRep) ? nodeRep : 0;
+  const t = repTier(rep);
+  // The same words as the reward card and the character page (menu/logic.js standingOf):
+  // the number is the faction's reputation, the word is how this person knows you.
+  return {
+    rep, title: `${name} reputation`, value: `${rep}`,
+    standing: person ? `${person} knows you as: ${t.name}` : t.name,
+    next: t.next ? `${t.next} at ${t.nextMin} reputation` : 'As high as it goes',
+  };
+}
+
 export function createDialog(ctx) {
   const { state, net, bus, ui } = ctx;
   const S = { node: null, view: null, cursor: new LineCursor([]), shown: 0, typing: false, pending: false, shopAt: 0, npc: '' };
@@ -56,15 +86,15 @@ export function createDialog(ctx) {
       el('div', { class: 'enc-plate-role' }, S.node?.role || def.role || ''));
     const faction = def.faction;
     if (!faction) return fill(repBox);
-    const rep = S.node?.rep ?? state.profile?.rep?.[faction] ?? 0;
-    const t = repTier(rep);
+    const rp = repPanel(faction, S.node?.rep, state.profile?.rep?.[faction], factionName(faction), S.node?.name || def.name || '');
+    const t = repTier(rp.rep);
     const bar = progressBar(t.progress, 1, { height: 8 });
     bar.classList.add('enc-rep-bar');
     fill(repBox,
-      el('div', { class: 'enc-rep-title' }, ico('reputation', 15), `${factionName(faction)}`),
-      el('div', { class: 'enc-rep-tier' }, t.name, el('span', {}, ` · ${rep}`)),
+      el('div', { class: 'enc-rep-title', title: 'Your reputation with this faction: quest rewards add to it' }, ico('reputation', 15), rp.title),
+      el('div', { class: 'enc-rep-tier' }, rp.value),
       bar,
-      el('div', { class: 'enc-rep-next' }, t.next ? `Next: ${t.next} at ${t.nextMin}` : 'Fully trusted'));
+      el('div', { class: 'enc-rep-next' }, rp.standing, el('br'), `Next: ${rp.next}`));
   }
 
   /* ------------------------------------------------------------ speech text */
@@ -74,11 +104,13 @@ export function createDialog(ctx) {
   function startLine() {
     stopTyping();
     const text = S.cursor.current;
+    // [voices hook] the speaker says the line (web/js/voices); the typing keeps pace with the clip.
+    const voice = ctx.voices?.line?.(S.node?.npc, text, { next: S.cursor.lines.slice(S.cursor.index + 1), tickMs: CHAR_MS });
     if (!text) { S.shown = 0; return renderSpeech(); }
     if (reducedMotion()) { S.shown = text.length; return renderSpeech(); }
     S.shown = 0; S.typing = true;
     typeTimer = setInterval(() => {
-      S.shown = Math.min(text.length, S.shown + 2);
+      S.shown = Math.min(text.length, S.shown + (voice?.step || 2)); // [voices hook] step
       if (S.shown >= text.length) { stopTyping(); renderSpeech(); renderChoices(); } else renderSpeechText();
     }, CHAR_MS);
     renderSpeech();
@@ -99,6 +131,16 @@ export function createDialog(ctx) {
         el('div', { class: 'enc-line-text' }, text.slice(0, S.shown)),
         el('div', { class: 'enc-advance' + (done && more ? ' show' : '') }, more ? 'Click or press Space to continue' : '', more ? ico('forward', 14) : null),
         S.view.lines.length > 1 ? el('div', { class: 'enc-dots', 'aria-hidden': 'true' }, S.view.lines.map((_, i) => el('i', { class: i === S.cursor.index ? 'on' : i < S.cursor.index ? 'past' : '' }))) : null));
+  }
+
+  /** Show the whole speech at once: the last line, fully typed, and the choices. */
+  function revealAll() {
+    if (!S.view) return;
+    stopTyping();
+    if (!S.cursor.atEnd) ctx.voices?.stop?.('skip'); // [voices hook] skipping ahead cuts the voice
+    while (S.cursor.advance()) { /* to the last line */ }
+    S.shown = S.cursor.current.length;
+    renderSpeech(); renderChoices();
   }
 
   function advance() {
@@ -157,7 +199,7 @@ export function createDialog(ctx) {
     S.pending = true;
     clearTimeout(pendingTimer);
     pendingTimer = setTimeout(() => { S.pending = false; if (ui.isOpen('dialog')) renderChoices(); }, PENDING_TIMEOUT_MS);
-    if (c.kind === 'shop') { S.shopAt = Date.now(); ui.open('shop'); return; }
+    if (c.kind === 'shop') { S.shopAt = Date.now(); S.backFromShop = S.node.npc; ui.open('shop'); return; }
     renderChoices();
   }
 
@@ -183,9 +225,12 @@ export function createDialog(ctx) {
     if (e.code === 'Space' || e.code === 'Enter') {
       if (e.target instanceof HTMLElement && e.target.tagName === 'BUTTON') return; // let the focused button click itself
       e.preventDefault(); e.stopPropagation(); advance();
-    } else if (choiceIndex(e.code) >= 0 && S.view && S.cursor.atEnd && !S.typing) {
-      const c = S.view.choices[choiceIndex(e.code)];
-      if (c) { e.preventDefault(); e.stopPropagation(); choose(c); }
+    } else if (choiceIndex(e.code) >= 0 && S.view) {
+      const act = numberKeyAction({ typing: S.typing, atEnd: S.cursor.atEnd, choices: S.view.choices, index: choiceIndex(e.code) });
+      if (act === 'none') return;
+      e.preventDefault(); e.stopPropagation();
+      if (act === 'choose') choose(S.view.choices[choiceIndex(e.code)]);
+      else revealAll();
     }
   }, true);
 
@@ -196,6 +241,18 @@ export function createDialog(ctx) {
   });
 
   bus.on('profile', () => { if (ui.isOpen('dialog') && S.node) { renderPortrait(); renderQuest(); } });
+
+  // [R4] "Let me see what you have" opens the shop; closing the shop comes back to the
+  // conversation (the speaker's main menu) instead of dropping the player into the
+  // field, so the rest of what Finn offers is still one key away.
+  bus.on('ui:close', ({ name, anyOpen } = {}) => {
+    if (name !== 'shop' || !S.backFromShop) return;
+    const npc = S.backFromShop;
+    S.backFromShop = '';
+    if (anyOpen) return; // something else took over (the cabin, a reward)
+    S.shopAt = 0;
+    net.send('dialogChoice', { npc, choice: 'hub' });
+  });
 
   ui.register('dialog', {
     root,

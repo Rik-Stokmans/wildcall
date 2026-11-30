@@ -2,6 +2,7 @@
 // A clue never names a species unless clue.known is set (server rule); the card
 // builder additionally only uses names the caller resolves from that field.
 import { layerText, clueElevAngle } from '../soundring/ring-math.js';
+import { steadyElevationText } from './elev-steady.js'; // [R1 hook]
 
 /** "about 30-45 m". Returns '' when the distance is unknown (0,0). */
 export function distanceBand(min, max) {
@@ -74,7 +75,7 @@ export function clueCard(clue, resolve = {}) {
   const layer = layerText(clue);
   add('layer', cap(layer));
   if (!layer || !/(low|high|head|branches|canopy)/.test(layer)) {
-    add('elev', elevationText(clue.elevation, clueElevAngle(clue)));
+    add('elev', steadyElevationText(clue.id, clue.elevation, clueElevAngle(clue))); // [R1 hook] no flicker (elev-steady.js)
   }
   add('pitch', clue.pitch ? `${cap(clue.pitch)} pitch` : '');
   add('pattern', cap(clue.pattern));

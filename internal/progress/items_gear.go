@@ -191,7 +191,7 @@ func clothingItems() []proto.ItemDef {
 			ID: "sturdy_boots", Name: "Hiking Outfit",
 			Desc: "Hard-wearing trousers, gaiters and a pair of nailed leather boots: a whole outfit for rough ground. Scree, bog and stream bed stop being obstacles; tiptoeing stops being possible.",
 			Kind: KindEquipment, Slot: SlotClothing, Tier: 2, Rarity: proto.RarityUncommon,
-			Price: 160, ReqRank: 2, Source: "shop", Icon: "footprint",
+			Price: 160, ReqRank: 2, Source: "shop", Icon: "boot",
 			Mods: mods{"terrain": 0.4, "stamina": 2, "moveSpeed": 0.03, "stealth": 0.08, "settle": -0.1},
 			Pros: []string{"Slopes, undergrowth and shallows slow you far less", "A longer sprint and a brisker walk"},
 			Cons: []string{"A heavy tread: birds flush from farther away", "Disturbed wildlife takes longer to settle again"},

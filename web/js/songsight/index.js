@@ -117,6 +117,10 @@ export default {
     mesh.name = 'songsight';
     mesh.visible = false;
     scene.add(mesh);
+    // [R3] Photographs show the world as it is: no ripples in ctx.capture() frames.
+    let capVis = false;
+    ctx.bus?.on?.('capture:before', () => { capVis = mesh.visible; mesh.visible = false; });
+    ctx.bus?.on?.('capture:after', () => { mesh.visible = capVis; });
 
     const fwd = new THREE.Vector3();
     const dir = new THREE.Vector3();

@@ -38,6 +38,11 @@ const (
 	FamiliarFocusSeconds = 5
 	familiarBoutMin      = 1.5
 	familiarBoutMax      = 6
+
+	// EncounterGap (real seconds): a voice heard again within this of its last call
+	// is the same encounter. The journal counts encounters, not calls ("heard 3×",
+	// not "heard 80×"). [R2]
+	EncounterGap = 90
 )
 
 // ClueBoard holds the audio clues the player is currently attending to. The player
@@ -50,6 +55,20 @@ type ClueBoard struct {
 	// voices: seconds of focused listening per familiar species this session; at
 	// FamiliarFocusSeconds the voice is recognised (Clue.Known) from then on.
 	voices map[string]float32
+	// heardAt: board time each voice (species id) was last heard, for Encounter. [R2]
+	heardAt map[string]float32
+	clock   float32
+}
+
+// Encounter records a hearing of the voice key (a species id) and reports whether it
+// begins a new encounter: the voice was not heard within EncounterGap seconds. [R2]
+func (b *ClueBoard) Encounter(key string) bool {
+	if b.heardAt == nil {
+		b.heardAt = map[string]float32{}
+	}
+	last, ok := b.heardAt[key]
+	b.heardAt[key] = b.clock
+	return !ok || b.clock-last > EncounterGap
 }
 
 // recognise names a familiar voice on its clue once the player has listened to that
@@ -178,6 +197,9 @@ func refine(fresh, old *liveClue) {
 // Advance ages the board by dt seconds and forgets clues past their TTL (the client
 // fades those on its own; nothing needs to be sent).
 func (b *ClueBoard) Advance(dt float32) {
+	if dt > 0 {
+		b.clock += dt
+	}
 	kept := b.live[:0]
 	for _, l := range b.live {
 		l.age += dt
@@ -218,7 +240,7 @@ func (b *ClueBoard) SetMystery(source uint32, mysteryID string) bool {
 }
 
 // Reset forgets every clue (and the voices recognised by listening this session).
-func (b *ClueBoard) Reset() { b.live = b.live[:0]; b.voices = nil }
+func (b *ClueBoard) Reset() { b.live = b.live[:0]; b.voices = nil; b.heardAt = nil }
 
 func (b *ClueBoard) index(id uint32) int {
 	for i := range b.live {

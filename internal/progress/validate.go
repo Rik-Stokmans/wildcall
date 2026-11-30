@@ -22,7 +22,9 @@ var iconVocabulary = toSet(strings.Fields(`
 	sunny cloudy rain wind mist moon dawn
 	close back forward up down plus minus search filter sort pin play pause stop
 	eye ear note info warning home shop upgrade storage desk wall settings
-	cabin tower station camp viewpoint hide landmark npc page relic cache gate`))
+	cabin tower station camp viewpoint hide landmark npc page relic cache gate
+	scope boot gauge stool
+	honey jar flour grain berry nut mushroom flower cup bottle bowl bread pie pot`)) // [R6] gear and larder glyphs
 
 var (
 	itemKinds   = toSet([]string{KindEquipment, KindGadget, KindSupply, KindKeepsake, KindIngredient, KindFood})

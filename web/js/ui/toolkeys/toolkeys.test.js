@@ -235,3 +235,34 @@ test('visibility: nextEdge points at the next timed change', () => {
   assert.ok(Math.abs(v.nextEdge(1) - 1) < 1e-9);          // OFF_FOR edge first
   assert.ok(Math.abs(v.nextEdge(3) - (FULL_FOR - 3)) < 1e-9);
 });
+
+// R4 (friend test): the legend came back in full after every reload.
+import { LegendVisibility as LV4 } from './visibility.js';
+test('the legend memory survives a reload: a restored state is shown at rest', () => {
+  const a = new LV4();
+  a.change(0, 'none:false:false');
+  assert.equal(a.view({ now: 1 }).strength, 'full');
+  const saved = JSON.parse(JSON.stringify(a.seenList()));
+  const b = new LV4(); // the reloaded page
+  b.restore(saved);
+  b.change(100, 'none:false:false');
+  assert.equal(b.view({ now: 101 }).show, 'hidden');
+  b.change(102, 'camera:true:false'); // a state never seen still shows in full
+  assert.equal(b.view({ now: 103, tool: 'camera', raised: true }).strength, 'full');
+  b.restore('junk');
+  assert.deepEqual(b.seenList(), []);
+});
+
+test('the memory arriving late puts an already seen state to rest at once', () => {
+  const v = new LV4();
+  v.change(0, 'none:false:false'); // entered the field before the welcome
+  assert.equal(v.view({ now: 0.5 }).strength, 'full');
+  assert.equal(v.rebind(['none:false:false'], 1, 'none:false:false'), false);
+  assert.equal(v.view({ now: 1.1 }).show, 'hidden');
+  // A fresh adventure: the showing goes on, and the state is remembered.
+  const w = new LV4();
+  w.change(0, 'none:false:false');
+  assert.equal(w.rebind([], 1, 'none:false:false'), true);
+  assert.equal(w.view({ now: 2 }).strength, 'full');
+  assert.deepEqual(w.seenList(), ['none:false:false']);
+});

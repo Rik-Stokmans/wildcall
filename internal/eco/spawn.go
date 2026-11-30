@@ -264,7 +264,7 @@ func (s *Sim) buildMemory(b *bird, p *profile, c *cell) {
 	}
 	if nSong > 0 {
 		set(memSong, song[0].i)
-		b.mem[memSong] = s.topOf(b.mem[memSong])
+		b.mem[memSong] = s.topFor(p, b.mem[memSong])
 	}
 	if nRoost > 0 {
 		set(memRoost, roost[0].i)

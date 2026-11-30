@@ -44,7 +44,7 @@ func maraSpeaker() *speaker {
 			{id: "m_edith", title: "Tell me about Edith Harrow.", lines: maraEdith, minRep: 40},
 			{id: "m_margins", title: "What did Edith write in her margins?", lines: maraMargins, minRep: 100},
 			// The rest of the tutorial chain: reachable only through t_move.
-			{id: "t_welcome", hidden: true, lines: tutWelcome, follow: tutFollow("t_move", "Go on, then.")},
+			{id: "t_welcome", hidden: true, lines: tutWelcome, follow: tutWelcomeFollow, acts: setFlags("tutorial:intro")},
 			{id: "t_listen", hidden: true, lines: tutListen, follow: tutFollow("t_bino", "And the binoculars?"), acts: setFlags("tutorial:listen")},
 			{id: "t_bino", hidden: true, lines: tutBino, follow: tutFollow("t_journal", "And then?"), acts: setFlags("tutorial:binoculars")},
 			{id: "t_journal", hidden: true, lines: tutJournal, follow: tutJournalFollow, acts: setFlags("tutorial:journal", "tutorial:intro")},
@@ -56,10 +56,19 @@ func maraSpeaker() *speaker {
 			"tea_at_the_cabin":     {"You smell of the kettle. Good. Sit down a moment and tell me what went in it."},
 			"a_meal_from_the_wood": {"Three pots and a full stomach, by the look of you. Come on, then."},
 		},
+		// The tutorial's pitch carries the two things to do before walking: hold F, and
+		// follow the mark on the ring.
+		offer: map[string][]string{
+			TutorialQuest: {"Hold F to listen closely, and when it sings, follow its mark on the ring around your view."},
+		},
 		taken: map[string][]string{
+			"tea_at_the_cabin": {
+				"Good. Something worth picking grows not far from here: follow the mark on your compass, walk up to it and press E.",
+				"Three different plants, then the kettle in the cabin. Take your time.",
+			},
 			TutorialQuest: {
-				"Good. Here, take my recorder. It is older than you are and still works. Press 3 to bring it out, point it at the singer, click to start and click again to stop.",
-				"I shall not tell you what it is; that would spoil it. I hear it along the old woodland trail between here and the Woodland Entrance, low in the tangle beside the path. Go slowly, stop often, hold F, and press Q when its mark is on the ring to keep with that one voice. Come back when you know.",
+				"Good. Take my old recorder too: press 3, point it at the singer, click to start and click again to stop.",
+				"It sings along the old trail between here and the Woodland Entrance, low down, knee to head height. Come back to me when you know what it is.",
 			},
 		},
 		done: map[string][]string{
@@ -103,8 +112,21 @@ func tutFollow(id, text string) func(*dctx) []proto.DialogChoice {
 
 // tutJournalFollow ends the lessons: on the first run it leads into the quest.
 func tutJournalFollow(c *dctx) []proto.DialogChoice {
+	return offerSinger(c)
+}
+
+// tutWelcomeFollow leads from the greeting straight to the singer (no lessons first),
+// and offers the full lessons only as a second, optional choice.
+func tutWelcomeFollow(c *dctx) []proto.DialogChoice {
+	ch := offerSinger(c)
+	return append(ch, next("t_move", "Tell me the basics first."))
+}
+
+// offerSinger is the choice that leads to the tutorial quest's pitch while it is not
+// yet taken up.
+func offerSinger(c *dctx) []proto.DialogChoice {
 	if !started(c.status(TutorialQuest)) {
-		return []proto.DialogChoice{next(pfxOffer+TutorialQuest, "You said there was something you wanted looked into?")}
+		return []proto.DialogChoice{next(pfxOffer+TutorialQuest, "What is the singer?")}
 	}
 	return nil
 }
@@ -152,7 +174,8 @@ func maraHub(c *dctx) []string {
 	}
 	l = append(l, maraStanding(c.rep()))
 	if f.rare != nil {
-		l = append(l, fmt.Sprintf("And word reaches even me: \"%s\". I would have given a week's tea to have seen that.", f.rare.Title))
+		// [voices hook] no discovery title in the sentence, so it can be recorded once.
+		l = append(l, "And word of your rare find has reached even me. I would have given a week's tea to have seen that.")
 	}
 	return l
 }
@@ -168,11 +191,17 @@ func capitalFirst(s string) string {
 	return string(b)
 }
 
+// tutWelcome is the whole first conversation before the player walks (R4, friend test:
+// the old opening was about 18 lines with a "Go on" after every few, and the clock
+// ran through it). It says only who Mara is and what the singer is; the quest offer
+// adds how to listen and follow the ring, and the accept lines hand over the recorder
+// and say "come back to me". Every other lesson arrives as a one-line hint at the
+// moment it is needed (web/js/ui/hud/hints.js), and the full lessons stay available
+// from "Remind me how everything works."
 func tutWelcome(*dctx) []string {
 	return []string{
-		"Ah, the new naturalist. Come and stand on the porch with me a moment. I am Mara. I have walked this wood a good deal longer than you have been alive, and I do not intend to stop.",
-		"This is your cabin and the valley is yours to wander. Nobody will mark the birds on a map for you, and nothing here is a test. You cannot fail it. You can only learn it.",
-		"Let me give you the basics before you go out.",
+		"Ah, the new naturalist. I am Mara. I have walked this valley for forty years, and the cabin behind me is yours now.",
+		"Listen a moment. Something small is singing in the tangle along the old trail, far too loud for its size. I know what it is. I would rather you found out.",
 	}
 }
 
@@ -203,7 +232,7 @@ func tutBino(*dctx) []string {
 func tutJournal(c *dctx) []string {
 	l := []string{
 		"Everything lands in your journal. Press J. A voice you cannot put a name to still gets a page, labelled as an unknown bird, with whatever evidence you gathered, and you can come back and name it whenever you like.",
-		"L opens your quests and M the map. The map fills in as you walk, and it never marks a bird. That is not a limitation. That is the whole art of it. Click a place on the big map to drop a waypoint, and it shows on your compass.",
+		"L opens your quests and M the map. The map fills in as you walk. It shows where an errand says to look, never where a bird is: the bird you find yourself. Click a place on the big map to drop a waypoint, and it shows on your compass.",
 		"The little map in the corner turns with you, so what is ahead of you is always up. People are on it, and so is anything you have found.",
 	}
 	if !started(c.status(TutorialQuest)) {
@@ -269,11 +298,11 @@ func maraWhy(*dctx) []string {
 func maraSeed(c *dctx) []string {
 	if c.flag("gift:mara_seed") {
 		return []string{
-			"Seed eaters and ground feeders will come to a scatter of seed if you give them room. Press G to scatter it, step back, sit, and wait. They will not come while you are standing over it. I gave you my spare; Finn sells more.",
+			"Seed eaters and ground feeders will come to a scatter of seed if you give them room. Press G to scatter it at a meadow edge by day, walk about eight metres off, sit with X, and give it a minute. They will not come while you are standing over it. I gave you my spare; Finn sells more.",
 		}
 	}
 	return []string{
-		"Seed eaters and ground feeders will come to a scatter of seed if you give them room. Press G to scatter it, step back, sit, and wait. They will not come while you are standing over it.",
+		"Seed eaters and ground feeders will come to a scatter of seed if you give them room. Press G to scatter it at a meadow edge by day, walk about eight metres off, sit with X, and give it a minute. They will not come while you are standing over it.",
 		"Here, a handful of mine. Do not expect owls.",
 	}
 }

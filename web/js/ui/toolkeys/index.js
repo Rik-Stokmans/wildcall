@@ -18,6 +18,11 @@ const REC_PANEL_BOTTOM = 150;   // css/tools.css .tool-rec bottom
 const REC_PANEL_GUESS = 120;   // its usual height, until it can be measured
 const GAP = 12;
 
+// [R4] The states whose legend has been shown in full, per adventure (ctx.store.adventure,
+// docs/contract.md 17.3): after a reload or Continue the legend stays at rest; a new
+// adventure starts fresh.
+export const SEEN_KEY = 'wildcall.toolkeys.seen.v1';
+
 const carries = (profile, item) => !!profile?.inventory?.some((s) => s && s.item === item && (s.qty ?? 1) > 0);
 
 let st = null;
@@ -40,6 +45,20 @@ export default {
     };
 
     const now = () => ctx.time;
+    const loadSeen = () => { try { vis.restore(ctx.store?.adventure?.get?.(SEEN_KEY, [])); } catch { vis.restore([]); } };
+    const saveSeen = () => { try { ctx.store?.adventure?.set?.(SEEN_KEY, vis.seenList()); } catch { /* memory only */ } };
+    const change = (key) => {
+      const before = vis.seen.size;
+      vis.change(now(), key);
+      if (vis.seen.size !== before) saveSeen();
+    };
+    if (ctx.store?.adventureId) loadSeen();
+    bus.on('store:adventure', () => {
+      let list = [];
+      try { list = ctx.store?.adventure?.get?.(SEEN_KEY, []); } catch { list = []; }
+      if (vis.rebind(list, now(), st.toolSig)) saveSeen();
+      render();
+    });
 
     function refreshContent() {
       const p = state.profile;
@@ -80,7 +99,7 @@ export default {
       const sig = `${active}:${raised}:${recording}`;
       st.tool = active; st.raised = raised; st.recording = recording;
       const changed = sig !== st.toolSig;
-      if (changed) { st.toolSig = sig; vis.change(now(), sig); }
+      if (changed) { st.toolSig = sig; change(sig); }
       refreshContent();
       if (changed) place();
       render();
@@ -104,11 +123,12 @@ export default {
     bus.on('profile', () => { refreshContent(); });
     bus.on('focus', ({ on }) => { st.focus = !!on; render(); });
     bus.on('mode', ({ mode, prev }) => {
-      // Stepping into the field from the title screen counts as a fresh start.
-      if (mode === 'play' && (prev === 'mainmenu' || prev === 'boot')) { vis.reset(); vis.change(now(), st.toolSig); }
+      // Stepping into the field from the title screen shows the legend only for a state
+      // this adventure has not seen in full yet (the memory is per adventure).
+      if (mode === 'play' && (prev === 'mainmenu' || prev === 'boot')) change(st.toolSig);
       render();
     });
-    bus.on('game:start', () => { vis.reset(); vis.change(now(), st.toolSig); render(); });
+    bus.on('game:start', () => { change(st.toolSig); render(); });
     bus.on('settings', ({ key }) => { if (key === 'hints') render(); });
     bus.on('resize', () => { if (st.tool === 'recorder') { st.recBottom = null; place(); } });
     const use = () => { if (st.tool !== 'none') vis.used(now()); };

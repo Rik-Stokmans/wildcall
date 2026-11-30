@@ -100,7 +100,7 @@ func TestSaveNoticeWhenSaveUnreadable(t *testing.T) {
 
 func TestLureMessageCarriesRadiusAndLife(t *testing.T) {
 	l := lure{id: 3, kind: "seed", ttl: 420}
-	if m := l.msg(true); m.Radius != lureRadius || m.Life != 420 || !m.Active {
+	if m := l.msg(true); m.Radius != seedRadius || m.Life != 420 || !m.Active { // [R1] seed draws from seedRadius
 		t.Errorf("active seed: %+v", m)
 	}
 	if m := l.msg(false); m.Life != 0 || m.Active {

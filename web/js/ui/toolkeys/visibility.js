@@ -47,6 +47,26 @@ export class LegendVisibility {
 
   reset() { this.seen.clear(); }
 
+  /** [R4] The states already shown in full, for the per-adventure memory. */
+  seenList() { return [...this.seen]; }
+  /** [R4] Restore that memory (a reload or Continue must not show the legend again). */
+  restore(list) { this.seen = new Set(Array.isArray(list) ? list.filter((k) => typeof k === 'string') : []); }
+  /**
+   * [R4] The adventure's memory arrives after the field is entered (the store binds on
+   * the server's welcome), so the current state may already be showing in full. Restore
+   * `list`; a state this adventure has seen goes to rest at once, and a state shown in
+   * full before the memory arrived is kept as seen. Returns true when the memory grew
+   * (the caller saves it).
+   */
+  rebind(list, now, key = '') {
+    const shownBefore = !!key && this.seen.has(key);
+    this.restore(list);
+    if (!key) return false;
+    if (this.seen.has(key)) { this.fullUntil = Math.min(this.fullUntil, now); return false; }
+    if (shownBefore) { this.seen.add(key); return true; }
+    return false;
+  }
+
   used(now) {
     this.lastUse = now;
     this.unsureShown = true;   // they know what to do with it

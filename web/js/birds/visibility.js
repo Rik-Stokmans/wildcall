@@ -5,8 +5,8 @@
 // away, nothing names it.
 //
 //   * exaggeration — the world is stylised, so are its birds: every bird is drawn larger
-//     than life, more so the smaller it appears on screen (apparent size, so binocular
-//     magnification never double-exaggerates). Large birds barely change.
+//     than life, more so the smaller it looks to the naked eye; an optic then magnifies
+//     that drawn bird by its full power ([R3] round 8). Large birds barely change.
 //   * plumageLift — slightly lighter, richer plumage values so birds separate from dark
 //     foliage while species colours stay recognisable.
 //   * outlineStyle — strength and width of the soft cream edge (setting birdOutline):
@@ -34,23 +34,51 @@ export function apparentPx(length, dist, fovDeg) {
   return length / Math.max(dist, 0.05) / refPixelAngle(fovDeg);
 }
 
-/** Exaggeration close up / far away, and the apparent sizes (true length in px at 720p) between which it ramps. */
-export const EXAG = Object.freeze({ near: 1.35, far: 2.3, pxNear: 15, pxFar: 2.3, smallLen: 0.2, bigLen: 0.75, bigKeep: 0.12 });
+/**
+ * Exaggeration close up / far away, and the apparent sizes (true length in px at 720p,
+ * with the naked eye) between which it ramps. `optic` is the share of an optic's
+ * magnification that counts as "already big" (0 = none: zooming in is rewarded in full).
+ * [R3] Round 8 (a friend: "the bird would be bigger than a few pixels at 8 m and 3x
+ * zoom"): the ramp is wider and reaches 2.8x, and it follows the naked-eye size, so the
+ * glass magnifies the drawn bird by its full power — a wren at 8 m through 3x is drawn
+ * ~40 px long at 720p, at 20 m through 4x ~30 px.
+ */
+export const EXAG = Object.freeze({ near: 1.35, far: 2.8, pxNear: 20, pxFar: 3, smallLen: 0.2, bigLen: 0.75, bigKeep: 0.12, optic: 0 });
+
+/** [R3] Debug / paired before-after audits: { legacy: true } restores the pre-round-8 curve (by apparent size through the glass, 1.35-2.3x). */
+export const EXAG_DEBUG = { legacy: false };
+const LEGACY = Object.freeze({ near: 1.35, far: 2.3, pxNear: 15, pxFar: 2.3 });
+
+/** [R3] The naked-eye vertical FOV (settings.fov), set by the birds module every frame. */
+let nakedFov = 70;
+/** Set the naked-eye vertical FOV (deg) the exaggeration measures apparent size with. */
+export function setNakedFov(fovDeg) {
+  if (Number.isFinite(fovDeg) && fovDeg > 1) nakedFov = fovDeg;
+}
+/** Magnification of a view of `fovDeg` over the naked eye (≥ 1). */
+export function opticZoom(fovDeg, naked = nakedFov) {
+  const z = Math.tan(((naked > 1 ? naked : 70) * Math.PI) / 360) / Math.tan(((fovDeg > 0.1 ? fovDeg : naked) * Math.PI) / 360);
+  return Number.isFinite(z) && z > 1 ? z : 1;
+}
 
 /**
  * How much larger than life a bird is drawn. Smoothly 1.35× when it already looks big
- * (a robin within ~5 m with the naked eye, or far off through binoculars) rising to
- * 2.3× when it looks tiny (a robin beyond ~30 m). Birds longer than ~20 cm get
- * progressively less; a heron or a buzzard is drawn nearly true to size.
+ * to the naked eye (a robin within ~5 m) rising to 2.8× when it looks tiny (a robin
+ * beyond ~35 m). Through an optic the same bird is drawn the same size in the world, so
+ * the glass enlarges it by its full magnification: zooming in is always rewarded. Birds
+ * longer than ~20 cm get progressively less; a heron or a buzzard is drawn nearly true
+ * to size.
  * @param {number} length true body length (m)
  * @param {number} dist   distance from the camera (m)
  * @param {number} fovDeg current vertical FOV (narrow through optics)
+ * @param {number} [naked] naked-eye vertical FOV (default: setNakedFov's, 70)
  */
-export function exaggeration(length, dist, fovDeg) {
-  const p = apparentPx(length, dist, fovDeg);
+export function exaggeration(length, dist, fovDeg, naked = nakedFov) {
+  const X = EXAG_DEBUG.legacy ? LEGACY : EXAG;
+  const p = apparentPx(length, dist, fovDeg) / (EXAG_DEBUG.legacy ? 1 : Math.pow(opticZoom(fovDeg, naked), 1 - EXAG.optic));
   // Ramp on a log scale of apparent size: halving the size always adds the same amount.
-  const t = smooth(Math.log(EXAG.pxNear), Math.log(EXAG.pxFar), Math.log(Math.max(p, 1e-3)));
-  const e = EXAG.near + (EXAG.far - EXAG.near) * t;
+  const t = smooth(Math.log(X.pxNear), Math.log(X.pxFar), Math.log(Math.max(p, 1e-3)));
+  const e = X.near + (X.far - X.near) * t;
   const small = 1 - smooth(EXAG.smallLen, EXAG.bigLen, length);
   return 1 + (e - 1) * (EXAG.bigKeep + (1 - EXAG.bigKeep) * small);
 }

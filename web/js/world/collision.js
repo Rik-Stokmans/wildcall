@@ -149,7 +149,13 @@ export class Collision {
   addBlocker(b) {
     const x = +b?.x, z = +b?.z, r = +b?.r;
     if (!Number.isFinite(x + z + r) || r <= 0) return () => {};
-    return this.blockers.add(x, z, r, null);
+    // [R5] optional height band: {y0, y1} relative to baseOf() (default 0); the circle
+    // then stops only a position whose y (the feet) lies inside the band
+    let band = null;
+    const y0 = Number.isNaN(+b.y0) ? -Infinity : +(b.y0 ?? -Infinity);
+    const y1 = Number.isNaN(+b.y1) ? Infinity : +(b.y1 ?? Infinity);
+    if (y0 > -Infinity || y1 < Infinity) band = { y0, y1, baseOf: typeof b.baseOf === 'function' ? b.baseOf : null };
+    return this.blockers.add(x, z, r, band);
   }
 
   /**
@@ -215,6 +221,7 @@ export class Collision {
             if (!list) continue;
             for (let i = 0; i < list.length; i++) {
               const b = list[i];
+              if (b.payload && !inBand(b.payload, pos.y)) continue;
               if (pushOut(pos, b.x, b.z, b.r + radius)) moved = true;
             }
           }
@@ -346,6 +353,14 @@ export class Collision {
     }
     return 1 - open;
   }
+}
+
+/** [R5] Whether a height y lies in a blocker's band (an unknown y always does). */
+function inBand(band, y) {
+  if (!Number.isFinite(y)) return true;
+  let base = 0;
+  if (band.baseOf) { const v = +band.baseOf(); if (Number.isFinite(v)) base = v; }
+  return y >= base + band.y0 && y <= base + band.y1;
 }
 
 /** Moves pos to distance `min` from (cx, cz) if it is closer. Returns whether it moved. */

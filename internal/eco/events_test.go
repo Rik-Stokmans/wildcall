@@ -274,6 +274,7 @@ func passRun(t *testing.T, seed int64) passLog {
 			if e.Kind == core.EvFlush {
 				lg.flushedObserver = true
 			}
+
 			lg.trace = append(lg.trace, fmt.Sprintf("%d %d %d %.2f", e.Kind, e.Bird, e.Call, e.Pos.X))
 		}
 		id, active := s.PredatorPass()
@@ -307,6 +308,46 @@ func passRun(t *testing.T, seed int64) passLog {
 		}
 	}
 	return lg
+}
+
+// [R1] A raptor calling on its pass is heard where it is: the call is given after
+// the pass has moved it this tick, not from where it was a tick before. (Its call
+// rate is raised for the test so that every pass is heard.)
+func TestRaptorPassCallsWhereItIs(t *testing.T) {
+	calls := 0
+	for seed := int64(1); seed <= 4; seed++ {
+		s, _ := newTestSim(seed, nil)
+		env := envAt(1, 10)
+		obs := observerAt(woodPos)
+		obs.Still, obs.Move = 100, "still"
+		s.Step(0.1, env, obs)
+		s.passCD = 0.05
+		for i := 0; i < 1200; i++ {
+			if id, active := s.PredatorPass(); active {
+				if r := s.find(id); r != nil {
+					s.rate[r.sp] = 5
+					r.callCD, r.quiet = 0, 0
+				}
+			}
+			for _, e := range s.Step(0.1, env, obs) {
+				if e.Kind != core.EvCall || s.pass.id == 0 || e.Bird != s.pass.id {
+					continue
+				}
+				r := s.find(e.Bird)
+				if r == nil {
+					continue
+				}
+				calls++
+				if d := e.Pos.Dist(r.pos); d > 0.01 {
+					t.Fatalf("seed %d: a raptor call reported %.2f m from the raptor", seed, d)
+				}
+			}
+		}
+	}
+	t.Logf("%d raptor calls checked", calls)
+	if calls == 0 {
+		t.Fatal("no raptor called on its pass: nothing was checked")
+	}
 }
 
 func TestPredatorPassSendsSmallBirdsIntoCover(t *testing.T) {

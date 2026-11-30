@@ -453,8 +453,8 @@ func matches(o *proto.ObjectiveDef, ev Event) bool {
 	}
 	for k, want := range o.Params {
 		switch k {
-		case ParamDistinct:
-			// Not a filter: handled when counting.
+		case ParamDistinct, ParamUnmarked:
+			// Not filters: distinct is handled when counting, unmarked is for the map.
 		case ParamMinStars:
 			min, err := strconv.Atoi(want)
 			got, err2 := strconv.Atoi(ev.Params[paramStars])
@@ -555,7 +555,7 @@ func (t *Tracker) evidenced(o *proto.ObjectiveDef, p *proto.Profile) (int, []str
 	}
 	only := func(allowed ...string) bool {
 		for k := range o.Params {
-			if k != ParamDistinct && !oneOf(k, allowed...) {
+			if k != ParamDistinct && k != ParamUnmarked && !oneOf(k, allowed...) {
 				return false
 			}
 		}

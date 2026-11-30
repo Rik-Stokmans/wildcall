@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/Rik-Stokmans/wildcall/internal/content"
-	"github.com/Rik-Stokmans/wildcall/internal/core"
 	"github.com/Rik-Stokmans/wildcall/internal/field"
 	"github.com/Rik-Stokmans/wildcall/internal/narrator"
 	"github.com/Rik-Stokmans/wildcall/internal/progress"
@@ -65,6 +64,10 @@ func (s *Session) msgBuy(d []byte) {
 	}
 	if !s.nearShop() {
 		s.fail("Finn's stall is at the Woodland Entrance.")
+		return
+	}
+	if m.Wear { // [R6 hook] buy and wear in one step (interact.go msgBuyWear)
+		s.msgBuyWear(m)
 		return
 	}
 	s.settleLedger()
@@ -201,9 +204,15 @@ func (s *Session) msgUse(d []byte) {
 		}
 		return
 	}
-	if def, ok := progress.Item(m.Item); ok && def.Use == progress.UseSeed && !s.havePose {
-		s.fail("Find somewhere to scatter it first.")
-		return
+	if def, ok := progress.Item(m.Item); ok && def.Use == progress.UseSeed {
+		if !s.havePose {
+			s.fail("Find somewhere to scatter it first.")
+			return
+		}
+		if progress.Carried(s.p, m.Item) > 0 {
+			s.scatterSeed(m.Item) // [R1] looks first; the bag is kept when nothing can come (seed.go)
+			return
+		}
 	}
 	use, err := progress.UseItem(s.p, m.Item)
 	if err != nil {
@@ -213,25 +222,8 @@ func (s *Session) msgUse(d []byte) {
 	switch use {
 	case progress.UseFilm:
 		s.toast("item", "Film loaded", itoa(progress.FilmLeft(s.p))+" frames left", 0, "camera")
-	case progress.UseSeed:
-		pos := s.feet.Add(core.HeadingDir(s.pose.Yaw).Scale(2))
-		pos.Y = s.world.HeightAt(pos.X, pos.Z)
-		if pos.Y < 0 {
-			pos = s.feet
-		}
-		s.addLure(pos, "seed", 600, false)
-		s.toast("item", "Seed scattered", seedToastText(s.sim.LureTakers(pos, lureRadius)), 0, "seed")
 	}
 	s.changed()
-}
-
-// seedToastText says who scattered seed will bring (phase 3): only seed-eaters within
-// the lure's reach come, so the player is told when there are none nearby.
-func seedToastText(takers int) string {
-	if takers <= 0 {
-		return "No seed-eaters close by: try where woodland meets open ground."
-	}
-	return "Finches, tits and other seed-eaters nearby will come in a minute or two. Back away and wait."
 }
 
 func (s *Session) msgSkill(d []byte) {

@@ -44,16 +44,23 @@ export function renderCharacter(ctx, st) {
     button('Ledger', { small: true, variant: 'ghost', onClick: () => st.goTab('credits') }));
 
   const factions = [...new Set([...L.FACTION_ORDER, ...Object.keys(p.rep || {})])];
+  // [R6] Two things, two looks: the faction's reputation is a number on a bar (what
+  // rewards say: "+15 Field Naturalists"); the standing with its person is a word on a
+  // small name chip ("Mara: Acquaintance"), which follows the reputation's tiers.
   const repCard = el('div', { class: 'menu-card' },
-    el('h3', { class: 'menu-h3' }, icon('reputation', 16), 'Reputation'),
+    el('h3', { class: 'menu-h3' }, icon('reputation', 16), 'Reputation and standing'),
     el('div', { class: 'menu-rep' }, factions.map((f) => {
       const v = p.rep?.[f] || 0;
       const out = L.repOutlook(f, v, state.quests, state.items);
+      const sd = L.standingOf(f, v, state.npcs);
       return el('div', { class: 'menu-rep-item' },
-        el('div', { class: 'menu-rep-row' },
+        el('div', { class: 'menu-rep-row', title: `${L.FACTION_NAMES[f] || label(f)} reputation: quests and deeds for them add to it` },
           el('span', L.FACTION_NAMES[f] || label(f)),
           progressBar(v, Math.max(100, Math.ceil(v / 50) * 50), { height: 8 }),
           el('b', String(v))),
+        el('div', { class: 'menu-standing', title: sd.person ? `Your standing with ${sd.person}. ${sd.hint}.` : sd.hint },
+          icon('npc', 13), el('span', { class: 'menu-standing-word' }, sd.text),
+          sd.next ? el('span', { class: 'menu-faint' }, `${sd.next} at ${sd.nextMin}`) : null),
         out.line ? el('div', { class: 'menu-rep-next' }, out.line) : null);
     })));
 

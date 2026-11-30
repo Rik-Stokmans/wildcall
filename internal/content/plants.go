@@ -44,7 +44,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "Eaten raw, or cooked into bars, tarts and jam. A favourite of thrushes and blackbirds as well.",
 			Caution: "Pick above knee height and away from the path. Leave the red ones: they are not ripe, and they are not wasted either.",
 			Yields:  []proto.PlantYield{yield("blackberry", 1, 3, summer, autumn)},
-			Regrow:  4, Regions: []int{r.green, r.amber, r.coast}, Habitat: "Woodland edges and sunny clearings", Icon: "seed",
+			Regrow:  4, Regions: []int{r.green, r.amber, r.coast}, Habitat: "Woodland edges and sunny clearings", Icon: "berry",
 		},
 		{
 			ID: "wild_strawberry", Veg: int(core.VegStrawberry), Name: "Wild Strawberry", Sci: "Fragaria vesca",
@@ -52,7 +52,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "Best eaten the moment they are picked: the flavour is a good deal more than a shop strawberry's. They are small, so a handful is a find.",
 			Caution: "Do not confuse with the barren strawberry (Potentilla sterilis) whose fruit is dry and never red; wild strawberries come away easily and smell sweet.",
 			Yields:  []proto.PlantYield{yield("wild_strawberry", 1, 2, summer)},
-			Regrow:  3, Regions: []int{r.green, r.amber}, Habitat: "Sunny clearings and woodland banks", Icon: "seed",
+			Regrow:  3, Regions: []int{r.green, r.amber}, Habitat: "Sunny clearings and woodland banks", Icon: "berry",
 		},
 		{
 			ID: "bilberry", Veg: int(core.VegBilberry), Name: "Bilberry", Sci: "Vaccinium myrtillus",
@@ -60,7 +60,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "Raw, or baked into a tart. Bilberries are the berry foragers remember: more flavour than a blueberry and a darker stain.",
 			Caution: "Pick berries singly; do not strip the shrub. It is slow to recover from rough handling and its fruit feeds grouse and many small birds.",
 			Yields:  []proto.PlantYield{yield("bilberry", 1, 3, summer, autumn)},
-			Regrow:  5, Regions: []int{r.green, r.amber, r.wind, r.frost}, Habitat: "Pine woods and heather heath", Icon: "seed",
+			Regrow:  5, Regions: []int{r.green, r.amber, r.wind, r.frost}, Habitat: "Pine woods and heather heath", Icon: "berry",
 		},
 		{
 			ID: "elder", Veg: int(core.VegElder), Name: "Elder", Sci: "Sambucus nigra",
@@ -68,7 +68,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "Flowers make cordial; berries, well cooked, make syrup. Both are traditional, and the berries are a heavy autumn crop for birds, too.",
 			Caution: "Only the flowers and cooked berries are safe. Raw berries, leaves, bark and stalks upset the stomach, and the stalks should be left behind.",
 			Yields:  []proto.PlantYield{yield("elderflower", 1, 3, spring), yield("elderberry", 1, 3, autumn)},
-			Regrow:  5, Regions: []int{r.green, r.marsh, r.amber}, Habitat: "Hedgerows, woodland edges and damp scrub", Icon: "tree",
+			Regrow:  5, Regions: []int{r.green, r.marsh, r.amber}, Habitat: "Hedgerows, woodland edges and damp scrub", Icon: "flower",
 		},
 		{
 			ID: "dog_rose", Veg: int(core.VegDogRose), Name: "Dog Rose", Sci: "Rosa canina",
@@ -76,7 +76,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "Rosehip syrup: famously rich in vitamin C. The hips ripen when the first frosts come, and a frost makes them sweeter.",
 			Caution: "Never eat the hairy seeds inside; they irritate the mouth and gut. Syrup must be strained through fine cloth. Leave plenty of hips for the thrushes and waxwings.",
 			Yields:  []proto.PlantYield{yield("rosehip", 1, 3, autumn, winter)},
-			Regrow:  6, Regions: []int{r.green, r.coast, r.amber}, Habitat: "Hedgerows and woodland edges", Icon: "seed",
+			Regrow:  6, Regions: []int{r.green, r.coast, r.amber}, Habitat: "Hedgerows and woodland edges", Icon: "berry",
 		},
 		{
 			ID: "hazel", Veg: int(core.VegHazel), Name: "Hazel", Sci: "Corylus avellana",
@@ -84,7 +84,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "Hazelnuts are good raw, better toasted, and keep for months. They are also what squirrels, jays and nuthatches are living on.",
 			Caution: "Take only a few from each shrub and leave the rest for the wildlife. A nut with a tiny round hole has a grub in it: leave it.",
 			Yields:  []proto.PlantYield{yield("hazelnut", 1, 3, autumn)},
-			Regrow:  6, Regions: []int{r.green, r.amber}, Habitat: "Understorey of deciduous woodland", Icon: "tree",
+			Regrow:  6, Regions: []int{r.green, r.amber}, Habitat: "Understorey of deciduous woodland", Icon: "nut",
 		},
 		{
 			ID: "sweet_chestnut", Veg: int(core.VegChestnut), Name: "Sweet Chestnut", Sci: "Castanea sativa",
@@ -92,7 +92,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "Roast them: score the shell with a knife first, or they burst. They are floury and sweet, and a well-known street food.",
 			Caution: "Not a horse chestnut (conker). Sweet chestnut leaves are long and toothed, and the case has fine spines all over; a conker's case has a few stubby ones and the nut is round and bitter.",
 			Yields:  []proto.PlantYield{yield("chestnut", 2, 3, autumn)},
-			Regrow:  7, Regions: []int{r.amber}, Habitat: "Mature autumn forest", Icon: "tree",
+			Regrow:  7, Regions: []int{r.amber}, Habitat: "Mature autumn forest", Icon: "nut",
 		},
 		{
 			ID: "nettle", Veg: int(core.VegNettle), Name: "Stinging Nettle", Sci: "Urtica dioica",
@@ -124,7 +124,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "The flower heads, dried or fresh, make a gentle, calming tea.",
 			Caution: "Check that the centre is hollow when you cut it in half: stinking mayweed looks similar but smells foul, and the cone is solid.",
 			Yields:  []proto.PlantYield{yield("chamomile", 2, 3, summer)},
-			Regrow:  4, Regions: []int{r.green, r.amber, r.coast}, Habitat: "Open meadows and field edges", Icon: "leaf",
+			Regrow:  4, Regions: []int{r.green, r.amber, r.coast}, Habitat: "Open meadows and field edges", Icon: "flower",
 		},
 		{
 			ID: "young_pine", Veg: int(core.VegYoungPine), Name: "Young Pine", Sci: "Pinus sylvestris",
@@ -140,7 +140,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "A delicate, peppery mushroom, good in a broth or fried gently in butter.",
 			Caution: "Only pick what you can identify with certainty. The false chanterelle and the poisonous jack-o'-lantern have true, sharp gills instead of blunt ridges, and look similar at a distance. If in doubt, leave it.",
 			Yields:  []proto.PlantYield{yield("chanterelle", 1, 2, summer, autumn)},
-			Regrow:  6, Regions: []int{r.green, r.amber}, Habitat: "Mossy deciduous woodland", Icon: "egg",
+			Regrow:  6, Regions: []int{r.green, r.amber}, Habitat: "Mossy deciduous woodland", Icon: "mushroom",
 		},
 		{
 			ID: "penny_bun", Veg: int(core.VegPorcini), Name: "Penny Bun", Sci: "Boletus edulis",
@@ -148,7 +148,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "Meaty and nutty, and the best mushroom in a stew or broth.",
 			Caution: "Only pick what you can identify with certainty. The bitter bolete (Tylopilus felleus) looks similar but has pink pores and a bitter taste that ruins a dish; the devil's bolete is poisonous when raw. If the pores are red or the flesh turns blue, leave it.",
 			Yields:  []proto.PlantYield{yield("penny_bun", 1, 2, autumn)},
-			Regrow:  7, Regions: []int{r.green, r.amber}, Habitat: "Mossy woodland under oak, beech and birch", Icon: "egg",
+			Regrow:  7, Regions: []int{r.green, r.amber}, Habitat: "Mossy woodland under oak, beech and birch", Icon: "mushroom",
 		},
 		{
 			ID: "sea_buckthorn", Veg: int(core.VegSeaBuckthorn), Name: "Sea Buckthorn", Sci: "Hippophae rhamnoides",
@@ -156,7 +156,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "A very sour, vitamin-rich berry, usually sweetened with honey and made into juice.",
 			Caution: "The thorns are sharp: pick gently and pull the berries off one by one rather than breaking branches. It is a vital food for winter thrushes and waxwings.",
 			Yields:  []proto.PlantYield{yield("sea_buckthorn", 1, 3, autumn, winter)},
-			Regrow:  7, Regions: []int{r.coast}, Habitat: "Coastal dunes and cliff tops", Icon: "seed",
+			Regrow:  7, Regions: []int{r.coast}, Habitat: "Coastal dunes and cliff tops", Icon: "berry",
 		},
 		{
 			ID: "samphire", Veg: int(core.VegSamphire), Name: "Marsh Samphire", Sci: "Salicornia europaea",
@@ -172,7 +172,7 @@ func Plants() []proto.PlantDef {
 			Uses:    "A rare and tart northern berry, treasured in Scandinavia, eaten fresh or kept as a preserve.",
 			Caution: "Cloudberries ripen slowly and sit alone on the stem: pick only fully amber ones. The bogs they grow in are soft: stay on the firm ground between the hummocks.",
 			Yields:  []proto.PlantYield{yield("cloudberry", 1, 2, summer)},
-			Regrow:  8, Regions: []int{r.frost}, Habitat: "Wet, mossy bogs in the north", Icon: "seed",
+			Regrow:  8, Regions: []int{r.frost}, Habitat: "Wet, mossy bogs in the north", Icon: "berry",
 		},
 		{
 			ID: "wild_thyme", Veg: int(core.VegWildThyme), Name: "Wild Thyme", Sci: "Thymus polytrichus",

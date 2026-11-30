@@ -35,7 +35,7 @@ var (
 
 var knownParams = []string{
 	ParamBehavior, ParamMinStars, ParamMethod, ParamRegion, ParamHabitat, ParamRarity,
-	ParamPhase, ParamDistinct, ParamSpecies, ParamWhat, ParamSlot, ParamNear,
+	ParamPhase, ParamDistinct, ParamSpecies, ParamWhat, ParamSlot, ParamNear, ParamUnmarked,
 }
 
 var slotKeys = []string{"drink", "meal", "snack"}
@@ -381,6 +381,10 @@ func validateObjective(ob proto.ObjectiveDef, species, pois, collectibles, npcs,
 			case ParamNear:
 				if one != "true" || ob.Kind != KindHear {
 					add("near must be \"true\" on a hear objective")
+				}
+			case ParamUnmarked:
+				if one != "true" || ob.Kind != KindDiscover || strings.HasPrefix(ob.Target, TargetKind) || ob.Target == "" || ob.Target == TargetAny {
+					add("unmarked must be \"true\" on a discover objective that names one place")
 				}
 			}
 		}

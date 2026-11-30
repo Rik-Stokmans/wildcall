@@ -9,15 +9,22 @@
 import { headingTo, stripOffset } from './compass.js';
 
 /**
+ * [R4] Quests whose area marks a plant to pick rather than a place to listen (mirrors
+ * internal/content ForageGuideQuest): Tea at the Cabin hands the first forage over.
+ */
+export const FORAGE_AREA_QUESTS = new Set(['tea_at_the_cabin']);
+
+/**
  * The search area to show: the tracked active quest's area, else the first active quest
- * with one. Returns null or { questId, name, x, z, radius }.
+ * with one. Returns null or { questId, name, x, z, radius, kind } (kind 'forage' for a
+ * plant to pick, else 'search').
  */
 export function questSearchArea(profile) {
   let any = null;
   for (const [id, qs] of Object.entries(profile?.quests || {})) {
     const a = qs?.area;
     if (!a || qs.status !== 'active' || !Number.isFinite(a.x) || !Number.isFinite(a.z)) continue;
-    const out = { questId: id, name: a.name || '', x: a.x, z: a.z, radius: Math.max(0, a.radius || 0) };
+    const out = { questId: id, name: a.name || '', x: a.x, z: a.z, radius: Math.max(0, a.radius || 0), kind: FORAGE_AREA_QUESTS.has(id) ? 'forage' : 'search' };
     if (qs.tracked) return out;
     if (!any) any = out;
   }
@@ -43,9 +50,13 @@ export function areaOnStrip(area, px, pz, yaw, halfSpan) {
   return { offset: offset == null ? null : Math.max(-1, Math.min(1, offset * (halfSpan + half) / halfSpan)), width, dist, inside: false };
 }
 
-/** The tracker line: "Search the low bushes beside the old trail". */
+/**
+ * The tracker line: "Search the low bushes beside the old trail"; for a plant to pick
+ * (kind 'forage'): "Pick from the elder by the cabin (E beside it)".
+ */
 export function areaLine(area, inside) {
   if (!area?.name) return '';
+  if (area.kind === 'forage') return inside ? `You are at ${area.name}: press E beside it to pick` : `Pick from ${area.name} (E beside it)`;
   return inside ? `You are at ${area.name}: listen, then look low` : `Search ${area.name}`;
 }
 

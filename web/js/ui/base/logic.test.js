@@ -45,7 +45,7 @@ test('purchaseCheck: buyable, rank, rep, credits, owned, capacity', () => {
   p = baseProfile(); p.rep = { outfitters: 5, rangers: 50, naturalists: 40 };
   r = L.purchaseCheck(items.explorer_binoculars, p, stats);
   assert.deepEqual(r.issues.map((i) => i.code), ['rep']);
-  assert.equal(r.requirements.find((q) => q.code === 'rep').text, "Finn's trust 5/20");
+  assert.equal(r.requirements.find((q) => q.code === 'rep').text, "Reputation with Finn's Outfitters: 5 of 20");
   assert.equal(r.requirements.find((q) => q.code === 'rep').met, false);
 
   p = baseProfile(); p.credits = 80;
@@ -488,4 +488,42 @@ test('quantity: supplies only, limited by credits and pack room', () => {
 
 test('the clothing slot reads Nothing worn when empty', () => {
   assert.equal(L.SLOT_INFO.clothing.empty, 'Nothing worn');
+});
+
+/* ------------------------------------------------------------------ [R6] buy and wear */
+
+test('[R6] buy and wear: the old pair goes into the pack, or to storage when it is full', () => {
+  const items = {
+    ...packItems,
+    basic_binoculars: { id: 'basic_binoculars', name: 'Basic Binoculars', kind: 'equipment', slot: 'optics', w: 2, h: 2, mods: {} },
+    explorer_binoculars: { id: 'explorer_binoculars', name: 'Explorer Binoculars', kind: 'equipment', slot: 'optics', price: 180, w: 2, h: 2, mods: {} },
+  };
+  const roomy = { credits: 1000, rank: 3, rep: {}, equipped: { backpack: 'canvas_satchel', optics: 'basic_binoculars' }, storage: [], upgrades: {}, inventory: [] };
+  const r = L.purchaseCheck(items.explorer_binoculars, roomy, satchelStats, [], items);
+  assert.equal(r.canWear, true);
+  assert.equal(r.wear.old, 'pack');
+  assert.equal(L.wearOutcomeText(r.wear), 'Your Basic Binoculars will go into your pack.');
+  // a full pack: a plain buy is refused, but wearing needs no room; the old pair is stored
+  const full = { ...fullSatchel(), equipped: { backpack: 'canvas_satchel', optics: 'basic_binoculars' } };
+  const f = L.purchaseCheck(items.explorer_binoculars, full, satchelStats, [], items);
+  assert.equal(f.canBuy, false);
+  assert.equal(f.canWear, true);
+  assert.equal(f.wear.old, 'storage');
+  assert.equal(L.wearOutcomeText(f.wear), 'No room in your pack: your Basic Binoculars will go to cabin storage.');
+  // not enough credits blocks both
+  const poor = { ...roomy, credits: 5 };
+  assert.equal(L.purchaseCheck(items.explorer_binoculars, poor, satchelStats, [], items).canWear, false);
+  // supplies and gadgets are not worn
+  assert.equal(L.wearOutcome(items.headphones, roomy, satchelStats, items), null);
+  // a bigger pack takes the satchel along
+  assert.equal(L.wearOutcome(items.explorer_pack, fullSatchel(), satchelStats, items).old, 'pack');
+});
+
+test('[R6] the Research Desk offers Identify only on what the engine will judge', () => {
+  assert.equal(L.identifyGate({ evidence: {} }).ok, false);
+  assert.match(L.identifyGate({ evidence: {} }).reason, /No clues yet/);
+  const one = L.identifyGate({ evidence: { pitch: 'very high', habitat: '' } });
+  assert.equal(one.ok, false); // an empty clue does not count, as in field.EvidenceCount
+  assert.match(one.reason, /One clue so far/);
+  assert.deepEqual(L.identifyGate({ evidence: { pitch: 'very high', pattern: 'trill' } }), { ok: true, reason: '' });
 });

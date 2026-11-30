@@ -90,6 +90,8 @@ func (s *Sim) predTick(dt float32) {
 	b.yaw = heading(dx, dz)
 	b.speed = p.speed
 	b.act = core.ActFlying
+	s.gridUpdate(b, ps.slot) // Near finds it where it is now
+	s.voiceTick(b, p, dt)    // after the move, so the call is reported where it is now
 	if ps.scan -= dt; ps.scan <= 0 {
 		ps.scan = passScan
 		s.alarmBelow(b)

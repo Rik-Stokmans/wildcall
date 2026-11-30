@@ -331,12 +331,75 @@ export function towerLayout(id) {
   const r = rngFor(id, 11);
   const height = 7.4 + r() * 0.9;
   const half = 1.9 + r() * 0.45;
-  const flight = stairFlight(height, { width: 1.1, x: 0, zTop: half, pitch: 37 + r() * 5 });
+  // [R5] a wider flight (1.5 m treads) whose walkable band is wider still, so a step
+  // off the side of a tread does not drop the player; a broad bottom step; and solid
+  // sides along the low part of the flight (see towerStairGuards)
+  const flight = stairFlight(height, { width: TOWER_STAIR.width, x: 0, zTop: half, pitch: 37 + r() * 5 });
+  const zb = flight.ramp.z1;
+  const walk = TOWER_STAIR.walk / 2;
   const surfaces = [
     { type: 'box', x0: -half, x1: half, z0: -half, z1: half, y: height },
-    flight.ramp,
+    { ...flight.ramp, x0: -walk, x1: walk },
+    // the bottom step: wider than the flight and a hand's height up, overlapping the
+    // ramp where the ramp reaches the same height
+    { type: 'box', x0: -TOWER_STAIR.step / 2, x1: TOWER_STAIR.step / 2, z0: zb - TOWER_STAIR.stepY * flight.run / height, z1: zb + TOWER_STAIR.stepDepth, y: TOWER_STAIR.stepY },
   ];
-  return { height, half, flight, surfaces, top: 11.5, legs: 4, splay: 0.35 + r() * 0.25 };
+  const T = { height, half, flight, surfaces, top: 11.5, legs: 4, splay: 0.35 + r() * 0.25 };
+  T.guards = towerStairGuards(T);
+  return T;
+}
+
+/** [R5] Watchtower stair dimensions (metres). */
+export const TOWER_STAIR = {
+  width: 1.5,     // treads as drawn
+  walk: 1.9,      // walkable band (forgiving: 0.2 m past each stringer)
+  step: 2.7,      // the broad bottom step
+  stepDepth: 1.1, // how far the bottom step reaches out past the flight
+  stepY: 0.16,
+  guardR: 0.22,   // the solid sides of the low flight
+  guardFrom: 0.5, // ... from this tread height (lower: step on from the side)
+  guardTo: 2.1,   // the cross guard (nobody walks under the head-high flight) sits here
+  sideTop: 0.7,   // the sides are solid up to this far below the platform: the timber
+                  // lattice under the flight (buildWatchtower) closes it in, so a player
+                  // who meets the stair from the side slides along it to the foot
+};
+
+/**
+ * [R5] Solid circles along both sides of the low part of a tower stair, just outside
+ * its walkable band: the player cannot walk under the low flight (camera through the
+ * treads), and walking into its side for a moment climbs onto it (the controller's
+ * push-to-climb finds the treads 0.5-1.25 m up). {lx, lz, r, ly1}[] in the tower's frame;
+ * ly1 = the highest feet height (above the tower's base) the circle stops.
+ */
+export function towerStairGuards(T) {
+  const { ramp, run } = T.flight;
+  const H = T.height, S = TOWER_STAIR;
+  const x = S.walk / 2 + S.guardR;
+  const out = [];
+  const zHi = ramp.z1 - (S.guardFrom * run) / H; // lower end of the guarded stretch
+  const zLo = ramp.z1 - (Math.max(S.guardTo, H - S.sideTop) * run) / H; // upper end
+  const zCross = ramp.z1 - (S.guardTo * run) / H;
+  const n = Math.max(2, Math.ceil((zHi - zLo) / 0.4));
+  const rampY = (lz) => (H * (ramp.z1 - lz)) / run;
+  for (let i = 0; i <= n; i++) {
+    const lz = zLo + ((zHi - zLo) * i) / n;
+    // solid for feet below the treads beside them (never for someone on the stair)
+    // (below the feet of anyone on a tread close enough to touch it: a player at the
+    // edge of the walkable band touches circles up to r + 0.35 m downhill of it)
+    for (const sx of [-1, 1]) out.push({ lx: sx * x, lz, r: S.guardR, ly1: rampY(lz + S.guardR + 0.4) - 0.25 });
+  }
+  // and across the flight where it is head-high, for feet on the ground only: nobody
+  // walks under the low flight from the tower side (the camera would pass the treads)
+  const m = Math.max(2, Math.ceil(S.walk / 0.4));
+  for (let i = 0; i <= m; i++) out.push({ lx: -S.walk / 2 + (S.walk * i) / m, lz: zCross, r: S.guardR, ly1: S.guardTo - 1.7 });
+  // and across the tower end of the flight (a braced timber end, see buildWatchtower):
+  // nobody walks from between the tower's legs into the space under the stair
+  const zEnd = ramp.z0 + 0.35;
+  // (its band stays below the feet of anyone on the treads that can touch it: the
+  // lowest such tread is a player radius plus the circle's below it)
+  const reachZ = zEnd + S.guardR + 0.4;
+  for (let i = 0; i <= m; i++) out.push({ lx: -S.walk / 2 + (S.walk * i) / m, lz: zEnd, r: S.guardR, ly1: rampY(reachZ) - 0.25 });
+  return out;
 }
 
 /** Hide (bird blind): a raised floor walked into through a short ramp at the back. */

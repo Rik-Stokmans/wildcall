@@ -7,6 +7,7 @@ import (
 
 	"github.com/Rik-Stokmans/wildcall/internal/content"
 	"github.com/Rik-Stokmans/wildcall/internal/core"
+	"github.com/Rik-Stokmans/wildcall/internal/field"
 	"github.com/Rik-Stokmans/wildcall/internal/progress"
 	"github.com/Rik-Stokmans/wildcall/internal/proto"
 )
@@ -33,6 +34,7 @@ func TestIdentifyOutcomes(t *testing.T) {
 
 	// Insufficient: one piece of evidence.
 	m := mysteryWith(h, robin, "size")
+	s.retitleMysteries() // [R2] the title follows the evidence set above
 	before := profileJSON(s)
 	h.send(proto.CIdentify, proto.Identify{Mystery: m.ID, Species: robin})
 	d, ok := h.last(proto.SIdentify)
@@ -111,44 +113,85 @@ func TestIdentifyOutcomes(t *testing.T) {
 		t.Fatal("stale mystery id not refused cleanly")
 	}
 
-	// Probable: correct guess on thin evidence pays half, confirmed later.
+	// [R2] Thin evidence (a silhouette at 56 %): the guess is not judged. The result
+	// says what would help, and nothing changes.
 	tit := "great_tit"
 	sp := s.spByID(tit)
 	m2 := mysteryWith(h, tit, "size", "shape")
-	xp0 = s.p.XPTotal
+	s.retitleMysteries()
+	snapThin := profileJSON(s)
 	h.send(proto.CIdentify, proto.Identify{Mystery: m2.ID, Species: tit})
 	d, _ = h.last(proto.SIdentify)
 	r = decodeAs[proto.IdentifyResult](t, d)
-	if r.Outcome != "probable" || r.Confidence >= 70 {
-		t.Fatalf("probable: %+v", r)
+	if r.Outcome != "thin" || r.Feedback == "" || r.XP != 0 || profileJSON(s) != snapThin {
+		t.Fatalf("thin evidence: %+v", r)
 	}
+	// Insisting pencils it in: "heard, unconfirmed", a token XP, not a species.
+	xp0 = s.p.XPTotal
+	h.send(proto.CIdentify, proto.Identify{Mystery: m2.ID, Species: tit, Pencil: true})
+	d, _ = h.last(proto.SIdentify)
+	r = decodeAs[proto.IdentifyResult](t, d)
+	if r.Outcome != "pencilled" || r.Guess != tit || r.XP <= 0 || r.XP > field.PencilXP {
+		t.Fatalf("pencilled: %+v", r)
+	}
+	if s.identified(tit) || m2.Pencil != tit || len(s.p.Journal.Species) != 1 {
+		t.Fatalf("a pencilled guess must not be a species: pencil %q species %d", m2.Pencil, len(s.p.Journal.Species))
+	}
+	// Real evidence later confirms it on its own: full XP, a species entry.
+	for _, k := range []string{"primary", "secondary", "marking"} {
+		m2.Evidence[k] = sp.TraitValue(k)
+	}
+	s.tick = 0
+	s.reviewMysteries()
 	e := s.entry(tit)
-	if e == nil || !e.Probable || r.XP != progress.IdentifyXP(sp.FirstIDXP(), true) {
-		t.Fatalf("probable entry %+v xp %d", e, r.XP)
-	}
-	// Later the evidence reaches the certain line: confirmed, the rest of the XP paid.
-	for _, k := range []string{"primary", "secondary", "bill", "marking"} {
-		e.Evidence[k] = sp.TraitValue(k)
-	}
-	s.maybeConfirm(e, sp, 0)
-	if e.Probable || s.p.XPTotal-xp0 != sp.FirstIDXP() {
-		t.Fatalf("not confirmed: probable=%v xp %d of %d", e.Probable, s.p.XPTotal-xp0, sp.FirstIDXP())
+	if e == nil || e.Probable || s.mysteryOf(tit) != nil || s.p.XPTotal-xp0 < sp.FirstIDXP() {
+		t.Fatalf("pencil not confirmed: entry %+v xp %d", e, s.p.XPTotal-xp0)
 	}
 
-	// Confirmation through a 2-star photo.
+	// A wrong pencilled guess is simply corrected once the evidence is clear.
 	bt := "blue_tit"
 	m3 := mysteryWith(h, bt, "size", "shape")
-	h.send(proto.CIdentify, proto.Identify{Mystery: m3.ID, Species: bt})
-	d, _ = h.last(proto.SIdentify)
-	if r := decodeAs[proto.IdentifyResult](t, d); r.Outcome != "probable" {
-		t.Fatalf("blue tit: %+v", r)
+	h.send(proto.CIdentify, proto.Identify{Mystery: m3.ID, Species: "long_tailed_tit", Pencil: true})
+	if m3.Pencil != "long_tailed_tit" {
+		t.Fatalf("wrong guess not pencilled: %q", m3.Pencil)
 	}
-	s.maybeConfirm(s.entry(bt), s.spByID(bt), 1)
-	if !s.entry(bt).Probable {
+	for _, k := range []string{"primary", "secondary", "marking"} {
+		m3.Evidence[k] = s.spByID(bt).TraitValue(k)
+	}
+	s.reviewMysteries()
+	if m3.Pencil != "" || s.identified(bt) || s.identified("long_tailed_tit") || !containsStr(m3.Wrong, "long_tailed_tit") {
+		t.Fatalf("wrong pencil not corrected: pencil %q wrong %v", m3.Pencil, m3.Wrong)
+	}
+
+	// Probable: a voice listened to properly is a real identification (sound-led,
+	// the night depends on it), probable until a colour or a good photo confirms it.
+	ch := "common_chaffinch"
+	csp := s.spByID(ch)
+	m4 := mysteryWith(h, ch, "pitch", "pattern")
+	m4.Evidence["habitat"] = csp.Habitats[0].Habitat
+	// Heard, but never well: still thin.
+	h.send(proto.CIdentify, proto.Identify{Mystery: m4.ID, Species: ch})
+	if d, _ := h.last(proto.SIdentify); decodeAs[proto.IdentifyResult](t, d).Outcome != "thin" {
+		t.Fatal("a voice never heard well must be thin")
+	}
+	m4.WellHeard = field.WellHeardPhrases
+	h.send(proto.CIdentify, proto.Identify{Mystery: m4.ID, Species: ch})
+	d, _ = h.last(proto.SIdentify)
+	r = decodeAs[proto.IdentifyResult](t, d)
+	if r.Outcome != "probable" || r.XP != progress.IdentifyXP(csp.FirstIDXP(), true) {
+		t.Fatalf("sound-strong: %+v", r)
+	}
+	for _, n := range r.Notes {
+		if strings.Contains(n, "probable") {
+			t.Fatalf("the result says 'probable' twice: %q", n)
+		}
+	}
+	s.maybeConfirm(s.entry(ch), csp, 1)
+	if !s.entry(ch).Probable {
 		t.Fatal("a 1-star photo must not confirm")
 	}
-	s.maybeConfirm(s.entry(bt), s.spByID(bt), 2)
-	if s.entry(bt).Probable {
+	s.maybeConfirm(s.entry(ch), csp, 2)
+	if s.entry(ch).Probable {
 		t.Fatal("a 2-star photo did not confirm")
 	}
 }

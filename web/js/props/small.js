@@ -153,12 +153,20 @@ export function buildCollectible(b, makeShape) {
 /** A scatter of seed on the ground with a little open sack (a placed seed lure). */
 export function buildSeedLure(b) {
   const { solid: s, rand } = b;
-  for (let i = 0; i < 26; i++) {
-    const a = rand() * 6.28, r = Math.sqrt(rand()) * 0.55;
-    s.ball(0.025, rand() < 0.5 ? 0xd8b878 : 0x8a6a3a, { x: Math.cos(a) * r, y: 0.015, z: Math.sin(a) * r, detail: 0 });
+  // [R5] drawn clearly for as long as it lasts: a pale drift of husk and seed the
+  // player can aim at (the dark seeds alone vanished in the grass), with the open
+  // sack beside it
+  for (let i = 0; i < 9; i++) {
+    const a = rand() * 6.28, r = Math.sqrt(rand()) * 0.5;
+    s.ball(0.14 + rand() * 0.12, i % 2 ? 0xeadfb8 : 0xe2d3a2, { x: Math.cos(a) * r, y: 0.0, z: Math.sin(a) * r, sx: 1 + rand() * 0.6, sy: 0.18, detail: 0 });
   }
-  s.cyl(0.12, 0.16, 0.26, 0xc4ae82, { x: 0.65, y: 0.13, z: 0.2, seg: 7 });
-  s.ball(0.11, 0xd8b878, { x: 0.65, y: 0.27, z: 0.2, sy: 0.35, detail: 0 });
+  for (let i = 0; i < 48; i++) {
+    const a = rand() * 6.28, r = Math.sqrt(rand()) * 0.75;
+    const c = rand();
+    s.ball(0.032, c < 0.55 ? 0xf0e4bc : c < 0.85 ? 0xd8b878 : 0x8a6a3a, { x: Math.cos(a) * r, y: 0.04, z: Math.sin(a) * r, detail: 0 });
+  }
+  s.cyl(0.15, 0.19, 0.34, 0xd2bc8c, { x: 0.75, y: 0.17, z: 0.22, seg: 7 });
+  s.ball(0.14, 0xeadfb8, { x: 0.75, y: 0.35, z: 0.22, sy: 0.35, detail: 0 });
   return { reach: 1 };
 }
 

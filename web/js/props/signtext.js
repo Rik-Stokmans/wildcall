@@ -30,7 +30,9 @@ export function signLetters(planes, ink) {
     // board axis u = (cos a, 0, −sin a); face normal n = (sin a, 0, cos a) · side
     const ux = Math.cos(p.a), uz = -Math.sin(p.a);
     const nx = Math.sin(p.a) * side, nz = Math.cos(p.a) * side;
-    const cx = ux * p.mid + nx * 0.028, cz = uz * p.mid + nz * 0.028;
+    // [R5] optional n0 (board centre off the axis, along +n) and d (half thickness)
+    const n0 = +p.n0 || 0, d = Number.isFinite(p.d) ? p.d : 0.028;
+    const cx = ux * p.mid + Math.sin(p.a) * n0 + nx * d, cz = uz * p.mid + Math.cos(p.a) * n0 + nz * d;
     // text reads along +u on the front face and along −u on the back face
     const rx = ux * side, rz = uz * side;
     const hw = p.w / 2, hh = p.h / 2;

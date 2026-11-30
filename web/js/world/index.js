@@ -101,6 +101,7 @@ export default {
       out, cam, ctx.birds?.list?.() || null, isAirborneAct, gapHeight, nestList(), ctx.player?.feet || null, outY,
       ctx.player?.sightLane || null, // prone: a low sight lane through the grass ahead
     ));
+    ground.setOpticSource?.(() => ctx); // [R3 hook] a clean view through raised binoculars / camera (groundCover.js)
     // Short turf around the cabin and other buildings.
     bus.on('pois', () => ground.setMow(mowField(Object.values(state.pois || {}))));
 

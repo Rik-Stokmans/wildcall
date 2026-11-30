@@ -59,4 +59,6 @@ export function disposeView(view) {
   view.object?.skeleton?.dispose?.();
   const o = view.outline;
   if (o) { o.removeFromParent?.(); o.material?.dispose?.(); view.outline = null; }
+  const d = view.outlineDark; // [R3] the dark outer hairline
+  if (d) { d.removeFromParent?.(); d.material?.dispose?.(); view.outlineDark = null; }
 }

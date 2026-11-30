@@ -30,8 +30,27 @@ export function createShopScreen(ctx) {
     ctx, state, view,
     get profile() { return state.profile; },
     get stats() { return state.stats; },
-    send(type, data, sound = 'click') { ctx.net.send(type, data); snd(sound); },
+    send(type, data, sound = 'click') { ctx.net.send(type, data); snd(sound); view.sentAt = state.shopSentAt = performance.now(); },
   };
+  // [R6] A refusal from the engine while the shop is open is said here, beside the Buy
+  // button, not as a card over the shop (main.js leaves 'error' toasts to an open shop).
+  view.refusal = null; view.sentAt = 0;
+  bus.on('net:error', (e) => {
+    // only an answer to something sent from the shop (a buy, equip, tidy) in the last moments
+    if (!isOpen || performance.now() - (state.shopSentAt || 0) > 4000) return;
+    view.refusal = { text: e?.msg || 'Finn shakes his head.', at: performance.now() };
+    render();
+  });
+  // [R6] ... and what a buy did ("Explorer Binoculars – now in your hands. Your Basic
+  // Binoculars went into your pack."): toasts wait while a screen is open, so the shop
+  // says it where the player is looking.
+  view.done = null;
+  bus.on('net:toast', (t) => {
+    if (!isOpen || t?.title !== 'Bought' || performance.now() - (state.shopSentAt || 0) > 4000) return;
+    view.done = { text: t.text || '', at: performance.now() };
+    view.refusal = null;
+    render();
+  });
 
   const frame = panel({ title: "Finn's Field Supply", subtitle: 'Outfitters', icon: 'shop', wide: true, onClose: () => ctx.ui.close('shop') });
   const chips = el('div', { class: 'base-head-chips' });
@@ -53,9 +72,9 @@ export function createShopScreen(ctx) {
   function shopCard(item, selected) {
     const chk = L.purchaseCheck(item, state.profile, state.stats, state.ranks, state.items);
     const locked = chk.requirements.some((r) => !r.met);
-    const noRoom = chk.noRoom && !chk.owned && !locked;
+    const noRoom = chk.noRoom && !chk.owned && !locked && !chk.canWear; // [R6] worn gear needs no room
     const card = el('div', { class: 'base-shop-card' + (selected ? ' selected' : '') + (chk.owned ? ' owned' : '') + (locked ? ' locked' : '') + (!chk.canBuy && !chk.owned && !locked ? ' short' : '') + (noRoom ? ' noroom' : ''),
-      onclick: () => { snd('click'); if (view.sel[view.tab] !== item.id) view.qty = 1; view.sel[view.tab] = item.id; render(); } },
+      onclick: () => { snd('click'); if (view.sel[view.tab] !== item.id) { view.qty = 1; view.refusal = null; view.done = null; } view.sel[view.tab] = item.id; render(); } },
       itemCard(item, { price: chk.price, selected, owned: chk.owned }),
       footprintTag(item),
       chk.owned ? el('span', { class: 'base-ribbon' }, icon('check', 12), 'Owned') : null,
@@ -106,6 +125,7 @@ export function createShopScreen(ctx) {
     // folds the "Bought" toasts into one card, and one coin sound plays.
     for (let i = 0; i < n; i++) ctx.net.send('buy', { item: item.id });
     snd('coin');
+    view.sentAt = state.shopSentAt = performance.now(); view.refusal = null;
     view.qty = 1;
   }
 
@@ -115,6 +135,17 @@ export function createShopScreen(ctx) {
     const discounted = chk.price !== item.price;
     const many = L.buysInQuantity(item) && chk.canBuy ? L.maxBuyQuantity(item, state.profile, state.stats, state.items) : 0;
     const qty = many > 1 ? Math.max(1, Math.min(view.qty, many)) : 1;
+    // [R6] Gear for a slot: "Buy and wear" is the main action (one step; the old item goes
+    // into the pack, or to cabin storage when there is no room), "Buy" keeps it in the pack.
+    const wearing = !chk.owned && !!chk.wear;
+    const issues = wearing && (chk.canWear || chk.wear.ok) ? chk.issues.filter((i) => i.code !== 'capacity') : chk.issues; // worn gear needs no room
+    const buyButtons = wearing
+      ? [button('Buy and wear', { variant: 'primary', icon: 'check', disabled: !chk.canWear,
+          onClick: () => { ctx.net.send('buy', { item: item.id, wear: true }); snd('coin'); view.sentAt = state.shopSentAt = performance.now(); view.refusal = null; } }),
+        chk.canBuy && !chk.wearNow ? button('Buy, keep in pack', { variant: 'ghost', small: true, icon: 'backpack', onClick: () => buyMany(item, 1) }) : null]
+      : null;
+    const wearLine = wearing && chk.canWear ? [L.wearOutcomeText(chk.wear),
+      item.slot === 'backpack' ? 'Everything you carry moves into it.' : ''].filter(Boolean).join(' ') : '';
     const buy = el('div', { class: 'base-buy' },
       el('div', { class: 'base-buy-price' }, priceTag(chk.price * qty, (state.profile.credits || 0) >= chk.price * qty),
         discounted ? el('s', { class: 'base-muted' }, L.formatCredits(item.price)) : null,
@@ -122,14 +153,17 @@ export function createShopScreen(ctx) {
       chk.owned && item.kind === 'equipment' && state.profile.equipped?.[item.slot] !== item.id
         // Bought but not in use yet: let the player put it on right here.
         ? button('Equip', { variant: 'primary', icon: 'check', onClick: () => api.send('equip', { item: item.id }, 'equip') })
-        : button(chk.owned ? (state.profile.equipped?.[item.slot] === item.id ? 'Equipped' : 'Owned') : chk.wearNow ? 'Buy and wear it now' : qty > 1 ? `Buy ${qty}` : 'Buy',
+        : buyButtons || button(chk.owned ? (state.profile.equipped?.[item.slot] === item.id ? 'Equipped' : 'Owned') : chk.wearNow ? 'Buy and wear it now' : qty > 1 ? `Buy ${qty}` : 'Buy',
           { variant: 'primary', icon: chk.wearNow ? 'backpack' : 'credits', disabled: !chk.canBuy,
             onClick: () => buyMany(item, qty) }),
       many > 1 ? stepper(many) : null,
-      chk.wearNow ? el('div', { class: 'base-room-hint' }, icon('backpack', 14),
+      wearLine ? el('div', { class: 'base-room-hint base-wear-hint' }, icon(item.icon || 'backpack', 14), el('span', wearLine)) : null,
+      !wearing && chk.wearNow ? el('div', { class: 'base-room-hint' }, icon('backpack', 14),
         el('span', `Your pack is full, so you will wear the ${item.name} straight away: everything you carry${state.profile.equipped?.backpack ? `, and the ${state.items[state.profile.equipped.backpack]?.name || 'old pack'},` : ''} goes into it.`)) : null,
-      chk.issues.length && !chk.owned ? el('div', { class: 'base-reqs' }, chk.issues.map((i) => issueRow(i.text))) : null,
-      chk.noRoom && !chk.owned ? el('div', { class: 'base-room-hint' }, chk.tidyFits
+      view.done && !view.refusal && performance.now() - view.done.at < 12000 ? el('div', { class: 'base-bought', role: 'status' }, icon('check', 14), el('span', view.done.text)) : null,
+      view.refusal && performance.now() - view.refusal.at < 12000 ? el('div', { class: 'base-refusal', role: 'status' }, icon('warning', 14), el('span', view.refusal.text)) : null,
+      issues.length && !chk.owned ? el('div', { class: 'base-reqs' }, issues.map((i) => issueRow(i.text))) : null,
+      chk.noRoom && !chk.owned && !(wearing && chk.wear.ok) ? el('div', { class: 'base-room-hint' }, chk.tidyFits
         ? [el('span', 'Tidied, your pack would have room for it.'),
           button('Tidy my pack', { small: true, icon: 'sort', onClick: () => api.send('tidy', { where: 'inventory' }, 'page') })]
         : el('span', 'Leave something in your cabin storage, or take something out of your pack, to make room.')) : null);

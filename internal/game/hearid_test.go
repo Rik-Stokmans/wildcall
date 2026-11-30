@@ -13,12 +13,11 @@ import (
 	"github.com/Rik-Stokmans/wildcall/internal/proto"
 )
 
+// [R1] The seed toast says who is about and what to do; with nobody about, or in the
+// dark, the bag is kept (seed.go).
 func TestSeedToastSaysWhoComes(t *testing.T) {
-	if !strings.Contains(seedToastText(0), "No seed-eaters") {
-		t.Fatalf("no takers: %q", seedToastText(0))
-	}
-	if !strings.Contains(seedToastText(3), "will come") {
-		t.Fatalf("takers: %q", seedToastText(3))
+	if txt := seedComingText([]string{"finches", "tits"}); !strings.Contains(txt, "finches and tits are about") || !strings.Contains(txt, "Back off") {
+		t.Fatalf("coming text: %q", txt)
 	}
 	h := newHarness(t, false)
 	s := h.s
@@ -27,23 +26,34 @@ func TestSeedToastSaysWhoComes(t *testing.T) {
 	if _, err := progress.AddItem(s.p, "seed_mix", 1); err != nil {
 		t.Skip("no seed mix item:", err)
 	}
+	before := progress.Carried(s.p, "seed_mix")
 	h.take()
+	pos := feet.Add(core.HeadingDir(s.pose.Yaw).Scale(2))
+	o := s.sim.SeedOutlook(pos, seedRadius)
 	h.send(proto.CUse, proto.ItemAction{Item: "seed_mix"})
-	var text string
+	var title, text string
 	for _, m := range h.take() {
 		if m.T == proto.SToast {
 			tm := decodeAs[proto.Toast](t, m.D)
-			if tm.Title == "Seed scattered" {
-				text = tm.Text
+			if strings.Contains(tm.Title, "seed") || strings.Contains(tm.Title, "Seed") {
+				title, text = tm.Title, tm.Text
 			}
 		}
 	}
-	if text == "" {
-		t.Fatal("no seed toast")
-	}
-	pos := feet.Add(core.HeadingDir(s.pose.Yaw).Scale(2))
-	if want := seedToastText(s.sim.LureTakers(pos, lureRadius)); text != want {
-		t.Fatalf("toast %q, takers say %q", text, want)
+	after := progress.Carried(s.p, "seed_mix")
+	switch {
+	case o.Dark:
+		if title != seedDarkTitle || after != before {
+			t.Fatalf("dark: %q %q, bags %d -> %d", title, text, before, after)
+		}
+	case o.Birds == 0:
+		if title != seedNoneTitle || after != before {
+			t.Fatalf("nobody about: %q %q, bags %d -> %d", title, text, before, after)
+		}
+	default:
+		if title != seedTitle || after != before-1 || !strings.Contains(text, "Back off") {
+			t.Fatalf("birds about: %q %q, bags %d -> %d", title, text, before, after)
+		}
 	}
 }
 
@@ -67,7 +77,12 @@ func TestScoldingLineNearANest(t *testing.T) {
 		if alarm < 0 {
 			continue
 		}
-		s.feet = n.Pos
+		// [R1] Standing at the nest: its adults raise the alarm (eco), then the line shows.
+		h.stand(h.ground(n.Pos.X+1, n.Pos.Z), 0)
+		h.tick(3)
+		if !s.sim.NestAlarm(b.ID) {
+			continue
+		}
 		hd := field.Heard{Bird: b.ID, Species: b.Species, Call: alarm}
 		s.nestScoldLine(&hd)
 		if hd.Clue.Perch != ScoldLine {
@@ -80,7 +95,8 @@ func TestScoldingLineNearANest(t *testing.T) {
 				t.Fatal("a song is not scolding")
 			}
 		}
-		s.feet = n.Pos.Add(core.V(scoldNear+20, 0, 0))
+		h.stand(h.ground(n.Pos.X+scoldNear+20, n.Pos.Z), 0)
+		h.tick(3)
 		far := field.Heard{Bird: b.ID, Species: b.Species, Call: alarm}
 		s.nestScoldLine(&far)
 		if far.Clue.Perch == ScoldLine {
@@ -89,6 +105,61 @@ func TestScoldingLineNearANest(t *testing.T) {
 		return
 	}
 	t.Skip("no nesting bird with an alarm call around the cabin")
+}
+
+// [R1] The round-8 friend heard "Scolding: you are close to a nest" all evening and
+// night from 25 m. The line needs real closeness to an active nest (the adults'
+// alarm), ends when the player backs off, and the adults rest at night.
+func TestScoldingNeedsRealClosenessAndRestsAtNight(t *testing.T) {
+	h := newHarness(t, false)
+	s := h.s
+	springWithNests(t, h)
+	cabin, _ := s.world.POI("cabin")
+	tried := 0
+	for _, b := range s.sim.Near(cabin.Pos, 450, nil) {
+		n, ok := s.sim.NestOf(b.ID)
+		sp := s.spAt(b.Species)
+		if !ok || n.Stage == core.NestOld || sp == nil {
+			continue
+		}
+		alarm := -1
+		for i, c := range sp.Calls {
+			if c.Kind == "alarm" {
+				alarm = i
+			}
+		}
+		if alarm < 0 {
+			continue
+		}
+		line := func() string {
+			hd := field.Heard{Bird: b.ID, Species: b.Species, Call: alarm}
+			s.nestScoldLine(&hd)
+			return hd.Clue.Perch
+		}
+		// 25 m off, by day: no scolding line.
+		h.stand(h.ground(n.Pos.X+25, n.Pos.Z), 0)
+		h.tick(5)
+		if line() == ScoldLine {
+			t.Fatalf("%s: scolding line from 25 m", sp.ID)
+		}
+		// Night, a few metres off: they sleep on.
+		s.clock.Set(23, s.clock.Env().Day)
+		h.tick(30)
+		h.stand(h.ground(n.Pos.X+0.5*scoldNear/3, n.Pos.Z), 0)
+		h.tick(10)
+		if line() == ScoldLine {
+			t.Fatalf("%s: scolding at night from %.0f m", sp.ID, 0.5*scoldNear/3)
+		}
+		s.clock.Set(10, s.clock.Env().Day)
+		h.tick(30)
+		tried++
+		if tried == 3 {
+			return
+		}
+	}
+	if tried == 0 {
+		t.Skip("no nesting bird with an alarm call around the cabin")
+	}
 }
 
 // A correct guess on a silhouette and a habit alone is "probable", whatever the
