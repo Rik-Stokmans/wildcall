@@ -1490,6 +1490,10 @@
    "file": "28b150bea96f67a7.ogg",
    "dur": 7.69
   },
+  "28b2c0c472c4f578": {
+   "file": "28b2c0c472c4f578.ogg",
+   "dur": 5.39
+  },
   "28c23df972e451e7": {
    "file": "28c23df972e451e7.ogg",
    "dur": 6.19
@@ -1797,6 +1801,10 @@
   "30740ef39f7bba7f": {
    "file": "30740ef39f7bba7f.ogg",
    "dur": 5.99
+  },
+  "3090d8711e6b5b94": {
+   "file": "3090d8711e6b5b94.ogg",
+   "dur": 5.79
   },
   "309f655ed1263f46": {
    "file": "309f655ed1263f46.ogg",
@@ -2334,6 +2342,10 @@
    "file": "3e91f986c16f5e03.ogg",
    "dur": 6.49
   },
+  "3e9a4bae5e989ef6": {
+   "file": "3e9a4bae5e989ef6.ogg",
+   "dur": 4.89
+  },
   "3ec36328a93a2f66": {
    "file": "3ec36328a93a2f66.ogg",
    "dur": 5.69
@@ -2533,6 +2545,10 @@
   "431bb8efebef0863": {
    "file": "431bb8efebef0863.ogg",
    "dur": 7.49
+  },
+  "431f2a82129fd25d": {
+   "file": "431f2a82129fd25d.ogg",
+   "dur": 4.09
   },
   "43248f8e7d11d23a": {
    "file": "43248f8e7d11d23a.ogg",
@@ -4308,6 +4324,10 @@
   },
   "79a337584ee66c50": {
    "file": "79a337584ee66c50.ogg",
+   "dur": 6.29
+  },
+  "79de801f86f21681": {
+   "file": "79de801f86f21681.ogg",
    "dur": 6.29
   },
   "79fbb1b3b902aaf9": {
@@ -6625,6 +6645,10 @@
   "b651d93dc8ba11d8": {
    "file": "b651d93dc8ba11d8.ogg",
    "dur": 4.59
+  },
+  "b671b32e11f042a0": {
+   "file": "b671b32e11f042a0.ogg",
+   "dur": 3.79
   },
   "b6bdd8039385b4dd": {
    "file": "b6bdd8039385b4dd.ogg",
@@ -9449,5 +9473,5 @@
  },
  "format": "opus",
  "instructions": "Voice an original character: a calm, warm, slightly gravelly older British man, a field naturalist quietly thinking aloud to himself outdoors. Speak softly and close to the microphone, unhurried, with quiet delight and a gentle, wry warmth; relaxed pace with small natural pauses at commas and full stops. Murmured and intimate, never theatrical, never like an announcer or a narrator on stage. Read the text exactly as written, adding no words, sounds or music.",
- "generated": "2026-11-27T13:26:45.935Z"
+ "generated": "2026-11-30T12:37:44.017Z"
 }
