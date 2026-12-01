@@ -734,3 +734,16 @@
 .jr-obj-credited { font-size: 11.5px; color: var(--ink-soft); }
 .jr-reward-note { margin-left: 6px; font-size: 12px; color: var(--ink-soft); font-style: italic; }
 .jr-reward-rep span, .jr-reward-upgrade span { font-weight: 600; }
+/* [S1] the person (or desk, or place) the quest tracker names: amber, never quiet, above the cabin.
+   Lifted by (22, -30) px when at the cabin; the stem runs back to the porch (map-screen.js MAP_TARGET_LIFT). */
+.jr-mk-target { z-index: 4; }
+.jr-mk-target .jr-mk-ico {
+  width: 32px; height: 32px; left: -16px; top: -16px; background: #E3A25E; border-color: var(--amber-deep); color: var(--forest-deep);
+  box-shadow: 0 0 0 3px rgba(242, 235, 221, .95), 0 0 16px 5px rgba(240, 195, 142, .65), 0 2px 5px rgba(40, 30, 20, .4);
+}
+.jr-mk-target .jr-mk-label {
+  display: block; left: 21px; top: -11px; font-weight: 700; font-size: 13px; color: #5a3514;
+  background: #F2EBDD; border: 1.5px solid var(--amber-deep);
+}
+.jr-mk-stem { display: none; position: absolute; left: 0; top: 0; width: 37px; height: 2px; background: var(--amber-deep); transform-origin: 0 50%; transform: rotate(126.3deg); border-radius: 2px; }
+.jr-mk-lifted .jr-mk-stem { display: block; }

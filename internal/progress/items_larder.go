@@ -126,7 +126,8 @@ func ingredientItems() []proto.ItemDef {
 			"A small blue-black berry that stains fingers and lips purple. Cousin of the blueberry, with more flavour and a dusty bloom on the skin.",
 			c, "berry", buff(SlotSnack, 3, "A touch better in the dim light", mods{"lowLight": 0.08})),
 		ingredient("elderflower", "Elderflower",
-			"A flat head of tiny cream flowers with a sweet, musky scent: muscat grapes and hay. Picked dry on a sunny morning and used the same day.",
+			// [S1 hook] advice, not a claim about this pick (it showed when picked in midday rain)
+			"A flat head of tiny cream flowers with a sweet, musky scent: muscat grapes and hay. Best picked dry on a sunny morning and used the same day.",
 			c, "flower", nil),
 		ingredient("elderberry", "Elderberry",
 			"Heavy purple-black clusters on red stalks. Raw they upset the stomach; heated they make one of the best winter syrups there is.",
@@ -153,7 +154,8 @@ func ingredientItems() []proto.ItemDef {
 			"Little white daisies with a hollow golden cone, smelling of apples. A tea made from the heads has soothed people for thousands of years.",
 			c, "flower", nil),
 		ingredient("pine_tips", "Pine Tips",
-			"The pale green candles of new growth on a young pine, sticky with resin and smelling of a forest after rain. A little goes a long way.",
+			// [S3 hook] picked all year: no claim that it is spring growth
+			"The soft green tips of a young pine's shoots, sticky with resin and smelling of a forest after rain. A little goes a long way.",
 			c, "tree", nil),
 		ingredient("chanterelle", "Chanterelle",
 			"A golden, trumpet-shaped mushroom with blunt ridges instead of gills, and a faint scent of apricots. A prized find, and not one to pick unless you are certain what it is.",

@@ -138,6 +138,7 @@ func (r *Runner) Run(ctx context.Context) {
 				dt = 0.25
 			}
 			r.s.Tick(float32(dt))
+			r.s.autosaveDue(now) // [S4]
 		}
 	}
 }

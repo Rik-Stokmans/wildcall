@@ -50,11 +50,18 @@ export function nearPickable(targets, feet, r = 5) {
 const phaseOf = (env) => String(env?.phase || '').toLowerCase();
 
 /** Is it evening or night, with the light going? (the one calm evening note) */
+/**
+ * [S1] Round 9: the note said "The light is going" at 19:26, in the middle of Golden
+ * Hour's evening window (a clear spring evening still has light 0.42 then). It now waits
+ * for the sun to be down: EVENING_LIGHT is about the light at sunset under a clear sky
+ * (internal/env daylight), so it comes earlier only on an overcast evening, when it is true.
+ */
+export const EVENING_LIGHT = 0.2;
 export function eveningDue(env) {
   if (!env) return false;
   const p = phaseOf(env);
   const light = Number.isFinite(env.light) ? env.light : 0;
-  return (p === 'evening' || p === 'dusk' || p === 'night') && light < 0.45;
+  return (p === 'evening' || p === 'dusk' || p === 'night') && light < EVENING_LIGHT;
 }
 
 /** Too dark for marks through the binoculars (P2's light curve needs about 0.15). */

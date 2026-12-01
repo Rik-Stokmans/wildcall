@@ -42,6 +42,7 @@ uniform vec3 uCamRight;
 uniform vec3 uCamUp;
 uniform float uFar;
 uniform float uTime;
+uniform float uVeil;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying vec4 vCl;
@@ -75,7 +76,7 @@ void main() {
   vec3 ray = vWorld - cameraPosition;
   float rayY = cameraPosition.y + ray.y / max(length(ray.xz), 1.0) * vCenDist;
   float flatBase = smoothstep(base - 0.03 * vSize, base + 0.06 * vSize, rayY + (n - 0.5) * 0.04 * vSize);
-  float a = edge * flatBase * vCl.w;
+  float a = edge * flatBase * vCl.w * uVeil;
   if (a < 0.003) discard;
 
   // A sphere normal from the billboard, in world space.
@@ -135,6 +136,7 @@ export function createClouds() {
     uCamUp: { value: new THREE.Vector3(0, 1, 0) },
     uFar: { value: SPAN * 0.5 },
     uTime: { value: 0 },
+    uVeil: { value: 1 },
   };
   const material = new THREE.ShaderMaterial({
     uniforms, vertexShader: VERT, fragmentShader: FRAG,
@@ -217,7 +219,8 @@ export function createClouds() {
   }
 
   /** Lit/shade/rim colours (sRGB triples), fog colour and sun direction. */
-  function setLook(lit, shade, rim, fog, sunDir) {
+  function setLook(lit, shade, rim, fog, sunDir, veil = 1) {
+    uniforms.uVeil.value = veil; // [S4] thinner clouds at night
     uniforms.uLit.value.setRGB(lit[0], lit[1], lit[2], THREE.SRGBColorSpace);
     uniforms.uShade.value.setRGB(shade[0], shade[1], shade[2], THREE.SRGBColorSpace);
     uniforms.uRim.value.setRGB(rim[0], rim[1], rim[2], THREE.SRGBColorSpace);

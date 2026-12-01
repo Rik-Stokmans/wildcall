@@ -270,6 +270,10 @@ export function createController(ctx, getTools) {
   });
   bus.on('action:jump', () => { if (!s.busy) s.jumpQueued = true; });
   bus.on('action:interact', () => {
+    // [INT] E acts on what is in front of the player now: the target is re-picked at the
+    // key press (and the prompt with it), so a turn just before E is never a scan behind
+    // (a turn from the door to Mara, then E at once, still talks to Mara).
+    if (!s.busy && state.mode === 'play') { interactT = 0; scanInteract(0); }
     if (s.busy || state.mode !== 'play' || !target) return;
     net.send('interact', { poi: target.id });
   });

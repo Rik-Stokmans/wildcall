@@ -335,6 +335,31 @@ const (
 	NoteTooSmall = "A bird is in the frame, but too small to show: zoom in or get closer"
 )
 
+// [S3] A quest photograph must show the bird as its subject (second friend test:
+// "a tiny off-centre bird still counted for the quest, so it felt too lenient next to
+// the careful binocular work"). The stars stay as they are; only whether the quest
+// counts the photo changes. Size is the apparent size the player saw (fraction of the
+// frame height): the starter camera at its 3x shows a wren this large to about 9 m.
+const (
+	QuestMinSize = 0.05 // the bird's apparent length, as a fraction of the frame height
+	QuestEdge    = 0.78 // NDC: beyond this from the middle the bird is at the very edge
+
+	NoteQuestTooSmall = "Too small in the frame for the quest - zoom in or get closer"
+	NoteQuestEdge     = "Too near the edge of the frame for the quest - keep the bird nearer the middle"
+)
+
+// QuestSubject reports whether b is really the subject of the photo for a quest: large
+// enough in the frame and not at its very edge. When not, note says why, plainly.
+func QuestSubject(b PhotoBird) (ok bool, note string) {
+	if b.Size < QuestMinSize {
+		return false, NoteQuestTooSmall
+	}
+	if maxf(absf(b.X), absf(b.Y)) > QuestEdge {
+		return false, NoteQuestEdge
+	}
+	return true, ""
+}
+
 // weakLinkCap is the most a photo can score given its weakest part: focus,
 // visibility, light and the subject's apparent size. Golden hour is never limited
 // (its lighting is at least goldenFloor); a night frame (lighting below ~20) tops

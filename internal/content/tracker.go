@@ -320,7 +320,11 @@ func (t *Tracker) TurnIn(p *proto.Profile, id string) (proto.Reward, error) {
 		return proto.Reward{}, fmt.Errorf("%w: \"%s\" still has something left to do", ErrNotComplete, q.Name)
 	}
 	st.Status = StatusTurnedIn
+	wasTracked := st.Tracked
 	st.Tracked = false
+	if wasTracked {
+		t.trackNext(p) // [INT] the tracker moves on to a quest still under way
+	}
 	for _, u := range q.Rewards.Unlock {
 		switch {
 		case strings.HasPrefix(u, "quest:"):
@@ -355,6 +359,29 @@ func (t *Tracker) Track(p *proto.Profile, id string) error {
 	}
 	st.Tracked = true
 	return nil
+}
+
+// trackNext tracks a quest still under way when the tracked one was handed in, so the
+// HUD never goes blank while a quest is active (round 9 friend test: Tea at the Cabin
+// was active but untracked after a hand-in, and its plant line vanished with the
+// tracker). The latest accepted wins (highest Day), then the catalogue order. [INT]
+func (t *Tracker) trackNext(p *proto.Profile) {
+	if Tracked(p) != "" {
+		return
+	}
+	var best *proto.QuestState
+	for _, q := range t.quests {
+		st := p.Quests[q.ID]
+		if st == nil || (st.Status != StatusActive && st.Status != StatusComplete) {
+			continue
+		}
+		if best == nil || st.Day > best.Day {
+			best = st
+		}
+	}
+	if best != nil {
+		best.Tracked = true
+	}
 }
 
 // Untrack stops tracking the quest.

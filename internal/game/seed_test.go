@@ -129,7 +129,8 @@ func playSeedQuest(t *testing.T, seedText string, backOff float32) {
 			yaw, pitch := aim(eye, b.Pos)
 			h.take()
 			h.send(proto.CPhoto, proto.Photo{X: eye.X, Y: eye.Y, Z: eye.Z, Yaw: yaw, Pitch: pitch,
-				FOV: 50 / s.p.Stats.CamZoom, Aspect: 1.6, Sharp: 1, Img: testJPEG})
+				FOV: clientPhotoFOV(s.p.Stats.CamZoom), Aspect: 1.6, Sharp: 1, Img: testJPEG, // [S3 hook] the real viewfinder
+				ApparentScale: clientApparentScale(s.spAt(int(b.Species)).Look.Length, eye.Dist(b.Pos))}) // [S3 hook] what the client sends
 			shots++
 			if d, ok := h.last(proto.SPhoto); ok {
 				if pr := decodeAs[proto.PhotoResult](t, d); pr.Photo != nil {

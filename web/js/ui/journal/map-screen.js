@@ -8,6 +8,9 @@ import { createFog, tilesToFetch, tileUrl, TILE_SIZE, CELL_SIZE } from './fog.js
 import { worldToScreen, screenToWorld, viewRect, panBy, zoomAt, wheelFactor, scaleBar, edgeArrow, fitOpenView, MIN_SCALE, MAX_SCALE } from './mapmath.js';
 import { regionLabels, placeRegionLabels } from './regions.js';
 import { buildMarkers, visibleTrails, trailSegments, quietLabels } from './map-data.js';
+
+/** [S1] Screen px the tracker's person is lifted by when they stand at the cabin (the stem in journal.css matches). */
+const MAP_TARGET_LIFT = Object.freeze({ dx: 22, dy: -30 });
 import { createTileCache } from './tile-cache.js';
 import { formatDistance, clamp } from './format.js';
 import { screenRoot, sheet, uiSound } from './widgets.js';
@@ -130,7 +133,7 @@ export function createMapScreen(ctx, memory, mapWorld) {
     for (const m of markers) {
       let node = markerEls.get(m.key);
       if (!node) {
-        node = el('div', { class: `jr-mk jr-mk-${m.type}${m.unvisited ? ' jr-mk-unvisited' : ''}${m.turnIn ? ' jr-mk-turnin' : ''}` }, el('span', { class: 'jr-mk-ico' }, icon(m.icon, 15)), el('span', { class: 'jr-mk-label' }));
+        node = el('div', { class: `jr-mk jr-mk-${m.type}${m.unvisited ? ' jr-mk-unvisited' : ''}${m.turnIn ? ' jr-mk-turnin' : ''}` }, m.type === 'target' ? el('span', { class: 'jr-mk-stem' }) : null, el('span', { class: 'jr-mk-ico' }, icon(m.icon, 15)), el('span', { class: 'jr-mk-label' })); // [S1] the target has a stem
         markerLayer.appendChild(node);
         markerEls.set(m.key, node);
       }
@@ -402,7 +405,11 @@ export function createMapScreen(ctx, memory, mapWorld) {
       const s = worldToScreen(view, w, h, m.x, m.z);
       const out = s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40;
       node.style.display = out ? 'none' : '';
-      if (!out) { node.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px)`; shown.push({ key: m.key, type: m.type, unvisited: !!m.unvisited, x: s.x, y: s.y, label: m.label }); }
+      // [S1] the tracker's person at the cabin is lifted above and beside the home icon, with a stem to the porch
+      const lift = m.type === 'target' && m.lift ? MAP_TARGET_LIFT : null;
+      const tx = s.x + (lift ? lift.dx : 0), ty = s.y + (lift ? lift.dy : 0);
+      if (m.type === 'target') node.classList.toggle('jr-mk-lifted', !!lift);
+      if (!out) { node.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`; shown.push({ key: m.key, type: m.type, unvisited: !!m.unvisited, x: tx, y: ty, label: m.label }); }
     }
     // Overlapping labels: keep the most important, the rest show on hover.
     const quiet = quietLabels(shown);

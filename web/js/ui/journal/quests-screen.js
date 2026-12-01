@@ -7,6 +7,7 @@ import {
   objectiveConditions, requirementRows, lockedQuests, suggestedQuest, laterView,
 } from './quest-logic.js';
 import { formatDay, plural } from './format.js';
+import { personPos } from '../hud/quest.js'; // [S1] where a giver stands
 import { screenRoot, sheet, emptyNote, chip, sectionTitle, keepScroll, uiSound } from './widgets.js';
 
 const TABS = [
@@ -125,8 +126,8 @@ export function createQuestScreen(ctx) {
           def.giver === 'board' ? chip('Research contract', { tone: 'amber' }) : null),
         el('h2', def.name),
         el('div', { class: 'jr-muted' }, `From ${giverName(def.giver, npcs)}`)),
-      state.status === 'complete' ? el('div', { class: 'jr-banner' }, icon('check', 18), el('span', turnInText(def, npcs))) : null,
-      state.status === 'available' ? el('div', { class: 'jr-banner soft' }, icon('info', 18), el('span', availableText(def, npcs, { pois: ctx.state.pois }))) : null,
+      state.status === 'complete' ? el('div', { class: 'jr-banner' }, icon('check', 18), el('span', turnInText(def, npcs)), showOnMap(def)) : null,
+      state.status === 'available' ? el('div', { class: 'jr-banner soft' }, icon('info', 18), el('span', availableText(def, npcs, { pois: ctx.state.pois })), showOnMap(def)) : null,
       state.status === 'locked' ? el('div', { class: 'jr-banner soft locked' }, icon('lock', 18), el('span', `Not yet open. ${giverName(def.giver, npcs)} will offer it once you meet the requirements below.`)) : null,
       def.summary ? el('p', { class: 'jr-qsummary' }, def.summary) : null,
       def.story ? el('p', { class: 'jr-qstory' }, def.story) : null,
@@ -156,6 +157,19 @@ export function createQuestScreen(ctx) {
             if (await confirmDialog(`Set aside “${def.name}”? You can pick it up again later.`, { ok: 'Set aside', cancel: 'Keep it' })) ctx.net.send('quest', { id: def.id, action: 'abandon' });
           },
         }) : null) : null);
+  }
+
+  /**
+   * [S1] Round 9: every quest on offer names its giver and shows where they stand: one
+   * small button opens the map on that person (the desk's cabin for a contract).
+   */
+  function showOnMap(def) {
+    const pos = def.giver === 'board' ? (ctx.state.pois?.cabin?.pos || ctx.state.welcome?.world?.home) : personPos(def.giver, { npcs: ctx.state.npcs, pois: ctx.state.pois });
+    if (!pos || !Number.isFinite(pos.x)) return null;
+    const b = button('Show on map', { variant: 'secondary', small: true, icon: 'map', onClick: () => { uiSound(ctx, 'click'); ctx.ui.open('map', { focus: { x: pos.x, z: pos.z } }); } });
+    b.style.marginLeft = 'auto';
+    b.style.flex = '0 0 auto';
+    return b;
   }
 
   /** Where and how an objective counts, and for counted ones the credited tally as pips. */

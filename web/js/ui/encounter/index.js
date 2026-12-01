@@ -20,6 +20,7 @@ import { createRareItem } from './rareitem.js';
 import { createRegion } from './region.js';
 import { createRankUp } from './rankup.js';
 import { OverlayQueue, tTarget } from './logic.js';
+import { installHeard } from './heard.js'; // [INT] what you heard, to play again
 
 const OVERLAYS = new Set(['rewards', 'rareitem', 'region', 'rankup']);
 /** Pause between queued overlays so each one lands on its own beat. */
@@ -31,6 +32,7 @@ export default {
     const { bus, ui, state } = ctx;
     const guard = (what, fn) => { try { fn(); } catch (err) { console.error(`[encounter] ${what} failed`, err); } };
 
+    guard('heard', () => installHeard(ctx)); // [INT] before the screens that play it back
     guard('identify', () => createIdentify(ctx));
     const dialog = (() => { try { return createDialog(ctx); } catch (err) { console.error('[encounter] dialog failed', err); return null; } })();
     guard('rewards', () => createRewards(ctx));

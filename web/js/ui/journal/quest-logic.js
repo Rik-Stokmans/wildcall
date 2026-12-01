@@ -180,7 +180,7 @@ export function questProgress(def, state) {
 const GIVER_NAMES = { mara: 'Mara', finn: 'Finn', june: 'June', alder: 'Professor Alder' };
 export const GIVER_PLACES = Object.freeze({
   mara: 'on the cabin porch',
-  finn: 'at his stall by the Woodland Entrance',
+  finn: "at Finn's Field Supply by the Woodland Entrance", // [S1] the shop's name, as the map labels it
   june: 'at the Ranger Station',
   alder: 'at the Creekside Field Lab',
 });

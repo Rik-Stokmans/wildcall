@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Rik-Stokmans/wildcall/internal/env"
@@ -106,6 +107,12 @@ func (s Status) String() string {
 type Store struct {
 	dir string
 	mu  sync.Mutex
+	// [S4] Writes are ordered by when their data was encoded: Stamp hands out a
+	// rising number at encode time and WriteAt drops data older than what is already
+	// on disk, so a slow autosave encoded before the quit can never land after the
+	// quit's save and put the player back where they were half a minute earlier.
+	gen     atomic.Uint64
+	written uint64 // the newest stamp on disk (under mu)
 }
 
 // Open prepares a save directory (creating it and its photos folder).
@@ -173,11 +180,31 @@ func (s *Store) moveAside(tag string) (string, error) {
 
 // Save writes the file atomically and keeps the previous save as save.json.bak.
 func (s *Store) Save(f *File) error {
+	gen := s.Stamp()
 	data, err := Encode(f)
 	if err != nil {
 		return err
 	}
-	return s.Write(data)
+	return s.WriteAt(gen, data)
+}
+
+// Stamp returns the order number for data about to be encoded ([S4]). Take it on
+// the goroutine that owns the state, right before Encode.
+func (s *Store) Stamp() uint64 { return s.gen.Add(1) }
+
+// WriteAt writes data stamped gen (Stamp), unless newer data is already on disk:
+// then it does nothing and returns nil ([S4]).
+func (s *Store) WriteAt(gen uint64, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if gen <= s.written {
+		return nil
+	}
+	if err := s.write(data); err != nil {
+		return err
+	}
+	s.written = gen
+	return nil
 }
 
 // Encode serialises a save file (stamping the version and time). Encoding is the
@@ -197,9 +224,12 @@ func Encode(f *File) ([]byte, error) {
 
 // Write stores already encoded save data atomically (temp file, sync, rename) and
 // keeps the previous save as save.json.bak.
+// Data written this way counts as the newest.
 func (s *Store) Write(data []byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	return s.WriteAt(s.Stamp(), data)
+}
+
+func (s *Store) write(data []byte) error {
 	tmp, err := os.CreateTemp(s.dir, "save-*.tmp")
 	if err != nil {
 		return fmt.Errorf("save: %w", err)

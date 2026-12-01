@@ -583,3 +583,26 @@ export class EnvInterp {
     return c;
   }
 }
+
+/**
+ * [S4] Night clouds take the sky's own tone. Without this the night shading (a dimmed
+ * zenith) drew clouds far darker than the sky behind them: dark floating blobs over
+ * the title screen. At night (dayish → 0) the shade becomes the sky colour itself, the
+ * lit side a faint moonlit sheen of it, and `veil` thins the clouds so they read as
+ * soft cover dimming the stars rather than solid shapes.
+ * @param {{zenith:number[], horizon:number[], moonLight:number[]}} sky
+ * @param {number} dayish 0 at night … 1 by day
+ * @param {number[]} lit3   day lit colour (changed in place)
+ * @param {number[]} shade3 day shade colour (changed in place)
+ * @returns {number} veil: the clouds' opacity factor (1 by day)
+ */
+export function nightCloudTones(sky, dayish, lit3, shade3) {
+  const night = 1 - Math.min(1, Math.max(0, Number(dayish) || 0));
+  if (night <= 0) return 1;
+  const tone = mix3(sky.zenith, sky.horizon, 0.5);
+  const sheen = mix3(tone, sky.moonLight || tone, 0.2);
+  for (let i = 0; i < 3; i++) sheen[i] = Math.min(sheen[i], tone[i] * 1.5);
+  mix3(shade3, tone, night, shade3);
+  mix3(lit3, sheen, night, lit3);
+  return 1 - 0.45 * night;
+}

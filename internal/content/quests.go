@@ -81,11 +81,11 @@ func valleyQuests() []proto.QuestDef {
 		{
 			ID: TutorialQuest, Name: "The Unseen Singer", Category: CatResearch, Giver: NPCMara,
 			Summary: "Something small is singing from the undergrowth along the old woodland trail. Find out what it is.",
-			Story:   "Every morning this week Mara has heard the same voice: a long, loud, rattling song from somewhere low in the tangle beside the old trail. She knows what it is. She would rather you found out for yourself, and she has lent you her field recorder to help.",
+			Story:   "Every morning this week Mara has heard the same voice: a loud, very high trill from somewhere low in the tangle beside the old trail. She knows what it is. She would rather you found out for yourself, and she has lent you her field recorder to help.",
 			Ordered: true, Tutorial: true, AutoStart: true,
 			Objectives: []proto.ObjectiveDef{
 				o("hear", KindHear, tutorialSpecies, 1, "Hear the unknown singer",
-					"Mara's singer lives beside the old trail, on the way from the cabin to the Woodland Entrance. Walk the trail and stop now and then: a loud, fast, rattling song, every ten seconds or so. The ring around the crosshair points to every voice you hear; hold F to listen closely. It counts once you are near enough to hear him properly, within about 60 m.",
+					"Mara's singer lives beside the old trail, on the way from the cabin to the Woodland Entrance. Walk the trail and stop now and then: a loud, very high trill, every ten seconds or so. The ring around the crosshair points to every voice you hear; hold F to listen closely. It counts once you are near enough to hear him properly, within about 60 m.",
 					ParamNear, "true"),
 				o("investigate", KindObserve, tutorialSpecies, 1, "Investigate the sound",
 					"Turn until the ring's mark is straight ahead and walk that way. Each time he sings the mark gets tighter and the sound card tells you how far: stop at about 10 to 15 m. He sings LOW, knee to head height, from the top of a stump, a log, a bush or a low rock: look below the trees, not up into them, for something tiny popping up to sing."),
@@ -151,7 +151,7 @@ func valleyQuests() []proto.QuestDef {
 		{
 			ID: "familiar_voice", Name: "A Familiar Voice", Category: CatAcoustic, Giver: NPCMara,
 			Summary:  "Put a name to three species from their voices alone.",
-			Story:    "You found one singer with your eyes. Mara wants you to find the next three with your ears: listen until you know the pitch and the pattern of a voice, and name it before you have had a proper look.",
+			Story:    "You found your first singer by following its voice. Mara wants three species named by ear (that one counts too if its song was part of your evidence): listen until you know the pitch and the pattern of a voice, and name it before you have had a proper look.",
 			Requires: []string{TutorialQuest},
 			Objectives: []proto.ObjectiveDef{
 				o("voices", KindIdentify, TargetAny, 3, "Identify three species by sound",
@@ -237,7 +237,7 @@ func valleyQuests() []proto.QuestDef {
 			Requires: []string{TutorialQuest},
 			Objectives: []proto.ObjectiveDef{
 				o("light", KindPhoto, TargetAny, 1, "Take a three-star photograph at dawn or in the evening",
-					"Rest at the cabin until dawn or evening. Get the bird in the open, fill a good part of the frame, and let the focus settle before you press the shutter.",
+					"Dawn is 04:30 to 07:00 and evening 18:00 to 21:30, and the light is best in the hour before the sun sets. Rest at the cabin until dawn or evening. Get the bird in the open, fill a good part of the frame, and let the focus settle before you press the shutter.",
 					ParamPhase, "dawn|evening", ParamMinStars, stars(3)),
 			},
 			Rewards: proto.Reward{

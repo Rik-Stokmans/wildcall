@@ -271,3 +271,21 @@ test('dawn mist is pearl / pale gold, never olive-brown', () => {
     assert.ok(Math.max(...m) - Math.min(...m) < 0.25, `soft, low saturation at ${hour}: ${m}`);
   }
 });
+
+// [S4] Night clouds take the sky's tone (no dark blobs on the night title screen).
+test('night clouds are never darker than the sky behind them', async () => {
+  const { nightCloudTones, skyColors: sc } = await import('./skymath.js');
+  const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const sky = { zenith: [0.02, 0.03, 0.12], horizon: [0.06, 0.08, 0.2], moonLight: [0.56, 0.66, 0.91] };
+  const lit = [0.05, 0.05, 0.08], shade = [0.01, 0.01, 0.04]; // the old night look: darker than the sky
+  const veil = nightCloudTones(sky, 0, lit, shade);
+  const skyL = lum([0.04, 0.055, 0.16]);
+  assert.ok(lum(shade) >= skyL * 0.95, `shade ${lum(shade)} vs sky ${skyL}`);
+  assert.ok(lum(lit) >= lum(shade) && lum(lit) <= skyL * 1.7, 'a faint moonlit sheen, not a bright cloud');
+  assert.ok(veil < 0.7, 'thinner at night');
+  // By day nothing changes.
+  const dl = [0.9, 0.9, 0.9], ds = [0.5, 0.55, 0.7];
+  assert.equal(nightCloudTones(sky, 1, dl, ds), 1);
+  assert.deepEqual(dl, [0.9, 0.9, 0.9]);
+  assert.equal(typeof sc, 'function');
+});

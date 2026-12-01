@@ -117,7 +117,15 @@ export function buildCabin(b, o = {}) {
     signpost(s, w / 2 + 1.6, 0, pz0 - 2.4, pal.dark, pal.trim, rand, { boards: 2, angle: rand() * 3 });
     crate(s, -w / 2 - 0.6, 0, backZ - 0.6, 0.6, pal.wood);
   } else {
-    woodpile(s, -w / 2 - 0.7, 0.2, 1.6, 4, shadeHex(pal.wood, 1.1), rand);
+    // [S4] Firewood stacked end-on under its lean-to: from the side the player sees a
+    // wall of round log ends, never a stepped pile that reads as stairs to a side door.
+    for (let r = 0; r < 4; r++) {
+      for (let i = 0; i < 6; i++) {
+        s.cyl(0.12, 0.12, 0.6, rand() < 0.5 ? shadeHex(pal.wood, 1.1) : shadeHex(pal.wood, 1.22), {
+          x: -w / 2 - 0.62, y: 0.13 + r * 0.23, z: -0.42 + i * 0.25 + (r % 2) * 0.06, rz: Math.PI / 2, seg: 7,
+        });
+      }
+    }
     s.block(0.1, 0.9, 0.1, pal.dark, { x: -w / 2 - 0.25, y: 0, z: -0.65 });
     s.block(0.1, 0.9, 0.1, pal.dark, { x: -w / 2 - 0.25, y: 0, z: 1.05 });
     s.box(0.6, 0.08, 1.9, roofHex, { x: -w / 2 - 0.6, y: 1.15, z: 0.2, rz: 0.35 });
@@ -131,11 +139,24 @@ export function buildCabin(b, o = {}) {
       s.ball(0.28, LEAF, { x, y: deck + 0.48, z: pz0 + 0.45, detail: 0 });
     }
     bench(s, w / 4 + 0.25, deck, frontZ - 0.45, Math.PI, shadeHex(pal.wood, 1.05), { len: 1.4 });
+    // [S4] The porch side reads from any side: a tall flag pole by the steps shows over
+    // the roof from behind, and a lantern post at the foot of the steps (lit at dusk)
+    // marks where the path meets the porch.
+    const fpx = w / 2 + 0.8, fpz = pz0 - 0.7;
+    s.cyl(0.055, 0.08, 7.8, 0xd8d0bc, { x: fpx, y: 3.9, z: fpz, seg: 6 });
+    s.ball(0.1, 0xc9a24a, { x: fpx, y: 7.85, z: fpz, detail: 0 });
+    s.box(0.035, 0.85, 1.45, 0xb5523a, { x: fpx, y: 7.2, z: fpz + 0.75, ry: 0.12 });
+    s.box(0.04, 0.16, 1.46, 0xf1e6c8, { x: fpx, y: 7.2, z: fpz + 0.75, ry: 0.12 });
+    const lpx = 1.25, lpz = pz0 - 1.0;
+    s.block(0.12, 1.75, 0.12, pal.dark, { x: lpx, y: 0, z: lpz });
+    s.block(0.5, 0.07, 0.07, pal.dark, { x: lpx + 0.2, y: 1.72, z: lpz });
+    lantern(s, lit ? g : null, lpx + 0.38, 1.47, lpz, 0.15);
   }
 
   // log walls are ~0.35 m thick: circles on the wall line keep the porch walkable
   const blockers = perimeterBlockers(w + 0.2, d + 0.1, { r: 0.42 });
   blockers.push({ lx: chX, lz: chZ, r: 0.5 });
+  if (!ranger) blockers.push({ lx: w / 2 + 0.8, lz: pz0 - 0.7, r: 0.15 }, { lx: 1.25, lz: pz0 - 1.0, r: 0.15 }); // [S4] pole and post
   return {
     surfaces: L.surfaces, blockers, smoke,
     interact: { lx: 0, ly: deck + 1.1, lz: frontZ - 0.9 },

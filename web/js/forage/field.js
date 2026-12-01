@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import { buildPlant, KIND_INFO, VARIANTS, seasonTint } from './plants.js';
 import { createLeafAtlas } from './atlas.js';
-import { isForageKind, nodeId, nodeState, seasonOf, HL_NEAR, highlightTarget, cropGlowColor } from './logic.js';
+import { isForageKind, nodeId, nodeState, seasonOf, HL_NEAR, highlightTarget, cropGlowColor, spentLook, MARK_NEAR, markTarget, inMarkedPatch, baseGlowColor } from './logic.js';
+import { questSearchArea } from '../ui/hud/search-area.js'; // [S3] the quest's marked plant
 
 const CHUNK_RING = 2;          // lod-0 chunks around the player that are scanned
 const SCAN_EVERY = 0.5;        // seconds between chunk scans
@@ -171,10 +172,23 @@ export function createForageField(ctx) {
     const targets = new Map();
     if (glowT <= 0) {
       glowT = 0.1;
+      // [S3] the plant a forage quest marks: the patch of its kind inside the circle
+      const area = questSearchArea(state.profile);
+      let markKind = -1;
+      if (area?.kind === 'forage') {
+        let bd = 1;
+        for (const node of nodes) {
+          const d = Math.hypot(node.x - area.x, node.z - area.z);
+          if (d < bd) { bd = d; markKind = node.kind; }
+        }
+      }
       for (const node of nodes) {
-        if (Math.abs(node.x - f.x) > HL_NEAR || Math.abs(node.z - f.z) > HL_NEAR) continue;
+        const marked = markKind >= 0 && inMarkedPatch(node, area, markKind);
+        const reach = marked ? MARK_NEAR : HL_NEAR;
+        if (Math.abs(node.x - f.x) > reach || Math.abs(node.z - f.z) > reach) continue;
         if (!bearing(node)) continue;
-        const t = highlightTarget(node.x, node.z, cam.position.x, cam.position.z, fwd.x, fwd.z);
+        let t = highlightTarget(node.x, node.z, cam.position.x, cam.position.z, fwd.x, fwd.z);
+        if (marked) t = Math.max(t, markTarget(node.x, node.z, cam.position.x, cam.position.z, fwd.x, fwd.z));
         if (t > 0) targets.set(node.id, t);
       }
       lastTargets = targets;
@@ -194,7 +208,7 @@ export function createForageField(ctx) {
       let touched = false;
       for (let i = 0; i < m.count && i < list.length; i++) {
         if (!ids.has(list[i].id)) continue;
-        const c = cropGlowColor(glow.get(list[i].id) || 0, tmp3);
+        const c = m.userData.base ? baseGlowColor(baseColor(list[i], tmpB), glow.get(list[i].id) || 0, tmp3) : cropGlowColor(glow.get(list[i].id) || 0, tmp3); // [S3] the plant lifts too
         col.setRGB(c[0], c[1], c[2]);
         m.setColorAt(i, col);
         touched = true;
@@ -230,6 +244,23 @@ export function createForageField(ctx) {
     return st.state === 'ripe' ? st.yield.item : null;
   }
 
+  const tmpB = [1, 1, 1];
+  /** [S3] The instance colour of a plant: season tint, a little variety, duller when spent. */
+  function baseColor(node, out, season = seasonOf(state.env), spent = spentLook(isSpent(node))) {
+    const t = seasonTint(node.kind, season);
+    const k = 0.9 + (node.variant & 3) * 0.06;
+    const st = spent.tint || [1, 1, 1];
+    for (let i = 0; i < 3; i++) out[i] = t[i] * k * st[i];
+    return out;
+  }
+
+  /** [S3] Picked and resting (this session or in profile.forage) in a season it bears in. */
+  function isSpent(node) {
+    if (!node.plant) return false;
+    if (pickedNow.has(node.id)) return true;
+    return nodeState(node.plant, node.id, state.profile, state.env).state === 'picked';
+  }
+
   function rebuild() {
     dirty = false;
     const f = feet();
@@ -262,21 +293,22 @@ export function createForageField(ctx) {
       const m = meshFor(key, g.geom, g.material, g.list.length);
       const isBase = key[0] === 'b';
       let i = 0;
-      m.userData.nodes = isBase ? null : g.list; // [R5] for the pick highlight
+      m.userData.nodes = g.list; // [R5] for the pick highlight ([S3] the plant itself too)
+      m.userData.base = isBase;
       for (const node of g.list) {
         // a little per-instance shape variety from the variant byte
         const vb = node.variant;
+        const spent = isBase ? spentLook(isSpent(node)) : null; // [S3] a picked plant shows it
         const sx = node.scale * (0.9 + ((vb >> 2) & 7) / 7 * 0.22);
-        const sy = node.scale * (0.9 + ((vb >> 5) & 7) / 7 * 0.2);
+        const sy = node.scale * (0.9 + ((vb >> 5) & 7) / 7 * 0.2) * (spent ? spent.sy : 1);
         q.setFromAxisAngle(Y, node.rot);
         p3.set(node.x - origin.x, node.y - 0.02, node.z - origin.z);
         s3.set(sx, sy, sx);
         mat4.compose(p3, q, s3);
         m.setMatrixAt(i, mat4);
         if (isBase) {
-          const t = seasonTint(node.kind, season);
-          const k = 0.9 + (vb & 3) * 0.06;
-          col.setRGB(t[0] * k, t[1] * k, t[2] * k);
+          const c = baseGlowColor(baseColor(node, tmpB, season, spent), glow.get(node.id) || 0, tmp3);
+          col.setRGB(c[0], c[1], c[2]);
         } else { const c = cropGlowColor(glow.get(node.id) || 0, tmp3); col.setRGB(c[0], c[1], c[2]); }
         m.setColorAt(i, col);
         i++;

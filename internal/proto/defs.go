@@ -504,6 +504,10 @@ type Mystery struct {
 	// fair strength or better); LastDay is the day it was last noticed (0 = FirstDay).
 	WellHeard int `json:"wellHeard,omitempty"`
 	LastDay   int `json:"lastDay,omitempty"`
+	// [S2] TitleSet: Label is settled (it was made from a full voice, pitch and
+	// pattern, or from a look at its shape or colour) and stays the same for as long
+	// as this is the same mystery.
+	TitleSet bool `json:"titleSet,omitempty"`
 }
 
 // Candidate is one entry in the identification confidence table (spec §13.1).

@@ -136,10 +136,19 @@ export function interactReach(it, horiz, keep = false) {
  * @param {string|null} [prevId]  the id prompted until now
  * @returns the chosen item or null
  */
+/**
+ * [S4] A person within reach and no more than this far off the view (radians, ~60°)
+ * wins over a door, a stall, a sign or a plant, however squarely those are faced: at
+ * the porch E talks to Mara, at the stall E talks to Finn. Further round to the side
+ * the usual "nearer and more central" order holds, so turning to the door still opens it.
+ */
+export const NPC_FIRST_CONE = 1.05;
+
 export function pickInteractable(list, eye, yaw, pitch, prevId = null) {
   if (!list) return null;
   const fwd = lookDir(yaw, pitch);
   let best = null, bestScore = Infinity, kept = null;
+  let person = null, personScore = Infinity; // [S4] the person who takes priority
   for (const it of list) {
     if (!it || !it.pos) continue;
     const dx = it.pos.x - eye.x, dy = (it.pos.y ?? eye.y) - eye.y, dz = it.pos.z - eye.z;
@@ -159,8 +168,9 @@ export function pickInteractable(list, eye, yaw, pitch, prevId = null) {
     if (horiz > strict.reach || ang > strict.cone) { kept = it; continue; } // only the prompted one stays
     const score = horiz / strict.reach + ang * 0.9;
     if (score < bestScore) { bestScore = score; best = it; }
+    if (it.kind === 'npc' && ang <= NPC_FIRST_CONE && score < personScore) { personScore = score; person = it; }
   }
-  return best || kept;
+  return person || best || kept;
 }
 
 // ---------------------------------------------------------------------------

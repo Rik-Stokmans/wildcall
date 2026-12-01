@@ -41,13 +41,13 @@ test('a finished quest keeps its line: return to the giver to hand it in', () =>
   const p = { quests: { unseen_singer: { status: 'complete', tracked: true, progress: { hear: 1, photo: 1 } } } };
   const t = trackedQuest(p, defs, 3, world);
   assert.equal(t.stage, 'handin');
-  assert.deepEqual(t.objectives.map((o) => o.text), ['Return to Mara to hand it in']);
+  assert.deepEqual(t.objectives.map((o) => o.text), ['Return to Mara on the cabin porch']);
   // Untracked but finished: still shown when nothing else is tracked.
   p.quests.unseen_singer.tracked = false;
-  assert.equal(trackedQuest(p, defs, 3, world).objectives[0].text, 'Return to Mara to hand it in');
+  assert.equal(trackedQuest(p, defs, 3, world).objectives[0].text, 'Return to Mara on the cabin porch');
   // A board contract is handed in at the desk.
   const b = { quests: { contract_census: { status: 'complete', tracked: true, progress: { s: 5 } } } };
-  assert.equal(trackedQuest(b, defs, 3, world).objectives[0].text, 'Hand it in at the Research Desk');
+  assert.equal(trackedQuest(b, defs, 3, world).objectives[0].text, 'Hand it in at the Research Desk in your cabin');
 });
 
 test('a quest finished in passing points to its hand-in before the tracked quest', () => {
@@ -61,7 +61,7 @@ test('a quest finished in passing points to its hand-in before the tracked quest
   const t = trackedQuest(p, defs, 3, world);
   assert.equal(t.stage, 'handin');
   assert.equal(t.id, 'old_watchtower');
-  assert.deepEqual(t.objectives.map((o) => o.text), ['Return to June to hand it in']);
+  assert.deepEqual(t.objectives.map((o) => o.text), ['Return to June at the Ranger Station']);
   // Once handed in, the tracked quest's next step comes back.
   p.quests.old_watchtower.status = 'turned_in';
   assert.deepEqual(trackedQuest(p, defs, 3, world).objectives.map((o) => o.text), ['Photograph feeding']);
@@ -77,7 +77,7 @@ test('the tracked active quest wins; nothing under way offers the suggested ques
   assert.equal(s.stage, 'start');
   assert.equal(s.suggested, true);
   assert.equal(s.id, 'perfect_moment');
-  assert.equal(s.objectives[0].text, 'Talk to Finn at his stall by the Woodland Entrance');
+  assert.equal(s.objectives[0].text, "Talk to Finn at Finn's Field Supply by the Woodland Entrance");
   p.quests.old_watchtower = { status: 'active', tracked: true, progress: {} };
   assert.deepEqual(trackedQuest(p, defs, 3, world).objectives.map((o) => o.text), ['Find it']);
   // The player put the tracker away: an untracked active quest means no suggestion.
@@ -163,7 +163,11 @@ test('June and Alder after the first Finn visit', () => {
 });
 
 test('evening, too-dark and nest-material notes', () => {
-  assert.equal(eveningDue({ phase: 'Evening', light: 0.3 }), true);
+  assert.equal(eveningDue({ phase: 'Evening', light: 0.15 }), true);
+  // [S1] Round 9: 19:26 on a clear spring evening (light about 0.42) is still Golden
+  // Hour's window: the note must not say the light is going yet.
+  assert.equal(eveningDue({ phase: 'Evening', light: 0.42 }), false);
+  assert.equal(eveningDue({ phase: 'Evening', light: 0.3 }), false);
   assert.equal(eveningDue({ phase: 'Evening', light: 0.8 }), false);
   assert.equal(eveningDue({ phase: 'Night', light: 0 }), true);
   assert.equal(eveningDue({ phase: 'Midday', light: 1 }), false);
@@ -189,4 +193,14 @@ test('the too-dark note waits for real dusk, not for light being the weakest fac
   state.env = { light: 0.08, phase: 'Night', time: 21.2 };
   bus.emit('net:sighting', { bird: 1, blocked: 'dark' });
   assert.ok(wanted.includes('dark'), 'real dusk: the note comes');
+});
+
+// [S1] Round 9 (friend test): "[M] opens your map..." read as broken. Every tip, with or
+// without a key badge in front, is a sentence that starts with a capital letter.
+test('every hint text reads as a sentence after its key badge', async () => {
+  const { HINTS } = await import('./hints.js');
+  for (const [id, h] of Object.entries(HINTS)) {
+    assert.match(h.text, /^[A-Z]/, `hint ${id} starts in lowercase: ${h.text}`);
+    assert.match(h.text, /[.!?)]$/, `hint ${id} does not end as a sentence: ${h.text}`);
+  }
 });

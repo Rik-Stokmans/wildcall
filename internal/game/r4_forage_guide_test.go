@@ -31,7 +31,7 @@ func TestTeaPointsAtAPickablePlant(t *testing.T) {
 	first := *st.Area
 	centre := core.Vec3{X: first.X, Z: first.Z}
 	t.Logf("area: %+v, %.0f m from the cabin", first, centre.DistXZ(cabin.Pos))
-	if !strings.HasPrefix(first.Name, "a wild plant") || centre.DistXZ(cabin.Pos) > 300 {
+	if !strings.Contains(first.Name, ": ") || centre.DistXZ(cabin.Pos) > 300 { // [S3] the area names the plant and its look
 		t.Errorf("area %+v is not a nearby named plant", first)
 	}
 	plants := s.world.ForageNear(first.X, first.Z, 0.5)
@@ -64,16 +64,16 @@ func TestTeaPointsAtAPickablePlant(t *testing.T) {
 
 func TestForageAreaNames(t *testing.T) {
 	for _, c := range []struct {
-		plant, near string
-		cabin       bool
-		want        string
-	}{
-		{"Elder", "Naturalist Cabin", true, "the elder by the cabin"},
-		{"Bramble (Blackberry)", "Meadow Clearing", false, "the bramble near Meadow Clearing"},
-		{"Water Mint", "", false, "the water mint"},
-		{"", "Meadow Clearing", false, "a wild plant near Meadow Clearing"},
+		plant, look, near string
+		cabin             bool
+		want              string
+	}{ // [S3] the plant is always named, with what it looks like
+		{"Elder", "a pale-barked shrub", "Naturalist Cabin", true, "Elder: a pale-barked shrub by the cabin"},
+		{"Bramble (Blackberry)", "", "Meadow Clearing", false, "Bramble near Meadow Clearing"},
+		{"Water Mint", "low, purple-flushed leaves", "", false, "Water Mint: low, purple-flushed leaves"},
+		{"", "", "Meadow Clearing", false, "A wild plant near Meadow Clearing"},
 	} {
-		if got := content.ForageAreaName(c.plant, c.near, c.cabin); got != c.want {
+		if got := content.ForageAreaName(c.plant, c.look, c.near, c.cabin); got != c.want {
 			t.Errorf("ForageAreaName(%q) = %q, want %q", c.plant, got, c.want)
 		}
 	}

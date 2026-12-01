@@ -382,7 +382,9 @@ export function resultView(r, ctx = {}) {
       // and any note that repeats this line is dropped.
       return {
         kind: 'probable', tone: 'hope', title: 'Probable identification',
-        lead: `${nameOf(r.species) || 'Your guess'} (${r.confidence | 0}% sure)`,
+        // [INT] "(100% sure)" beside "probable" read as a contradiction: a confident name that
+        // still lacks a colour or mark says so instead of a percentage
+        lead: (r.confidence | 0) >= CERTAIN_CONFIDENCE ? `${nameOf(r.species) || 'Your guess'} (no colour or mark noted yet)` : `${nameOf(r.species) || 'Your guess'} (${r.confidence | 0}% sure)`,
         lines: dedupeLines([...(feedback ? [feedback] : []),
           'Noted in your journal as probable. A clearer look, a photograph or a recording of it would confirm it.', ...notes.filter((n) => !/probable/i.test(n))]),
         xp: r.xp | 0, added: true, species: r.species,

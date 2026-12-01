@@ -2,7 +2,7 @@
 // the soft twin-barrel binocular mask (one round field for the spotting scope), the
 // camera viewfinder, the recorder panel and the focused-listening vignette. DOM only;
 // all numbers come from tools.js.
-import { binoMask } from './optics.js';
+import { binoMask, zoomReadout } from './optics.js'; // [S3 hook] zoomReadout
 import { formatTimer } from './field.js';
 
 function div(cls, parent, text) {
@@ -133,11 +133,11 @@ export function createOverlay(root) {
       // Light loss at dusk/night is a dark wash over the glass, not a filter on the HUD.
       binoTint.style.opacity = String(Math.max(0, Math.min(0.6, 1 - brightness)));
     },
-    camera({ zoom, filmLeft, filmCap, focus, noFilm, braced = null }) {
+    camera({ zoom, zoomMax = 0, filmLeft, filmCap, focus, noFilm, braced = null }) { // [S3 hook] zoomMax
       setBraced(camBraced, braced);
       camFilm.textContent = filmCap > 0 ? `${filmLeft} / ${filmCap}` : '';
       camFilm.classList.toggle('tool-cam-film-low', filmCap > 0 && filmLeft <= 2);
-      camZoom.textContent = `${zoom.toFixed(1)}×`;
+      camZoom.textContent = zoomReadout(zoom, zoomMax); // [S3 hook] "3.0× of 3×"
       camFocus.textContent = focus === 'locked' ? 'AF ●' : focus === 'near' ? 'AF ◐' : 'AF ○';
       brackets.dataset.focus = focus;
       cam.classList.toggle('tool-cam-empty', !!noFilm);

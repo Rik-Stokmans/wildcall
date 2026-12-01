@@ -228,3 +228,39 @@ test('[INT] Professor Alder at his lab keeps a label beside the Creekside pin', 
   ]);
   assert.ok(!q.has('npc:alder'), 'Alder is named on the map');
 });
+
+// [S1] Round 9 (second friend test): Mara hidden under the home icon, no shop on the map.
+test('[S1] the tracker names a person: a marker of their own, lifted beside the cabin, never quiet', async () => {
+  const { buildMarkers, quietLabels, targetMarker } = await import('./map-data.js');
+  const home = { x: 0, z: 0 };
+  const pois = {
+    cabin: { id: 'cabin', kind: 'cabin', pos: { x: 0, z: 0 } },
+    npc_mara: { id: 'npc_mara', kind: 'npc', pos: { x: 5, z: 4 } },
+    npc_finn: { id: 'npc_finn', kind: 'npc', pos: { x: 100, z: -200 } },
+    shop_finn: { id: 'shop_finn', kind: 'shop', name: "Finn's Field Supply", pos: { x: 104, z: -203 } },
+  };
+  const npcs = { mara: { id: 'mara', name: 'Mara', poi: 'npc_mara', role: 'Veteran Naturalist' }, finn: { id: 'finn', name: 'Finn', poi: 'npc_finn', role: 'Equipment Specialist' } };
+  const quests = {
+    unseen_singer: { id: 'unseen_singer', name: 'The Unseen Singer', giver: 'mara', ordered: true, autoStart: true, objectives: [{ id: 'h', text: 'Hear', count: 1 }] },
+    perfect_moment: { id: 'perfect_moment', name: 'A Perfect Moment', giver: 'finn', objectives: [{ id: 'f', text: 'Photo', count: 1 }] },
+  };
+  const ms = buildMarkers({ locations: {}, pois, npcs, flags: {}, quests, questStates: { unseen_singer: { status: 'complete', tracked: true, progress: { h: 1 } } }, home, isExplored: () => true });
+  const t = ms.find((m) => m.type === 'target');
+  assert.ok(t, 'no target marker');
+  assert.equal(t.label, 'Mara – hand in');
+  assert.equal(t.lift, true);
+  assert.deepEqual([t.x, t.z], [5, 4]);
+  // Its label is never quietened, even right on top of the cabin's.
+  const items = ms.map((m) => ({ key: m.key, type: m.type, x: m.x, y: m.z, label: m.label }));
+  assert.ok(!quietLabels(items).has('target'));
+  // Finn's stall: his pin is the shop, named, and the shop has no hidden pin of its own.
+  const f = ms.find((m) => m.key === 'npc:finn');
+  assert.equal(f.icon, 'shop');
+  assert.equal(f.label, "Finn's Field Supply · Finn");
+  assert.ok(!ms.some((m) => m.key === 'loc:shop_finn'));
+  // After the hand-in: the next person (Finn) is the target, lifted off his shop's pin.
+  const next = targetMarker({ questStates: { unseen_singer: { status: 'turned_in' }, perfect_moment: { status: 'available', progress: {} } }, quests, npcs, pois, home });
+  assert.equal(next.label, 'Finn – next quest');
+  assert.equal(next.lift, true);
+  assert.equal(next.nearHome, false);
+});

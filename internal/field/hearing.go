@@ -364,7 +364,8 @@ func Hear(c *Context, ev core.EcoEvent, bird core.BirdState, p proto.Pose, rng *
 		// alone, or after about FamiliarFocusSeconds of focused listening (ClueBoard).
 		cl.Familiar = true
 		h.voiceOf = sp.ID
-		if st.CallRecognise >= 1 || (st.CallMemory >= 1 && know.Recorded(sp.ID)) || know.IDMethod(sp.ID) == "sound" {
+		if st.CallRecognise >= 1 || (st.CallMemory >= 1 && know.Recorded(sp.ID)) || know.IDMethod(sp.ID) == "sound" ||
+			NotedVoice(know.Evidence(sp.ID), call) {
 			cl.Known = sp.ID
 		}
 	} else if m := know.Mystery(sp.ID); m != nil {
@@ -376,6 +377,16 @@ func Hear(c *Context, ev core.EcoEvent, bird core.BirdState, p proto.Pose, rng *
 	h.Clue, h.Evidence = cl, evid
 	h.sharpen(1)
 	return h, true
+}
+
+// NotedVoice reports whether the journal notes of an identified species hold exactly
+// this call's pitch and pattern: the player has listened to this voice closely (F)
+// before, so they know it when they hear it again, also after a reload. [S2] The
+// entry's notes gain the pitch and pattern from any focused hearing of the bird (the
+// song overwrites, other calls fill gaps), so this is the lasting form of the
+// ClueBoard's "about FamiliarFocusSeconds of focused listening" rule.
+func NotedVoice(ev map[string]string, call core.Call) bool {
+	return ev != nil && call.Pitch != "" && call.Pattern != "" && ev["pitch"] == call.Pitch && ev["pattern"] == call.Pattern
 }
 
 // AudibleRange is the distance in metres at which a call can be heard by a listener

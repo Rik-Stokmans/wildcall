@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Rik-Stokmans/wildcall/internal/content"
 	"github.com/Rik-Stokmans/wildcall/internal/core"
@@ -41,10 +42,13 @@ const (
 	observeEvery  = 0.25 // s: observation ticks at 4 Hz
 	envEvery      = 1.0  // s
 	poiEvery      = 1.0  // s
-	autosaveEvery = 30.0 // s
-	minorPushGap  = 2.0  // s between profile pushes caused only by fog / totals
-	poiRadius     = 700  // m: POIs and trails streamed around the player
-	poiForget     = 950  // m: beyond this a sent POI is forgotten (the client drops it at ~900)
+	autosaveEvery = 30.0 // s of tick time (see autosaveWall)
+	// [S4] autosaveWall is the real-time ceiling on lost play: the tick's dt is
+	// clamped, so on a loaded machine 30 "tick seconds" took a minute or more.
+	autosaveWall  = 15 * time.Second
+	minorPushGap  = 2.0 // s between profile pushes caused only by fog / totals
+	poiRadius     = 700 // m: POIs and trails streamed around the player
+	poiForget     = 950 // m: beyond this a sent POI is forgotten (the client drops it at ~900)
 	snapshotR     = field.MaxSightRange
 	cabinEnter    = 16 // m from the cabin: arrival (develops the film)
 	cabinLeave    = 30 // m: hysteresis
@@ -125,11 +129,14 @@ type Session struct {
 	sentTrail map[string]core.Vec3
 	// The 700 m POI/trail query runs off the simulation goroutine (a cold query
 	// generates structure cells and routes trails: tens of milliseconds).
-	saving  atomic.Bool // an autosave write is in flight
-	poiCh   chan poiResult
-	poiBusy bool
-	warmed  map[[2]int32]bool // eco cells whose perches have been pre-generated
-	warmedW *world.World
+	saving atomic.Bool // an autosave write is in flight
+	// [S4] lastAutosave is when the last autosave was started (wall clock): the runner
+	// saves at least every autosaveWall real seconds, however slowly the ticks come.
+	lastAutosave time.Time
+	poiCh        chan poiResult
+	poiBusy      bool
+	warmed       map[[2]int32]bool // eco cells whose perches have been pre-generated
+	warmedW      *world.World
 
 	// Player state.
 	pose       proto.Pose
@@ -487,16 +494,18 @@ func (s *Session) autosave() {
 	if s.saving.Load() {
 		return
 	}
+	s.lastAutosave = time.Now() // [S4] the runner's real-time cadence (autosaveWall)
+	st := s.cfg.Store
+	gen := st.Stamp() // [S4] taken before encoding: an older write never lands after a newer one
 	data, err := save.Encode(s.File())
 	if err != nil {
 		s.logf("autosave: %v", err)
 		return
 	}
 	s.saving.Store(true)
-	st := s.cfg.Store
 	go func() {
 		defer s.saving.Store(false)
-		if err := st.Write(data); err != nil {
+		if err := st.WriteAt(gen, data); err != nil {
 			s.logf("autosave: %v", err)
 		}
 	}()
@@ -863,4 +872,20 @@ func trim(s string, n int) string {
 		out = out[:len(out)-1]
 	}
 	return out
+}
+
+// autosaveDue saves when autosaveWall real seconds have passed since the last
+// autosave ([S4]), once the player is in the adventure; Tick's own 30 s cadence runs
+// on clamped tick time and falls behind on a loaded machine.
+func (s *Session) autosaveDue(now time.Time) {
+	if !s.hasSave || s.p == nil {
+		return
+	}
+	if s.lastAutosave.IsZero() {
+		s.lastAutosave = now
+		return
+	}
+	if now.Sub(s.lastAutosave) >= autosaveWall {
+		s.autosave()
+	}
 }

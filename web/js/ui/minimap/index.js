@@ -29,7 +29,7 @@ import { createWaypointStore } from './waypoints.js';
 import { hudLevel } from '../hud/visibility.js';
 import {
   ZOOMS, mapRotation, northMarker, arrowRotation, scaleFor, baseStale, poseChanged,
-  placeMarkers, placeWaypoints, reachedWaypoints, shortDistance, spreadRim,
+  placeMarkers, placeWaypoints, reachedWaypoints, shortDistance, spreadRim, targetDrawPos, // [S1] targetDrawPos
 } from './mm-math.js';
 
 const MARGIN = 30;           // px of pre-drawn map around the disc (covers walking between redraws)
@@ -342,7 +342,15 @@ export default {
           }
           badge(g, p.x, p.y, 6.5, '#C98A50', '#A96D38', 'quest', '#24402F');
         }
-        else if (t === 'npc') badge(g, p.x, p.y, 6, '#F2EBDD', '#627F9A', 'npc', '#627F9A');
+        else if (t === 'target') { // [S1] the person the tracker names: amber, lifted beside the cabin, named
+          const d = targetDrawPos(p, R);
+          if (d.stem) { g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(d.x, d.y); g.lineWidth = 1.6; g.strokeStyle = '#A96D38'; g.stroke(); g.beginPath(); g.arc(p.x, p.y, 1.8, 0, Math.PI * 2); g.fillStyle = '#A96D38'; g.fill(); }
+          g.beginPath(); g.arc(d.x, d.y, 11, 0, Math.PI * 2); g.fillStyle = 'rgba(240,195,142,0.35)'; g.fill();
+          badge(g, d.x, d.y, 8, '#E3A25E', '#F2EBDD', p.m.icon || 'npc', '#24402F');
+          if (p.clamped) { const k = (Math.hypot(p.x, p.y) - 17) / Math.max(1, Math.hypot(p.x, p.y)); haloText(g, shortDistance(p.dist), p.x * k, p.y * k, 8.5, '#7A4A1E'); }
+          else haloText(g, p.m.name || '', d.x, d.y - 15, 9, '#7A4A1E');
+        }
+        else if (t === 'npc') badge(g, p.x, p.y, 6, '#F2EBDD', '#627F9A', p.m.icon || 'npc', '#627F9A'); // [S1] Finn's pin is his shop
         else if (p.m.unvisited) { g.save(); g.globalAlpha = 0.6; badge(g, p.x, p.y, 5.5, 'rgba(242,235,221,0.8)', '#6E8A74', p.m.icon || 'landmark', '#355C43'); g.restore(); }
         else badge(g, p.x, p.y, 6, 'rgba(242,235,221,0.95)', '#355C43', p.m.icon || 'landmark', '#355C43');
       }

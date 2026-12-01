@@ -358,8 +358,11 @@ export function dipCurve(t) {
  * [R5] The pick highlight: a ripe plant within HL_NEAR metres, in front of the player,
  * is lifted gently towards warm cream (the bird rim's colour family) so the player
  * sees what can be picked. Subtle: never a marker, eased in and out.
+ * [S3] Reaches ~12 m (friend test: "I walked around the cabin ... and never saw a Pick
+ * prompt"): full within HL_FULL, fading out to nothing at HL_NEAR.
  */
-export const HL_NEAR = 5.5;
+export const HL_NEAR = 12;
+export const HL_FULL = 8;
 export const HL_CONE = Math.cos((40 * Math.PI) / 180); // within ~40° of the view
 export const HL_LIFT = 0.5;                            // fraction of the way to cream
 const HL_CREAM = [1.0, 0.95, 0.81];
@@ -373,7 +376,52 @@ export function highlightTarget(nx, nz, px, pz, fx, fz) {
   if (!(fl > 1e-6)) return 0;
   const c = (dx * fx + dz * fz) / (d * fl);
   if (c < HL_CONE) return 0;
-  return Math.min(1, (HL_NEAR - d) / 1.5);
+  return Math.min(1, (HL_NEAR - d) / (HL_NEAR - HL_FULL));
+}
+
+/**
+ * [S3] The plant a quest marks (its search area: the patch of that kind inside the
+ * circle) is lifted from further away, so "the next marked plant" can be found by eye:
+ * full within MARK_FULL metres in view, fading out at MARK_NEAR.
+ */
+export const MARK_NEAR = 26;
+export const MARK_FULL = 18;
+export function markTarget(nx, nz, px, pz, fx, fz) {
+  const d = Math.hypot(nx - px, nz - pz);
+  if (d > MARK_NEAR) return 0;
+  if (d < 3) return 1;
+  const fl = Math.hypot(fx, fz);
+  if (!(fl > 1e-6)) return 0;
+  if ((nx - px) * fx / (d * fl) + (nz - pz) * fz / (d * fl) < HL_CONE) return 0;
+  return Math.min(1, (MARK_NEAR - d) / (MARK_NEAR - MARK_FULL));
+}
+
+/** [S3] Is node (kind, x, z) part of the marked patch of the area whose centre plant is `centreKind`? */
+export function inMarkedPatch(node, area, centreKind) {
+  if (!area || node.kind !== centreKind) return false;
+  return Math.hypot(node.x - area.x, node.z - area.z) <= Math.max(2, area.radius || 0);
+}
+
+/**
+ * [S3] The highlight also lifts the plant itself a little (its leaves toward warm
+ * cream), so a bed of nettles or a bush reads as "this one" and not only its fruit.
+ */
+export const HL_BASE_LIFT = 0.35;
+export function baseGlowColor(base, g, out = [1, 1, 1]) {
+  const k = HL_BASE_LIFT * Math.max(0, Math.min(1, g));
+  for (let i = 0; i < 3; i++) out[i] = base[i] + (HL_CREAM[i] - base[i]) * k;
+  return out;
+}
+
+/**
+ * [S3] A spent plant (picked, resting until it bears again) shows it: its leaves are
+ * drawn a little duller and browner and it stands a touch lower, and its fruit or
+ * flowers are gone. Returns the multiplier for the base colour and the height factor.
+ */
+export const SPENT_TINT = [0.8, 0.72, 0.58];
+export const SPENT_SQUASH = 0.88;
+export function spentLook(spent) {
+  return spent ? { tint: SPENT_TINT, sy: SPENT_SQUASH } : { tint: null, sy: 1 };
 }
 
 /** [R5] The instance colour of a crop with highlight g (crops are drawn untinted). */

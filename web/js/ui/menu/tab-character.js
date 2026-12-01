@@ -4,10 +4,11 @@ import { el, icon, button, progressBar, STAT_INFO, formatStat, label } from '../
 import * as L from './logic.js';
 import { stat } from './common.js';
 import { playerName } from './shell-logic.js';
+import { abilitySummary } from './charstats.js'; // [S4]
 
 const GROUP_NAMES = {
   optics: 'Binoculars', camera: 'Camera', audio: 'Listening & recording',
-  backpack: 'Pack', field: 'In the field',
+  backpack: 'Pack', field: 'In the field', observation: 'Observation', knowledge: 'Knowledge', general: 'Progress',
 };
 
 export function renderCharacter(ctx, st) {
@@ -77,24 +78,44 @@ export function renderCharacter(ctx, st) {
   const t = p.totals || {};
   const totals = el('div', { class: 'menu-card' },
     el('h3', { class: 'menu-h3' }, icon('journal', 16), 'Field record'),
+    // [S4] Rows still at zero wait until they mean something (species always show).
     el('div', { class: 'menu-totals' },
       stat('Species identified', L.speciesIdentified(p)),
-      stat('Species documented', L.speciesDocumented(p)),
+      L.speciesDocumented(p) ? stat('Species documented', L.speciesDocumented(p)) : null,
       stat('Places discovered', Object.keys(p.journal?.locations || {}).length),
-      stat('Rare discoveries', (p.journal?.rare || []).length),
-      stat('Photographs', t.photos || 0),
-      stat('Recordings', t.recordings || 0),
+      (p.journal?.rare || []).length ? stat('Rare discoveries', (p.journal?.rare || []).length) : null,
+      t.photos ? stat('Photographs', t.photos) : null,
+      t.recordings ? stat('Recordings', t.recordings) : null,
       stat('Distance walked', L.formatDistance(t.distance)),
       stat('Time afield', L.formatDuration(t.seconds)),
-      stat('Birds startled', t.flushed || 0)));
+      t.flushed ? stat('Birds startled', t.flushed) : null));
 
+  // [S4] A beginner sees only what is worth reading now: the instruments in hand and
+  // what has changed since the first day, under plain headings. The full table waits
+  // behind "All details" (it remembers being open while the menu is).
+  const sum = abilitySummary(state.stats, STAT_INFO, p.equipped || {});
+  const statRow = (r) => el('div', { class: 'menu-statrow', title: r.info.desc || '' },
+    el('span', r.info.label), el('b', formatStat(r.key, r.value)));
+  const summary = el('div', { class: 'menu-statgrid menu-statgrid-brief' },
+    sum.sections.map((g) => el('div', { class: 'menu-statgroup' },
+      el('div', { class: 'menu-statgroup-title' }, g.title),
+      g.rows.map(statRow))),
+    sum.pack ? el('div', { class: 'menu-statgroup' },
+      el('div', { class: 'menu-statgroup-title' }, 'Pack'),
+      el('div', { class: 'menu-statrow', title: 'The size of your pack grid, in cells.' },
+        el('span', 'Pack size'), el('b', `${sum.pack.w} × ${sum.pack.h}`))) : null);
   const groups = L.groupStats(state.stats, STAT_INFO);
-  const stats = el('div', { class: 'menu-card' },
-    el('h3', { class: 'menu-h3' }, icon('info', 16), 'Your abilities'),
+  const all = el('details', { class: 'menu-statall' },
+    el('summary', `All details (${sum.total})`),
     el('div', { class: 'menu-statgrid' }, groups.map((g) => el('div', { class: 'menu-statgroup' },
       el('div', { class: 'menu-statgroup-title' }, GROUP_NAMES[g.group] || label(g.group)),
-      g.rows.map((r) => el('div', { class: 'menu-statrow' },
-        el('span', r.info.label), el('b', formatStat(r.key, r.value))))))));
+      g.rows.map(statRow)))));
+  all.open = !!st.statsAll;
+  all.addEventListener('toggle', () => { st.statsAll = all.open; });
+  const stats = el('div', { class: 'menu-card' },
+    el('h3', { class: 'menu-h3' }, icon('info', 16), 'Your abilities'),
+    sum.shown ? summary : el('div', { class: 'menu-faint' }, 'Everything is as it was on your first day.'),
+    all);
 
   return el('div', { class: 'menu-cols menu-character' },
     el('div', { class: 'menu-col menu-col-narrow', 'data-scroll': 'char-l' }, levelCard, pointsRow, credits, repCard),

@@ -388,6 +388,7 @@ export function createTools(ctx, player) {
       const film = state.profile?.film;
       overlay.camera({
         zoom,
+        zoomMax: zoomRange('camera', stats)[1], // [S3] the readout shows the range
         filmLeft: filmLeft(film, t.pendingShots),
         filmCap: num(film?.cap, 0),
         focus: focusState(t.sharp),

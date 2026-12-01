@@ -1,6 +1,7 @@
 package field
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/Rik-Stokmans/wildcall/internal/core"
@@ -153,6 +154,38 @@ func MysteryTitle(ev map[string]string, seen bool) string {
 		return "An unfamiliar bird"
 	}
 	return "An unfamiliar voice"
+}
+
+// TitleSettled reports whether evidence is enough for a mystery's lasting title: a
+// full voice (pitch and pattern) or a look at its shape or main colour. [S2]
+func TitleSettled(ev map[string]string) bool {
+	return (ev["pitch"] != "" && ev["pattern"] != "") || ev["shape"] != "" || ev["primary"] != ""
+}
+
+// DistinctTitle makes a title unique among taken ones without a bare number: the
+// second alike is "Another …", then "A third …" up to "A fifth …"; only beyond that a
+// number in brackets. [S2]
+func DistinctTitle(t string, taken func(string) bool) string {
+	if !taken(t) {
+		return t
+	}
+	rest := t
+	for _, a := range [...]string{"The ", "An ", "A "} {
+		if strings.HasPrefix(t, a) {
+			rest = t[len(a):]
+			break
+		}
+	}
+	for _, lead := range [...]string{"Another ", "A third ", "A fourth ", "A fifth "} {
+		if c := lead + rest; !taken(c) {
+			return c
+		}
+	}
+	for n := 6; ; n++ {
+		if c := t + " (" + strconv.Itoa(n) + ")"; !taken(c) {
+			return c
+		}
+	}
 }
 
 func words(v string) string {

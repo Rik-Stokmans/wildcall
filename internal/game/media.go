@@ -112,7 +112,11 @@ func (s *Session) msgPhoto(d []byte) {
 					qb, qsp, qpos = fb, fsp, birdPos(birds, fb.ID, meta)
 				}
 			}
-			s.questEvent(content.Photographed(qsp.ID, qb.Act.Key(), meta.Stars, s.at(qpos)))
+			if ok, why := s.questPhotoCounts(qb, qsp.ID); ok { // [S3 hook] the bird must be the photo's subject
+				s.questEvent(content.Photographed(qsp.ID, qb.Act.Key(), meta.Stars, s.at(qpos)))
+			} else if why != "" {
+				res.Notes = append([]string{why}, res.Notes...) // [S3 hook]
+			}
 			if rd, ok := field.RareFromPhoto(ctx, sc); ok {
 				rd.Photo = id
 				s.logRare(rd, sp.ID, pos)

@@ -58,6 +58,17 @@ export const ZOOM_STEP = 1.12;
  */
 export const CAMERA_ZOOM_STEP = ZOOM_STEP ** 3;
 
+/**
+ * [S3] The camera's zoom readout shows the range, so the player sees the lens is at its
+ * end ("3.0× of 3×"; second friend test: "Photo zoom stopped at 3x").
+ */
+export function zoomReadout(zoom, max) {
+  const z = `${(Number.isFinite(zoom) ? zoom : 1).toFixed(1)}×`;
+  if (!(max > 1)) return z;
+  const m = Math.abs(max - Math.round(max)) < 0.05 ? String(Math.round(max)) : max.toFixed(1);
+  return `${z} of ${m}×`;
+}
+
 /** Magnification ratio of one wheel notch for a tool. */
 export function zoomStep(tool) {
   return tool === 'camera' ? CAMERA_ZOOM_STEP : ZOOM_STEP;

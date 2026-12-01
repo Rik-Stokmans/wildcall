@@ -476,3 +476,7 @@
   .enc-rare .enc-medallion-face svg { width: 70px; height: 70px; }
   .enc-rare .enc-medallion-glow { inset: -22px; }
 }
+
+/* [INT] round 9: "What you heard" beside the chosen bird's song, on one row */
+.enc-compare-calls { grid-auto-flow: column; justify-content: start; margin: 8px 0 4px; }
+.enc-call.playing:hover:not(:disabled) { background: var(--forest-deep); } /* [INT] a playing call stays readable under the mouse (cream text on the hover cream) */

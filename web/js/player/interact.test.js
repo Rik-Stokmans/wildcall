@@ -45,3 +45,25 @@ test('E opens the pack only when no prompt has shown for a moment', () => {
   assert.equal(packOnInteract({ target: null, promptGoneAt: 1000, now: 1000 + PACK_AFTER_PROMPT_MS }), true);
   assert.equal(packOnInteract({ target: null, promptGoneAt: -Infinity, now: 0 }), true);
 });
+
+// [S4] A person you are near and roughly facing wins over a door, a stall, a plant.
+test('a person roughly in view wins over the cabin door, the stall and a plant', () => {
+  const door = { id: 'cabin', kind: 'cabin', pos: at(1.6, 0), radius: 4 };
+  // Mara 45° to the left at 2.2 m while the door is dead ahead and closer.
+  const mara = { id: 'npc_mara', kind: 'npc', pos: at(2.2, -0.8, 1.7), radius: 3.5 };
+  assert.equal(pickInteractable([door, mara], eye, 0, 0)?.id, 'npc_mara');
+  assert.equal(pickInteractable([door, mara], eye, 0, 0, 'cabin')?.id, 'npc_mara', 'even when the door was prompted');
+  // Finn behind his counter: the stall's Browse point is nearer, Finn still answers.
+  const stall = { id: 'shop_finn', kind: 'shop', pos: at(1.2, 0.1), radius: 4 };
+  const finn = { id: 'npc_finn', kind: 'npc', pos: at(2.5, 0.5, 1.2), radius: 3.5 };
+  assert.equal(pickInteractable([stall, finn], eye, 0, 0)?.id, 'npc_finn');
+  const plant = { id: 'fg@1', kind: 'forage', pos: at(0.9, 0), radius: 1.75 };
+  const june = { id: 'npc_june', kind: 'npc', pos: at(4, 0.6, 1.2), radius: 3.5 };
+  assert.equal(pickInteractable([plant, june], eye, 0, 0)?.id, 'npc_june');
+  // Turned to the door with Mara well round to the side (80°): the door.
+  const side = { ...mara, pos: at(2.2, -1.4, 1.7) };
+  assert.equal(pickInteractable([door, side], eye, 0, 0)?.id, 'cabin');
+  // Out of her reach: the door.
+  const far = { ...mara, pos: at(6, -0.3, 1.7) };
+  assert.equal(pickInteractable([door, far], eye, 0, 0)?.id, 'cabin');
+});

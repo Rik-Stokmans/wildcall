@@ -8,24 +8,26 @@ import { hintBlocked, eveningDue, nestMaterialDue, darkForMarks, nearPickable, T
 import { bindQuestWorld } from './quest.js';
 import { questSearchArea } from './search-area.js';
 
+// [S1] Round 9: a tip shows after its key badge ("[M] Your map. …"), so every text reads
+// as a sentence of its own, starting with a capital (it read "[M] opens your map…").
 export const HINTS = {
-  movement: { keys: ['W', 'A', 'S', 'D'], text: 'to walk. Hold Shift to run, double-tap Shift to sprint, C to crouch. Slow steps spook fewer birds.' },
+  movement: { keys: ['W', 'A', 'S', 'D'], text: 'Walk. Hold Shift to run, double-tap Shift to sprint, C to crouch. Slow steps spook fewer birds.' },
   focus: { keys: ['F'], text: 'Hold to listen closely. It sharpens what you hear, but never shows you the bird.' },
   follow: { keys: ['Q'], text: 'Follow this voice: its mark stays on the ring and its card stays up, even while it is quiet. Q again lets it go.', seconds: 11 },
   binoculars: { keys: ['1'], text: 'Take out the binoculars, then hold the right mouse button to raise them.' },
   journal: { keys: ['J'], text: 'Open your field journal to review what you have found.' },
-  interact: { keys: ['E'], text: 'to use what is in front of you. With nothing in front of you, E opens your pack.' },
+  interact: { keys: ['E'], text: 'Use what is in front of you. With nothing in front of you, E opens your pack.' },
   // Onboarding nudges (shown once each; see nudges.js for when they are due).
   mara: { keys: ['E'], text: 'Mara is waiting for you on the cabin porch. Walk up to her and press E to talk.', once: true, seconds: 22, icon: 'npc' },
   guide: { keys: [], text: 'June keeps the Ranger Station and Professor Alder the field lab at Creekside. Both have work for you, and both are on your map (M).', once: true, seconds: 20, icon: 'map' },
-  evening: { keys: [], text: 'The light is going. Listen instead: voices can be named by ear at any hour. Or rest at the cabin (E at the door, then Rest) to wake at dawn.', once: true, seconds: 20, icon: 'moon' },
+  evening: { keys: [], text: 'The sun is down and the light is going. Listen instead: voices can be named by ear at any hour. Or rest at the cabin (E at the door, then Rest) to wake at dawn.', once: true, seconds: 20, icon: 'moon' },
   dark: { keys: ['Q'], text: 'Too dark to make out marks. Follow a voice instead, then press T to name it by ear.', once: true, seconds: 14, icon: 'ear' },
   nestMaterial: { keys: [], text: 'That bird is carrying nest material. Watch where it goes, and keep your distance.', once: true, seconds: 13, icon: 'nest' },
   finn: { keys: [], text: "Finn keeps an outfitter's stall at the Woodland Entrance. Follow the soft mark on your compass when you are ready.", once: true, seconds: 24, icon: 'shop' },
-  cabin: { keys: ['E'], text: 'at the cabin door to use its stations: the research desk, the equipment rack and the kitchen.', once: true, seconds: 16, icon: 'cabin' },
-  forage: { keys: ['E'], text: 'to pick: a plant right here has something to give. Walk up to it until the prompt shows. What you pick goes in your pack and the Herbarium.', once: true, seconds: 13, icon: 'leaf' },
+  cabin: { keys: ['E'], text: 'At the cabin door: use its stations, the research desk, the equipment rack and the kitchen.', once: true, seconds: 16, icon: 'cabin' },
+  forage: { keys: ['E'], text: 'Pick: a plant right here has something to give. Walk up to it until the prompt shows. What you pick goes in your pack and the Herbarium.', once: true, seconds: 13, icon: 'leaf' },
   // [R4] The lessons Mara no longer gives before the first walk arrive when needed.
-  map: { keys: ['M'], text: 'opens your map. It shows where an errand says to look, never where a bird is.', once: true, seconds: 12, icon: 'map' },
+  map: { keys: ['M'], text: 'Your map. It shows where an errand says to look, never where a bird is.', once: true, seconds: 12, icon: 'map' },
   nest: { keys: ['J'], text: 'A nest! Watch it quietly from a distance. It is noted in your journal under Nests.', once: true, seconds: 12, icon: 'nest' },
   cook: { keys: [], text: 'You have ingredients. Cook them at the cabin stove or over a camp fire for a meal that helps in the field.', once: true, seconds: 13, icon: 'heart' },
 };
@@ -129,7 +131,7 @@ export function installGuidance(ctx, hud) {
   if (!bus || !tracker()) return;
   const want = (id, delay = 0) => { try { hud.wantHint?.(id, delay); } catch { /* the HUD is optional */ } };
   const done = (id) => { if (tracker().complete(id)) hud.renderHint?.(); hud.wanted?.delete?.(id); };
-  bindQuestWorld(state);
+  bindQuestWorld(state, ctx); // [S1] with the player's position: the line says how far
   setHintGate((id) => hintBlocked(id, state?.profile));
   if (!getter) {
     const rebind = () => {

@@ -227,8 +227,9 @@ func TestMaraFirstConversationIsTheTutorial(t *testing.T) {
 		return said, proto.DialogNode{}, flags
 	}
 
-	// R4 (friend test): the straight path is short. Greeting, pitch and the accept
-	// lines together are at most six lines, and say what to do before walking.
+	// R4 (friend test): the straight path is short. [S1] Round 9: every line is now
+	// spoken, so greeting, pitch and the accept lines together are at most four lines,
+	// and say only the essentials: who Mara is, the singer, hold F / the ring, come back.
 	p := newProfile()
 	said, offer, _ := walk(p, func(proto.DialogChoice, int) bool { return true })
 	if offer.Quest != TutorialQuest || offer.Rewards == nil || offer.Rewards.XP != 300 {
@@ -236,11 +237,11 @@ func TestMaraFirstConversationIsTheTutorial(t *testing.T) {
 	}
 	taken, _ := Choose(NPCMara, "accept:"+TutorialQuest, p)
 	said = append(said, taken.Lines...)
-	if len(said) > 6 {
-		t.Errorf("Mara's opening is %d lines before the player can walk, want at most 6: %q", len(said), said)
+	if len(said) > 4 {
+		t.Errorf("Mara's opening is %d lines before the player can walk, want at most 4: %q", len(said), said)
 	}
 	text := strings.ToLower(strings.Join(said, " "))
-	for _, want := range []string{"mara", "singer", "hold f", "ring", "come back", "recorder"} {
+	for _, want := range []string{"mara", "singing", "hold f", "ring", "come back"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the opening never mentions %q", want)
 		}
@@ -268,20 +269,18 @@ func TestMaraFirstConversationIsTheTutorial(t *testing.T) {
 			t.Errorf("flag %s never set", f)
 		}
 	}
-	// Accepting returns the accept action; the recorder comes with Tracker.Accept.
-	n, acts := Choose(NPCMara, "accept:"+TutorialQuest, p)
+	// Accepting returns the accept action; the recorder comes with Tracker.Accept (its
+	// own "record" step says how to use it, so the opening need not).
+	_, acts := Choose(NPCMara, "accept:"+TutorialQuest, p)
 	if len(acts) == 0 || acts[0].Kind != ActionAcceptQuest || acts[0].Quest != TutorialQuest {
 		t.Fatalf("accept actions = %+v", acts)
-	}
-	if !strings.Contains(strings.Join(n.Lines, " "), "recorder") {
-		t.Errorf("Mara does not hand over the recorder: %v", n.Lines)
 	}
 	a, err := NewTracker().Accept(p, TutorialQuest, 1)
 	if err != nil || len(a.Items) != 1 || a.Items[0] != "basic_recorder" {
 		t.Errorf("Accept = %+v, %v", a, err)
 	}
 	// A later visit while the quest is active coaches the current step.
-	n = Talk(NPCMara, p)
+	n := Talk(NPCMara, p)
 	if len(n.Lines) == 0 || !strings.Contains(strings.ToLower(strings.Join(n.Lines, " ")), "listen") {
 		t.Errorf("progress coaching: %v", n.Lines)
 	}

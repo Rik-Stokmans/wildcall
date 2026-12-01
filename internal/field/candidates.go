@@ -41,14 +41,26 @@ var evidenceWeights = map[string]fitWeight{
 
 const (
 	// Habitat evidence is a mild prior, never proof: birds wander.
-	habitatBase  = 1.0
-	habitatGain  = 0.8 // match factor = base + gain × the species' weight for that habitat
-	habitatMiss  = 0.65
-	regionMiss   = 0.45 // prior for a species that does not live in the encounter's region type
-	seasonMiss   = 0.30 // prior for a species that is away this season
-	uncommonBias = 0.85 // rarity priors: scarcer birds are less likely a priori …
-	rareBias     = 0.55 // … Stats.RareID lifts the rare ones back toward 1
-	legendBias   = 0.35
+	// [S2] Habitat is a likelihood: how much of its time the species spends there (its
+	// habitat weight, floored at habitatFloor); a habitat it is never in is far less
+	// likely, but not impossible (birds wander, and the habitat word is where it sat).
+	habitatFloor = 0.15
+	habitatMiss  = 0.04
+	regionMiss   = 0.06 // [S2] prior for a species that does not live in the encounter's region type (vagrants stay nameable)
+	seasonMiss   = 0.10 // [S2] prior for a species that is away this season
+
+	// [S2] Sound is a likelihood too. A heard pitch + pattern is matched against each of
+	// the species' calls: the song (Calls[0]) is what a bird gives most of the time,
+	// so a voice that matches a song counts for more than one that matches only an
+	// alarm. songShare is the song's share; the other calls split the rest. A pitch and a
+	// pattern that each match a different call, never one call together, keep splitShare.
+	songShare  = 0.70
+	splitShare = 0.04
+	// candidateFloor (%) hides the long tail: below it a name is noise on the table.
+	candidateFloor = 5
+	uncommonBias   = 0.85 // rarity priors: scarcer birds are less likely a priori …
+	rareBias       = 0.55 // … Stats.RareID lifts the rare ones back toward 1
+	legendBias     = 0.35
 
 	// Sharpness: evidence factors are raised to 1 + idAssistSharp·IDAssist, plus
 	// rareIDSharp·RareID for rare or difficult species; audio evidence additionally
@@ -143,6 +155,9 @@ func Candidates(evidence map[string]string, wrong []string, ic IDContext, st cor
 		if len(ic.Unlocked) > 0 && !livesInAny(sp, ic.Unlocked) && !contains(ic.Include, sp.ID) {
 			continue
 		}
+		if VoiceRulesOut(sp, evidence) {
+			continue // [S2] a heard pitch or pattern none of its calls has: not this bird
+		}
 		list = append(list, scored{sp, speciesScore(sp, evidence, ic, st)})
 	}
 	sort.SliceStable(list, func(i, j int) bool {
@@ -190,7 +205,8 @@ func Candidates(evidence map[string]string, wrong []string, ic IDContext, st cor
 	}
 	out := make([]proto.Candidate, 0, len(list))
 	for i, s := range list {
-		if pct[i] > 0 {
+		// [S2] a few percent is noise on the table: keep it short (the leader always shows).
+		if pct[i] > 0 && (i == 0 || pct[i] >= candidateFloor) {
 			out = append(out, proto.Candidate{Species: s.sp.ID, Confidence: pct[i]})
 		}
 	}
@@ -250,11 +266,14 @@ func speciesScore(sp *core.Species, evidence map[string]string, ic IDContext, st
 		}
 		if key == "habitat" {
 			if fit == FitMatch {
-				score *= habitatBase + habitatGain*float64(habitatWeight(sp, value))
+				score *= math.Max(habitatFloor, float64(habitatWeight(sp, value)))
 			} else {
 				score *= habitatMiss
 			}
 			continue
+		}
+		if key == "pitch" || key == "pattern" {
+			continue // [S2] judged together below (voiceLikelihood)
 		}
 		w, ok := evidenceWeights[key]
 		if !ok {
@@ -276,7 +295,60 @@ func speciesScore(sp *core.Species, evidence map[string]string, ic IDContext, st
 		}
 		score *= math.Pow(f, exp)
 	}
+	if v := voiceLikelihood(sp, evidence["pitch"], evidence["pattern"]); v > 0 {
+		score *= math.Pow(v, audio)
+	}
 	return score
+}
+
+// callShare is how much of what a species says is call i: the song most of the time,
+// the other calls sharing the rest.
+func callShare(sp *core.Species, i int) float64 {
+	if len(sp.Calls) <= 1 {
+		return 1
+	}
+	if i == 0 {
+		return songShare
+	}
+	return (1 - songShare) / float64(len(sp.Calls)-1)
+}
+
+// voiceLikelihood is how likely the species is to give the heard voice: the summed
+// share of its calls with that pitch and pattern (either may be "" = not heard). A
+// pitch and a pattern that match only different calls give splitShare (the notes of
+// two hearings). 0 = no audio evidence (VoiceRulesOut handles a voice it never has).
+func voiceLikelihood(sp *core.Species, pitch, pattern string) float64 {
+	if pitch == "" && pattern == "" {
+		return 0
+	}
+	var sum float64
+	for i := range sp.Calls {
+		c := sp.Calls[i]
+		if (pitch == "" || c.Pitch == pitch) && (pattern == "" || c.Pattern == pattern) {
+			sum += callShare(sp, i)
+		}
+	}
+	if sum == 0 {
+		return splitShare
+	}
+	return sum
+}
+
+// VoiceRulesOut reports whether the heard voice rules the species out: a pitch or a
+// pattern that none of its calls has. Pitch and pattern on the card are exact (they
+// come from the call itself), so a near pitch is not this bird either. [S2]
+func VoiceRulesOut(sp *core.Species, evidence map[string]string) bool {
+	if len(sp.Calls) == 0 {
+		return false
+	}
+	for _, key := range [...]string{"pitch", "pattern"} {
+		if v := evidence[key]; v != "" {
+			if f := Fits(sp, key, v); f == FitMiss || f == FitClose {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // wayOfLifeFlight reports whether a flight-style mismatch involves soaring or

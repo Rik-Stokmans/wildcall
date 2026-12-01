@@ -66,8 +66,10 @@ func maraSpeaker() *speaker {
 				"Good. Something worth picking grows not far from here: follow the mark on your compass, walk up to it and press E.",
 				"Three different plants, then the kettle in the cabin. Take your time.",
 			},
+			// [S1] Round 9: the opening is the essentials only (who Mara is, the singer,
+			// hold F and follow the ring, come back to me). The recorder is handed over
+			// with the quest, and its own step says how to use it.
 			TutorialQuest: {
-				"Good. Take my old recorder too: press 3, point it at the singer, click to start and click again to stop.",
 				"It sings along the old trail between here and the Woodland Entrance, low down, knee to head height. Come back to me when you know what it is.",
 			},
 		},
@@ -75,7 +77,7 @@ func maraSpeaker() *speaker {
 			TutorialQuest: {
 				"A wren! Of course it was. Ten grams of bird and a song like a handful of gravel thrown at a tin roof. This valley is full of people who have walked past that bird a thousand times, and you went and found it with your ears. That is exactly how it begins.",
 				"You have earned a little something, and a skill point. Press K and spend it, and any others levelling up has given you: Keen Ears if you want to hear more, Sharp Eyes if you want to see more.",
-				"Now, your next step: go and see Finn at his stall by the Woodland Entrance. He has better binoculars than those, and I would say you can afford a pair now. Then find June at the Ranger Station; she has work for you, and she signs the permits for the country beyond the valley. Both are on your map.",
+				"Now, your next step: go and see Finn at Finn's Field Supply, his stall by the Woodland Entrance. He has better binoculars than those, and I would say you can afford a pair now. Then find June at the Ranger Station; she has work for you, and she signs the permits for the country beyond the valley. Both are on your map.",
 				"Level three and five species will make you an Observer, and then the marsh and Amberwood open up. And do not neglect the places that are on no trail. Those are the best of it.",
 			},
 			"familiar_voice": {"Three voices and no faces. You see? Once the ear is trained, half of the wood introduces itself. And a voice you have named stays a familiar voice: you will know it again before you see it."},

@@ -11,6 +11,7 @@ import {
   EnvInterp, skyColors, sunPosition, moonPosition, moonPhase, fogRange, viewDistance, nearDistance,
   regionAtmosphere, mixAtmosphere, particleAmounts, atmosphereParams, mistLevel,
   snapShadowCenter, shadowConfig, mix3, clamp, smoothstep, rgb, REGION,
+  nightCloudTones, // [S4]
 } from './skymath.js';
 import { createDome } from './dome.js';
 import { createClouds } from './clouds.js';
@@ -312,7 +313,8 @@ export default {
       if (!dayish) { for (let i = 0; i < 3; i++) shade3[i] *= 0.8; }
       mix3(sky.glow, WHITE3, 0.2, rim3);
       for (let i = 0; i < 3; i++) rim3[i] *= (0.5 + 0.9 * sky.golden) * (1 - storm) * smoothstep(-2 * DEG, 3 * DEG, sun.elevation);
-      clouds.setLook(lit3, shade3, rim3, sky.fog, sunDir);
+      const veil = nightCloudTones(sky, dayish, lit3, shade3); // [S4] no dark blobs on the night sky
+      clouds.setLook(lit3, shade3, rim3, sky.fog, sunDir, veil);
       clouds.update(dt, camera, e, ctx.time);
 
       // Particles.

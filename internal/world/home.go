@@ -19,6 +19,11 @@ import (
 const (
 	homeMaxDist    = core.HomeRadius - 40 // every home place stays this close to the origin
 	hiddenTrailGap = 70.0                 // hidden places keep at least this far from the main trail
+
+	// [S4] Mara's spot on the porch: metres out from the cabin centre and to the left
+	// of the door line (the client cabin's porch runs 2.5-4.3 m out, steps ±0.9 m).
+	maraOut  = 3.6
+	maraSide = 2.1
 )
 
 // homeLayout is the finished home valley. Immutable once built.
@@ -393,7 +398,10 @@ func newHomeLayout(g *gen) *homeLayout {
 		}
 	}
 	add("cabin", "cabin", "Naturalist Cabin", cabin.x, cabinY, cabin.z, float32(cabinYaw), false, nil)
-	mx, mz := cabin.x+fx*4.6+px*3.4, cabin.z+fz*4.6+pz*3.4
+	// [S4] Mara stands on the porch, at its front rail left of the steps (client cabin:
+	// porch 2.5-4.3 m out, steps 0.9 m either side of the door line): off the door line,
+	// facing the trail, so a player coming up the path meets her before the door.
+	mx, mz := cabin.x+fx*maraOut-px*maraSide, cabin.z+fz*maraOut-pz*maraSide
 	add("npc_mara", "npc", "Mara", mx, cabinY, mz, yawTo(mx, mz, doorX+fx*6, doorZ+fz*6), false, map[string]string{"npc": "mara"})
 	weYaw := yawTo(we.x, we.z, oak.x, oak.z)
 	add("woodland_entrance", "landmark", "Woodland Entrance", we.x, weY, we.z, weYaw, false, nil)

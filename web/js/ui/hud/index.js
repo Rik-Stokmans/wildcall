@@ -20,7 +20,7 @@ import { forecastSlots, weatherIconName, forecastIconName, seasonDayText, weathe
 import { nextNudge, nudgeTarget, nudgeBearing, nudgeComplete, tutorialActive, TUTORIAL_QUEST } from './nudges.js';
 // [minimap module hook] the player's waypoints as pins on the compass strip.
 import { createCompassWaypoints } from '../minimap/compass-pins.js';
-import { createCompassArea, questSearchArea, areaLine } from './search-area.js'; // [search-area hook]
+import { createCompassArea, questSearchArea, areaLine, otherAreaLine } from './search-area.js'; // [search-area hook] [INT] otherAreaLine
 
 const FOCUS_TIP_USES = 3;         // after this many uses of focused listening the card tip retires
 const FOLLOW_TIP_USES = 2;        // after this many uses of Q the "stay with this voice" tip retires
@@ -456,11 +456,15 @@ export default {
 
     /* ------------------------------------------------------------ quest tracker */
     let questSig = '';
+    let questDistTick = 0; // [S1 hook]
     const toastPad = () => { toastRoot.style.paddingTop = questEl.hidden ? '' : `${questEl.offsetHeight + 28}px`; };
     function renderQuest() {
       const q = trackedQuest(state.profile, state.quests);
       const qa = q ? questSearchArea(state.profile) : null; // [search-area hook]
-      const areaText = qa && qa.questId === q.id && q.objectives.length ? areaLine(qa) : '';
+      let areaText = qa && qa.questId === q.id && q.objectives.length ? areaLine(qa, false, ctx.player?.pos) : ''; // [S3 hook] distance and direction for a plant
+      // [INT] a marked plant of another quest (Tea at the Cabin while A Perfect Moment is
+      // tracked) still gets its line, named, so the next plant is never only a compass band
+      if (q && !areaText && qa && qa.kind === 'forage') areaText = otherAreaLine(qa, state.quests, ctx.player?.pos);
       const sig = JSON.stringify(q) + areaText;
       if (sig === questSig) return;
       questSig = sig;
@@ -480,6 +484,7 @@ export default {
       clues.setCap(Math.max(2, Math.round(stats().clueSlots || 2)));
     });
     bus.on('welcome', () => { renderTools(); renderQuest(); renderEnv(); });
+    setInterval(() => { if (state.mode === 'play') renderQuest(); }, 1000); // [S3 hook] the plant line's "80 m north" follows the walk (no DOM write unless it changed)
 
     /* ------------------------------------------------------------ toasts */
     // [P6] Decision (d): at most two cards, one per action (merged by group, reputation as
@@ -591,6 +596,7 @@ export default {
 
       waypointPins.update(px, pz, yaw, HALF_SPAN); // [minimap hook] waypoint pins (max 4 nearest)
       areaBand.update(px, pz, yaw, HALF_SPAN); // [search-area hook]
+      if (!(++questDistTick % 30)) renderQuest(); // [S1 hook] the tracker line says how far (re-rendered only when its text changes)
 
       // live clue bearings: soft unlabeled ticks, width = uncertainty
       const live = clues.list(now);

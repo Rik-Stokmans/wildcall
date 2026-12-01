@@ -144,8 +144,48 @@ export function createIdentify(ctx) {
       sel ? el('div', { class: 'enc-cand-selected' },
         el('div', {}, el('b', {}, sel.name), ' ', el('span', { class: 'enc-sci' }, sel.sci)),
         sel.idTips ? el('p', {}, sel.idTips) : null,
+        compareButtons(c, sel), // [INT] hear yours, then this bird's song
         button('See in the field guide', { variant: 'ghost', small: true, icon: 'journal', onClick: () => { S.tab = 'guide'; syncTab(); guide.show(sel.id); sound(ctx, 'page'); } }))
         : el('div', { class: 'enc-cand-selected hint' }, rows.length ? 'Choose a species to read how to tell it apart, then submit your identification.' : ''));
+  }
+
+  /* ------------------------------------------- [INT] hear and compare */
+
+  let playing = null, playingKey = '', playTimer = 0;
+  function stopPlay() {
+    clearTimeout(playTimer);
+    try { playing?.stop?.(); } catch { /* ignore */ }
+    playing = null; playingKey = '';
+  }
+  function play(key, spIndex, callIndex, call) {
+    const was = playingKey === key;
+    stopPlay();
+    guide.stopAudio();
+    if (!was) {
+      try { ctx.audio?.resume?.(); playing = ctx.audio?.playCall?.(spIndex, callIndex, {}) || null; playingKey = key; } catch (err) { console.warn('[identify] playCall failed', err); }
+      const secs = Math.min(12, ((call?.notes || []).reduce((t, n) => t + (n.dur || 0) + (n.gap || 0), 0) || 1.5) * (call?.repeat?.[1] || 1) + 0.4);
+      playTimer = setTimeout(() => { if (playingKey === key) { playing = null; playingKey = ''; render(); } }, secs * 1000);
+    }
+    sound(ctx, 'click');
+    render();
+  }
+  /** "What you heard" and the chosen bird's best-matching song, side by side. */
+  function compareButtons(c, sel) {
+    if (!ctx.audio?.playCall) return null;
+    const heard = ctx.heard?.calls?.(c.m.id)?.[0];
+    const byIndex = (i) => (state.species || []).find((x) => x.index === i);
+    const hc = heard && byIndex(heard.sp)?.calls?.[heard.call];
+    const ci = ctx.heard?.bestCall ? ctx.heard.bestCall(sel, c.evidence) : 0;
+    const sc = sel.calls?.[ci];
+    if (!hc && !sc) return null;
+    const btn = (key, text, sp, i, call) => {
+      const on = playingKey === key;
+      return el('button', { class: 'enc-call' + (on ? ' playing' : ''), type: 'button', title: on ? 'Stop' : 'Play', onclick: () => play(key, sp, i, call) },
+        ico(on ? 'stop' : 'play', 14), el('span', {}, text));
+    };
+    return el('div', { class: 'enc-calls enc-compare-calls' },
+      hc ? btn('heard', 'What you heard', heard.sp, heard.call, hc) : null,
+      sc ? btn('cand:' + sel.id, `${sel.name}: ${sc.kind || 'call'}`, sel.index, ci, sc) : null);
   }
 
   /* --------------------------------------------------------------- actions */
@@ -282,7 +322,7 @@ export function createIdentify(ctx) {
       sound(ctx, 'open');
       render();
     },
-    close() { guide.stopAudio(); clearTimeout(submitTimer); },
+    close() { guide.stopAudio(); stopPlay(); clearTimeout(submitTimer); },
   });
 
   return { render };

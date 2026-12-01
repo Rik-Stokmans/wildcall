@@ -285,3 +285,29 @@ test('rim markers keep clear of the "N" obstacle, which takes no label', async (
   assert.ok(Math.abs(items[1].angle) >= 0.24 - 1e-9);
   assert.equal(items[1].label, true);  // the obstacle does not steal the waypoint's label
 });
+
+test('[S1] the tracker person is drawn on top, lifted beside the cabin, on the rim when far', async () => {
+  const { placeMarkers, targetDrawPos, TARGET_LIFT } = await import('./mm-math.js');
+  const markers = [
+    { key: 'target', type: 'target', rim: true, lift: true, x: 5, z: 4 },
+    { key: 'home', type: 'home', x: 0, z: 0 },
+    { key: 'npc:mara', type: 'npc', x: 5, z: 4 },
+  ];
+  const placed = placeMarkers(markers, 0, 0, 0, false, 1, 60);
+  assert.equal(placed[placed.length - 1].m.type, 'target'); // drawn last: above the home badge
+  const d = targetDrawPos(placed[placed.length - 1]);
+  assert.equal(d.stem, true);
+  assert.ok(Math.abs(d.x - (placed[placed.length - 1].x + TARGET_LIFT.dx)) < 1e-9);
+  const far = placeMarkers([{ key: 'target', type: 'target', rim: true, lift: true, x: 900, z: 0 }], 0, 0, 0, false, 1, 60);
+  assert.equal(far.length, 1);
+  assert.equal(far[0].clamped, true);
+  assert.equal(targetDrawPos(far[0]).stem, false);
+});
+
+test('[S1] near the rim the lifted person turns inwards and stays inside the disc', async () => {
+  const { targetDrawPos } = await import('./mm-math.js');
+  const p = { x: 40, y: -50, clamped: false, m: { lift: true } }; // up-right, close to a 70 px rim
+  const d = targetDrawPos(p, 70);
+  assert.ok(Math.hypot(d.x, d.y) <= 61, `outside the disc: ${d.x},${d.y}`);
+  assert.equal(d.stem, true);
+});

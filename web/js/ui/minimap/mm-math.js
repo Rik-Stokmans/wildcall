@@ -129,9 +129,25 @@ export function placeMarkers(markers, px, pz, yaw, rotate, scale, r) {
     if (c.clamped && m.type !== 'home' && !m.rim) continue; // [P7] turn-in markers stay on the rim too
     out.push({ m, x: c.x, y: c.y, clamped: c.clamped, angle: c.angle, dist: Math.hypot(m.x - px, m.z - pz) });
   }
-  // Draw order: places, people, quest targets, then the cabin on top.
-  const rank = { place: 0, npc: 1, quest: 2, home: 3 };
+  // Draw order: places, people, quest targets, the cabin, then [S1] the tracker's person on top of all.
+  const rank = { place: 0, npc: 1, quest: 2, home: 3, target: 4 };
   return out.sort((a, b) => (rank[a.m.type] ?? 0) - (rank[b.m.type] ?? 0));
+}
+
+/**
+ * [S1] Where the tracker's person is drawn on the minimap: lifted up and to the right of
+ * its point when it stands at the cabin (so the home badge never covers it), with a
+ * stem back to the point; on the rim when far. Returns {x, y, stem: bool}.
+ */
+export const TARGET_LIFT = Object.freeze({ dx: 9, dy: -13 });
+export function targetDrawPos(p, r = Infinity) {
+  if (!p || p.clamped || !(p.m?.lift ?? p.m?.nearHome)) return { x: p?.x || 0, y: p?.y || 0, stem: false };
+  // near the rim the lift turns the other way, so the badge stays inside the disc
+  for (const k of [1, -1]) {
+    const x = p.x + k * TARGET_LIFT.dx, y = p.y + k * TARGET_LIFT.dy;
+    if (Math.hypot(x, y) <= r - 9) return { x, y, stem: true };
+  }
+  return { x: p.x, y: p.y, stem: false };
 }
 
 /** Waypoints in minimap pixels; out of range ones pinned to the rim (radius r) with their distance. */

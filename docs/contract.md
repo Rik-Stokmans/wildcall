@@ -1692,3 +1692,80 @@ Replayed every "stuck" and "inconsistent" item of the round-8 friend report in t
   drawn to the left of the pin (`quiet.left`, class `jr-mk-left`), unless a stronger marker at the
   same spot already names them (Mara on the porch). Professor Alder is named on the map again.
 - **Icons**: forage plants use berry / nut / mushroom / flower; the kitchen stove uses `pot`.
+
+### [S4] The door, the save and the last rough edges (round 9)
+
+- **People first** (`player/field.js pickInteractable`, `NPC_FIRST_CONE` = 1.05 rad): a person
+  within reach and no more than ~60° off the view wins over a door, the stall, a sign or a plant;
+  further round to the side the usual "nearer and more central" order holds. The prompt is still
+  exactly what E does.
+- **Mara's spot** (`world/home.go maraOut` 3.6, `maraSide` 2.1): on the porch at the front rail,
+  left of the steps (the door's right-hand side seen from the trail), facing the trail.
+- **Porch side** (`props/structures.js buildCabin`): a 7.8 m flag pole with a red pennant beside
+  the steps (seen over the roof from behind), a lantern post at the foot of the steps (lit with
+  the windows); the side firewood is stacked end-on (it read as stairs to a side door).
+- **Saves** (`internal/save` `Stamp` / `WriteAt`; `game.autosaveWall` 15 s): writes are ordered
+  by encode time, so an autosave encoded before a quit can never land after the quit's save; the
+  runner autosaves every 15 real seconds once play has begun (tick time is clamped and fell behind
+  on a loaded machine). Quit to menu, quit to desktop and window close save on detach / shutdown.
+- **Character page** (`ui/menu/charstats.js abilitySummary`, `BASE_STATS` mirrors
+  `core.BaseStats`, kept in step by `internal/game/s4_basestats_test.go`): the abilities card
+  shows the equipped instruments' rows, then stats that differ from a new naturalist's ("Senses
+  and fieldcraft"), then the pack size; the full table sits behind "All details (n)". Field
+  record rows still at zero are hidden (species always shown).
+- **Night clouds** (`sky/skymath.js nightCloudTones`, `clouds.js uVeil`): at night clouds take
+  the sky's own tone with a faint moonlit sheen and are drawn thinner (opacity ×0.55), so they no
+  longer show as dark blobs.
+
+### [S3] The next plant, and photos that ask for care (round 9)
+
+- **Every forage objective is marked** (`internal/game/forage_guide.go`, `content/forage_guide.go`):
+  Tea at the Cabin and A Fair Share (`content.ForageGuideQuests`) each get a search area on one
+  reachable plant (`world.ForageReachable`: a free spot within pick reach, outside trunks, rocks,
+  shrubs and bush cores) that bears now, still counts and stands in the objective's region; near
+  home the plants within `world.CabinForageReach` of the cabin come first. Tea's picks prefer a
+  plant that completes a known recipe until the pack can cook one (pine tips, water mint).
+  `SearchArea.name` names the plant and its look: "Water Mint: low, purple-flushed leaves by the
+  cabin" (`content.ForageLook`, season-aware); the tracker line adds distance and direction
+  (`hud/search-area.js areaLine(area, inside, from)`: "…, 80 m north"; within the circle "… -
+  right here: walk up to it and press E").
+- **Plants near the cabin** (`world/forage.go cabinForage`): nettle, water mint (at the water
+  only), bramble, dog rose, elder and young pine get a small patch 18-100 m from the cabin when
+  none is within ~100 m, 22 m clear of the home trails (the singer's posts). On 20 seeds three
+  reachable kinds bear within 120 m in spring, summer and autumn. Winter: only young pine and dog
+  rose bear in Greenhollow (content yields), so Tea's three different plants cannot be done there
+  in winter.
+- **Highlight** (`forage/logic.js`): ripe plants in view glow within `HL_NEAR` 12 m (full within
+  8); the quest's marked patch from `MARK_NEAR` 26 m; the plant body lifts too (`HL_BASE_LIFT`).
+  A picked plant is drawn duller and a touch lower (`spentLook`) and its prompt says "picked".
+- **Quest photos** (`field.QuestSubject`, `game/s3_photo_quest.go`, hook in `media.go`): a quest
+  counts a photo only when its bird is at least `QuestMinSize` 0.05 of the frame height (apparent
+  size) and within `QuestEdge` 0.78 of the middle; otherwise, when a photo step was waiting for
+  that bird, the first note says why ("Too small in the frame for the quest - zoom in or get
+  closer"). Stars unchanged. The camera readout shows the range: "3.0× of 3×"
+  (`player/optics.js zoomReadout`).
+
+### [INT] Round 9 integration (after the four parts)
+
+- **What you heard** (`web/js/ui/encounter/heard.js`, installed by the encounter module as
+  `ctx.heard = { calls(mysteryId) -> [{sp, call}], bestCall(species, evidence) }`): the client
+  joins `net:call {bird, sp, call}` and `net:clue {id: bird, mystery}` per bird (either order,
+  within 30 s) and keeps up to 3 calls per mystery, newest first, in
+  `ctx.store.adventure` key `wildcall.heard.v1` (at most 80 mysteries); a mystery's
+  recordings (`RecMeta.spIndex/call`) stand in when nothing was kept. Nothing here names a
+  species. Shown on the journal's mystery page ("What you heard": the kept call with its
+  spectrogram, then the songs of the top 3 candidates not ruled out, each by
+  `bestCall`: the call whose pitch and pattern fit the notes, a song first) and in the
+  identification screen beside a chosen candidate ("What you heard" / "<name>: song").
+- **Forage marks on the client**: `hud/search-area.js FORAGE_AREA_QUESTS` mirrors
+  `content.ForageGuideQuests` (Tea at the Cabin and A Fair Share; a test keeps them in step).
+  A plant mark of a quest that is not the one in the tracker still gets its own line under
+  it, named (`otherAreaLine`: "Tea at the Cabin: Stinging Nettle: …, 80 m north").
+- **E re-picks** (`player/controller.js`): the interaction target is scanned again at the key
+  press, so E acts on what is in front now, never on a scan up to 0.12 s old.
+- **The tracker moves on** (`content.Tracker.TurnIn` → `trackNext`): handing in the tracked quest
+  tracks a quest still under way (latest accepted first, then catalogue order); an untracked
+  hand-in leaves the player's choice alone. Before, Tea at the Cabin could stay active but
+  untracked and the HUD tracker (and its plant line) went blank.
+- **Probable at full confidence**: the result card says "(no colour or mark noted yet)" instead
+  of "(100% sure)" beside "Probable identification".

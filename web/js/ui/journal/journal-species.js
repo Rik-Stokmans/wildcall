@@ -153,6 +153,7 @@ function mysteryPage(env, m) {
         : emptyNote('No clues yet. Keep listening and watching: every detail you notice is written down here.', 'eye'),
       m.pencil ? el('p', { class: 'jr-muted' }, `Pencilled in as ${pencilText(m, ctx.state.speciesById)} It does not count as a species until a good look or a proper listen (hold F) confirms it.`) : null,
       wrongNames.length ? el('p', { class: 'jr-muted' }, `Ruled out: ${wrongNames.join(', ')}.`) : null,
+      heardSection(env, m), // [INT] play what you heard and compare it with the likeliest birds
       recs.length ? [sectionTitle('Recordings'), el('div', { class: 'jr-list' }, recs.map((r) => recRow(env, r)))] : null,
       photos.length ? [sectionTitle('Photographs'), photoStrip(env, photos)] : null,
       el('div', { class: 'jr-actions' },
@@ -162,6 +163,44 @@ function mysteryPage(env, m) {
           onClick: () => { uiSound(ctx, 'click'); ctx.ui.open('identify', { mystery: m.id }); },
         }),
         !m.canIdentify ? el('span', { class: 'jr-muted' }, m.rows.length ? 'One more clue first: hold F while it sings, or watch it.' : 'Gather a little evidence first.') : null)));
+}
+
+/**
+ * [INT round 9] "What you heard": the voice behind this mystery, to play again, and the
+ * songs of the likeliest candidates beside it, so a sound-only name is a comparison and
+ * not a coin toss. Shows nothing when no voice was kept (e.g. a bird only seen).
+ */
+function heardSection(env, m) {
+  const { ctx, player } = env;
+  const heard = ctx.heard?.calls?.(m.id) || [];
+  const evidence = m.mystery?.evidence || {};
+  const byIndex = (i) => (ctx.state.species || []).find((s) => s.index === i);
+  const mine = heard.map((h, i) => {
+    const call = byIndex(h.sp)?.calls?.[h.call];
+    return call ? callPlayback(ctx, player, {
+      key: `heard:${m.id}:${i}`, spIndex: h.sp, callIndex: h.call, call,
+      label: i === 0 ? 'What you heard' : 'Also heard', sub: i === 0 ? 'Play it, then the birds below' : '',
+    }) : null;
+  }).filter(Boolean);
+  const wrong = new Set(m.wrong || []);
+  const cands = (m.mystery?.candidates || []).filter((c) => !wrong.has(c.species)).slice(0, 3);
+  const compare = cands.map((c) => {
+    const sp = ctx.state.speciesById[c.species];
+    const ci = ctx.heard?.bestCall ? ctx.heard.bestCall(sp, evidence) : 0;
+    const call = sp?.calls?.[ci];
+    return call ? callPlayback(ctx, player, {
+      key: `cmp:${m.id}:${sp.id}`, spIndex: sp.index, callIndex: ci, call, height: 44,
+      label: sp.name, sub: `${c.confidence}% · ${capital(call.kind || 'call')}`,
+    }) : null;
+  }).filter(Boolean);
+  if (!mine.length && !compare.length) return null;
+  return [
+    sectionTitle('What you heard'),
+    mine.length ? el('div', { class: 'jr-list' }, mine)
+      : el('p', { class: 'jr-muted' }, 'Its voice was not kept this time. Listen to it again in the field (hold F), or record it with the recorder (3).'),
+    compare.length ? [el('p', { class: 'jr-muted' }, 'Compare it with the likeliest birds. Pitch runs up the picture and time runs across it.'),
+      el('div', { class: 'jr-list' }, compare)] : null,
+  ];
 }
 
 /* -------------------------------------------------------------------------- */

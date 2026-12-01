@@ -66,7 +66,7 @@ export default {
         targets.push({
           id: n.id, kind: 'forage',
           pos: new THREE.Vector3(n.x, n.y + info.pickY * n.scale, n.z),
-          radius: Math.min(2.1, Math.max(1.2, info.radius * n.scale * 0.8 + 0.6)),
+          radius: Math.min(2.8, Math.max(1.9, info.radius * n.scale * 0.8 + 1.1)), // generous: the engine accepts a pick within 3 m
           label: ripe ? name : `${name} · ${st.state === 'picked' ? 'picked' : 'nothing to pick'}`,
           verb: ripe ? 'Pick' : 'Look',
         });

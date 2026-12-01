@@ -6,8 +6,30 @@ import { poiIcon, poiKindLabel } from './journal-logic.js';
 // Namespace import: turnInTarget is P1's (quest-logic.js); a local fallback covers builds
 // where it is not there yet.
 import * as questLogic from './quest-logic.js';
+import { trackedQuest } from '../hud/quest.js'; // [S1] the guidance target
 
 const { objectiveRows } = questLogic;
+
+/**
+ * [S1] The tracker's person (or the desk, or a known place) as its own map marker:
+ * {key: 'target', type: 'target', x, z, icon, label: "Mara – hand in", sub, nearHome}.
+ * Round 9 friend test: Mara's pin sat under the home icon and the map never said "hand in
+ * here". The marker is drawn above and beside the cabin when it stands on the porch
+ * (`nearHome`), and its label is never quietened. Null when the tracker names nobody.
+ */
+export function targetMarker({ questStates, quests, npcs, pois, home, locations, flags }) {
+  let q = null;
+  try { q = trackedQuest({ quests: questStates || {}, journal: { locations: locations || {} }, flags: flags || {} }, quests || {}, 3, { npcs, pois, home }); } catch { q = null; }
+  const t = q?.target;
+  if (!t) return null;
+  const icon = t.kind === 'desk' ? 'cabin' : t.kind === 'place' ? 'quest' : 'npc';
+  const nearHome = !!home && Math.hypot(t.x - home.x, t.z - home.z) < NEAR_HOME_M;
+  // lifted beside the spot whenever another pin names it: the cabin, or Finn's shop
+  const lift = nearHome || (t.kind === 'person' && !!shopAt(pois, t));
+  return { key: 'target', type: 'target', rim: true, x: t.x, z: t.z, icon, label: t.label, name: t.name, sub: q.name, nearHome, lift, npc: t.npc || '', questId: q.id };
+}
+/** Metres from the cabin within which the tracker's pin is lifted beside the home icon. */
+export const NEAR_HOME_M = 25;
 
 /** Metres around the cabin that count as the home valley (core.HomeRadius). */
 export const HOME_RADIUS = 450;
@@ -47,6 +69,16 @@ export function isHomePlace(poi, home) {
 export function isUnmarked(poi) {
   const v = poi?.data?.unmarked;
   return v === '1' || v === 'true' || v === true;
+}
+
+/** [S1] The shop POI a person stands at (within SHOP_NEAR_M), or null. */
+export const SHOP_NEAR_M = 15;
+export function shopAt(pois, pos) {
+  if (!pos) return null;
+  for (const p of (pois instanceof Map ? pois.values() : Object.values(pois || {}))) {
+    if (p?.kind === 'shop' && p.pos && !p.hidden && Math.hypot(p.pos.x - pos.x, p.pos.z - pos.z) < SHOP_NEAR_M) return p;
+  }
+  return null;
 }
 
 /** NPC ids that give at least one quest (people, not birds: always on the map). */
@@ -108,10 +140,22 @@ export function buildMarkers({ locations, pois, npcs, flags, quests, questStates
       marked.add(npc.id);
       // someone on the cabin porch shares the cabin's label ("Naturalist Cabin · Mara")
       if (Math.hypot(poi.pos.x - home.x, poi.pos.z - home.z) < 15) homeMarker.label += ' · ' + npc.name;
+      // [S1] Round 9: "the map showed no shop". Finn stands at his stall, so the shop's own
+      // pin sat under his and its name went quiet: the person's pin is the shop, named.
+      const shop = shopAt(poiList, poi.pos);
+      if (shop) {
+        const i = out.findIndex((m) => m.key === 'loc:' + shop.id);
+        if (i >= 0) out.splice(i, 1);
+        out.push({ key: 'npc:' + npc.id, type: 'npc', shop: shop.id, x: poi.pos.x, z: poi.pos.z, icon: 'shop', label: `${shop.name} · ${npc.name}`, sub: `${npc.role} · Shop` });
+        continue;
+      }
       out.push({ key: 'npc:' + npc.id, type: 'npc', x: poi.pos.x, z: poi.pos.z, icon: 'npc', label: npc.name, sub: npc.role });
     }
   }
 
+  // [S1] whoever the tracker names, with a marker of their own (see targetMarker)
+  const target = targetMarker({ questStates, quests, npcs, pois: poiList, home, locations: discovered, flags });
+  if (target) out.push(target);
   const turnIns = new Map(); // "x,z" -> marker (several quests to one giver share a pin)
   for (const def of Object.values(quests || {})) {
     const state = questStates?.[def.id];
@@ -126,7 +170,9 @@ export function buildMarkers({ locations, pois, npcs, flags, quests, questStates
         const prev = turnIns.get(k);
         if (prev) { prev.count++; prev.label = `Hand in ${prev.count} quests`; prev.sub = who ? `Return to ${who}` : prev.sub; }
         else {
-          const label = t.text || (t.npc ? `Return to ${who || 'the giver'}` : 'Hand it in at the Research Desk');
+          let label = t.text || (t.npc ? `Return to ${who || 'the giver'}` : 'Hand it in at the Research Desk');
+          // [S1] the tracker's own marker already says "Mara – hand in" here: no second label (a count still shows)
+          if (target && Math.hypot(target.x - pos.x, target.z - pos.z) < 1) label = '';
           const m = { key: 'turnin:' + def.id, type: 'quest', turnIn: true, rim: true, x: pos.x, z: pos.z, icon: 'quest', label, sub: def.name, count: 1 };
           turnIns.set(k, m);
           out.push(m);
@@ -175,7 +221,7 @@ export function trailSegments(trail, isExplored, step = 1) {
 }
 
 // [P7] people come before places: they are who the player is looking for
-const LABEL_PRIORITY = { quest: 0, home: 1, npc: 2, place: 3, unvisited: 4 }; // where to go next first
+const LABEL_PRIORITY = { target: -1, quest: 0, home: 1, npc: 2, place: 3, unvisited: 4 }; // where to go next first ([S1] the tracker's person before all)
 
 /**
  * Which marker labels to hide so that none overlap: greedy by priority (home, quest
@@ -194,6 +240,8 @@ export function quietLabels(items, { charW = 6.8, pad = 30, h = 18, icon = 13 } 
     const box = { x0: it.x + icon - 2, x1: it.x + w, y0: it.y - h / 2, y1: it.y + h / 2 };
     // icons sharing this marker's spot (Mara on the cabin porch) do not block its label
     // a quest label (where to go next) is placed first and only ever yields to another label
+    if (it.type === 'target') { boxes.push(box); continue; } // [S1] never quietened: it is where to go
+    if (!it.label) { quiet.add(it.key); continue; } // [S1] a marker with nothing to say takes no room
     const blocked = (bx) => boxes.some((b) => hit(bx, b)) || (it.type !== 'quest' && icons.some((b) => b.key !== it.key && Math.abs(b.x0 + icon - it.x) + Math.abs(b.y0 + icon - it.y) > icon && hit(bx, b)));
     if (blocked(box)) {
       // [INT] round 8: Professor Alder's pin sat unlabelled beside Creekside. A label

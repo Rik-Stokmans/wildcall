@@ -353,7 +353,8 @@ func TestTutorialUnseenSinger(t *testing.T) {
 		zoom := s.p.Stats.CamZoom
 		h.take()
 		h.send(proto.CPhoto, proto.Photo{X: eye.X, Y: eye.Y, Z: eye.Z, Yaw: yaw, Pitch: pitch,
-			FOV: 50 / zoom, Aspect: 1.6, Sharp: 1, Shake: 0, Img: testJPEG})
+			FOV: 50 / zoom, Aspect: 1.6, Sharp: 1, Shake: 0, Img: testJPEG,
+			ApparentScale: clientApparentScale(s.spAt(int(b.Species)).Look.Length, eye.Dist(b.Pos))}) // [S3 hook] what the client sends
 		d, ok := h.last(proto.SPhoto)
 		if !ok {
 			t.Fatal("no photoResult")

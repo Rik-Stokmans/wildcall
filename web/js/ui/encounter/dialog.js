@@ -34,6 +34,52 @@ export function numberKeyAction({ typing = false, atEnd = true, choices = [], in
 }
 
 /**
+ * [S1] The number a key stands for: its code (Digit1, Numpad1), else its key ('1') for
+ * keyboards and tools that send no code. -1 when it is not a number.
+ */
+export function keyChoiceIndex(e) {
+  const i = choiceIndex(e?.code);
+  if (i >= 0) return i;
+  if (e?.code && /^(Digit|Numpad)/.test(e.code)) return -1;
+  return /^[0-9]$/.test(e?.key || '') ? (e.key === '0' ? 9 : Number(e.key) - 1) : -1;
+}
+
+/**
+ * [S1] Round 9 (second friend test): "Dialogue choices show 1/2/3 number badges, but
+ * pressing the number keys did nothing." Played with real key events, the keys worked
+ * in a plain conversation; they were lost at a hand-in, where the reward card opened
+ * over the dialogue and took the keys while Mara's lines typed unseen behind it. The
+ * whole key rule, in one place:
+ *   - only while the conversation is in front (not under the reward card, not while it
+ *     waits for that card to close), never on a key repeat or in a text field;
+ *   - Space / Enter advance (a focused button clicks itself);
+ *   - a number shows the rest of the speech while it is typing or more lines wait
+ *     ('reveal'), then picks that choice ('choose').
+ * @returns {{act: 'none'|'advance'|'reveal'|'choose', index: number}}
+ */
+export function dialogKeyAction(e, { top, view, typing = false, atEnd = true, held = false } = {}) {
+  const none = { act: 'none', index: -1 };
+  if (!e || !dialogInFront(top) || held || e.repeat) return none;
+  const tag = e.target?.tagName || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return none;
+  if (e.code === 'Space' || e.code === 'Enter') return tag === 'BUTTON' ? none : { act: 'advance', index: -1 };
+  const index = keyChoiceIndex(e);
+  if (index < 0 || !view) return none;
+  const act = numberKeyAction({ typing, atEnd, choices: view.choices || [], index });
+  return act === 'none' ? none : { act, index };
+}
+
+/**
+ * [S1] Is the conversation itself in front of the player? Only then does it type, speak
+ * and take keys. Round 9 friend test: the reward card opens over the dialogue at a
+ * hand-in, and Mara's lines (the ones that point on to Finn and June) typed and spoke
+ * unseen behind it; when the card closed, the speech was over and number keys had been
+ * going to the card. The conversation now waits under the card and starts its lines
+ * again when it is back on top.
+ */
+export function dialogInFront(top) { return top === 'dialog'; }
+
+/**
  * [R4] The faction panel beside a portrait. The reward says "+15 Field Naturalists";
  * the panel must read as that same faction reputation (not a personal standing with
  * the speaker), with the live number: the turn-in node is dressed before the reward
@@ -103,6 +149,10 @@ export function createDialog(ctx) {
 
   function startLine() {
     stopTyping();
+    // [S1] Under another screen (the reward card at a hand-in) the line waits, unseen and
+    // unspoken, and starts when the conversation is back in front (see 'ui:close').
+    if (!dialogInFront(ui.top)) { S.held = true; S.shown = 0; renderSpeech(); return; }
+    S.held = false;
     const text = S.cursor.current;
     // [voices hook] the speaker says the line (web/js/voices); the typing keeps pace with the clip.
     const voice = ctx.voices?.line?.(S.node?.npc, text, { next: S.cursor.lines.slice(S.cursor.index + 1), tickMs: CHAR_MS });
@@ -176,7 +226,7 @@ export function createDialog(ctx) {
 
   function renderChoices() {
     renderQuest();
-    const ready = S.view && S.cursor.atEnd && !S.typing;
+    const ready = S.view && S.cursor.atEnd && !S.typing && !S.held; // [S1] not while waiting under another screen
     choicesBox.hidden = !ready || S.view.choices.length === 0;
     if (choicesBox.hidden) return fill(choicesBox);
     fill(choicesBox, S.view.choices.map((c, i) => {
@@ -220,18 +270,13 @@ export function createDialog(ctx) {
 
   // Space / Enter advance the conversation; 1-9 and 0 (the tenth) pick a choice.
   window.addEventListener('keydown', (e) => {
-    if (ui.top !== 'dialog' || e.repeat) return;
-    if (e.target instanceof HTMLElement && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-    if (e.code === 'Space' || e.code === 'Enter') {
-      if (e.target instanceof HTMLElement && e.target.tagName === 'BUTTON') return; // let the focused button click itself
-      e.preventDefault(); e.stopPropagation(); advance();
-    } else if (choiceIndex(e.code) >= 0 && S.view) {
-      const act = numberKeyAction({ typing: S.typing, atEnd: S.cursor.atEnd, choices: S.view.choices, index: choiceIndex(e.code) });
-      if (act === 'none') return;
-      e.preventDefault(); e.stopPropagation();
-      if (act === 'choose') choose(S.view.choices[choiceIndex(e.code)]);
-      else revealAll();
-    }
+    // [S1] one pure rule (dialogKeyAction, tested with keyboard events in every state)
+    const k = dialogKeyAction(e, { top: ui.top, view: S.view, typing: S.typing, atEnd: S.cursor.atEnd, held: S.held });
+    if (k.act === 'none') return;
+    e.preventDefault(); e.stopPropagation();
+    if (k.act === 'advance') advance();
+    else if (k.act === 'choose') choose(S.view.choices[k.index]);
+    else revealAll();
   }, true);
 
   // Escape: the screen is registered non-closable (so it cannot be dismissed mid-offer);
@@ -241,6 +286,21 @@ export function createDialog(ctx) {
   });
 
   bus.on('profile', () => { if (ui.isOpen('dialog') && S.node) { renderPortrait(); renderQuest(); } });
+
+  // [S1] Another screen over the conversation (the reward card at a hand-in): stop typing
+  // and speaking, and go back to the node's first line; it plays when the card closes.
+  bus.on('ui:open', ({ name, held } = {}) => {
+    if (held || name === 'dialog' || !S.view || !ui.isOpen('dialog') || dialogInFront(ui.top) || S.held) return;
+    stopTyping();
+    ctx.voices?.stop?.('skip'); // [voices hook] the voice waits with the words
+    S.cursor = new LineCursor(S.view.lines);
+    S.held = true; S.shown = 0;
+    renderSpeech(); renderChoices();
+  });
+  bus.on('ui:close', ({ name } = {}) => {
+    if (name === 'dialog' || !S.held || !S.view || !dialogInFront(ui.top)) return;
+    startLine(); renderChoices();
+  });
 
   // [R4] "Let me see what you have" opens the shop; closing the shop comes back to the
   // conversation (the speaker's main menu) instead of dropping the player into the
@@ -263,7 +323,7 @@ export function createDialog(ctx) {
       show(node, true);
       sound(ctx, 'open');
     },
-    close() { stopTyping(); clearTimeout(pendingTimer); S.pending = false; S.node = null; S.view = null; },
+    close() { stopTyping(); clearTimeout(pendingTimer); S.pending = false; S.held = false; S.node = null; S.view = null; },
   });
 
   return {

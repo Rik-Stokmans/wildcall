@@ -529,7 +529,200 @@ func (w *World) buildHomeForage() []core.Veg {
 		}
 	}
 	loose = true
-	return w.trailsideForage(spot, out) // [R5] after the others: those stay where they were
+	out = w.trailsideForage(spot, out)                          // [R5] after the others: those stay where they were
+	return w.cabinForage(spot, func(l bool) { loose = l }, out) // [S3] last, on its own random stream
+}
+
+// --- [S3] The next plant is always close to the cabin ----------------------------
+
+// CabinForageReach is how far (m) from the cabin the plants for the first forage
+// errand (Tea at the Cabin: three different plants) are guaranteed: spring elder,
+// nettle and young pine; summer nettle, bramble and young pine; autumn elder, bramble,
+// dog rose and young pine (water mint too where the creek runs close). In winter only
+// young pine and dog rose bear (content's yields).
+const CabinForageReach = 110.0
+
+// cabinTrailKeep is how far (m) the cabin patches keep from the home trails.
+const cabinTrailKeep = 22.0
+
+// cabinKinds are the plants guaranteed near the cabin, in placing order.
+var cabinKinds = []core.VegKind{core.VegNettle, core.VegWaterMint, core.VegBramble, core.VegDogRose, core.VegElder, core.VegYoungPine}
+
+// cabinForage adds a small patch of each cabinKinds plant that has none yet within
+// CabinForageReach of the cabin, 18-100 m out (never in the yard), on ground the plant
+// is allowed on. Its own random stream: nothing else moves.
+func (w *World) cabinForage(spot func(core.VegKind, float64, float64) (float64, bool), setLoose func(bool), out []core.Veg) []core.Veg {
+	cabin, ok := w.POI("cabin")
+	if !ok {
+		return out
+	}
+	cx0, cz0 := float64(cabin.Pos.X), float64(cabin.Pos.Z)
+	r := noise.NewRNG(noise.Hash2(uint64(w.seed)^0xcab1f0, 5, 9))
+	// Away from the home trails: the bushes and stumps beside them are the Unseen
+	// Singer's song posts, and a patch clears the trees and bushes around it.
+	offTrail := func(x, z float64) bool {
+		for _, t := range w.hl.trails {
+			for i := 0; i+1 < len(t.Points); i++ {
+				a, b := t.Points[i], t.Points[i+1]
+				if cabinSegDist(x, z, float64(a.X), float64(a.Z), float64(b.X), float64(b.Z)) < cabinTrailKeep {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for _, k := range cabinKinds {
+		have := false
+		for _, o := range out {
+			if o.Kind == k && hypot(float64(o.Pos.X)-cx0, float64(o.Pos.Z)-cz0) <= CabinForageReach-10 {
+				have = true
+				break
+			}
+		}
+		if have {
+			continue
+		}
+		// Water mint only where it really grows, at the water's edge (its texts say
+		// so); the others on any ground they are allowed on.
+		setLoose(k != core.VegWaterMint)
+		rule := &forageRules[k]
+		for try := 0; try < 600; try++ {
+			lo, hi := 18.0, 60.0
+			if try >= 200 {
+				hi = CabinForageReach - 10
+			}
+			ang, d := r.Range(0, 2*math.Pi), lo+(hi-lo)*math.Sqrt(r.Float64())
+			sx, sz := cx0+math.Sin(ang)*d, cz0-math.Cos(ang)*d
+			if !offTrail(sx, sz) {
+				continue
+			}
+			sy, ok := spot(k, sx, sz)
+			if !ok {
+				continue
+			}
+			n := min(3, max(2, rule.cluster[1]))
+			for j := 0; j < n; j++ {
+				px, pz, py := sx, sz, sy
+				if j > 0 {
+					ok := false
+					for t := 0; t < 8 && !ok; t++ {
+						a, dd := r.Range(0, 2*math.Pi), r.Range(1.2, math.Max(2, rule.spread*0.7))
+						px, pz = sx+math.Sin(a)*dd, sz-math.Cos(a)*dd
+						py, ok = spot(k, px, pz)
+					}
+					if !ok {
+						continue
+					}
+				}
+				out = append(out, core.Veg{Kind: k, Variant: uint8(r.Intn(252)), Pos: vec(px, py, pz),
+					Scale: float32(r.Range(rule.scale[0]+0.1, rule.scale[1])), Rot: quantRot(r.Range(0, 2*math.Pi))})
+			}
+			break
+		}
+	}
+	return out
+}
+
+// solidRadius is the radius (m) of the solid body the player collides with around a
+// vegetation instance, mirroring web/js/world/constants.js (trunk × scale, from
+// minSolid); 0 = walk through.
+func solidRadius(v *core.Veg) float64 {
+	var trunk, minSolid float64
+	switch v.Kind {
+	case core.VegOak, core.VegAmberOak:
+		trunk = 0.42
+	case core.VegBirch, core.VegAmberBirch:
+		trunk = 0.17
+	case core.VegPine, core.VegSnowPine, core.VegSnag:
+		trunk = 0.3
+	case core.VegShrub:
+		trunk, minSolid = 1.0, 0.6
+	case core.VegRock:
+		trunk, minSolid = 0.5, 0.9
+	case core.VegStump:
+		trunk, minSolid = 0.38, 0.8
+	case core.VegBramble:
+		trunk, minSolid = 0.7, 0.6
+	case core.VegElder:
+		trunk, minSolid = 1.7, 0.6
+	case core.VegDogRose:
+		trunk, minSolid = 0.75, 0.6
+	case core.VegHazel:
+		trunk, minSolid = 1.55, 0.6
+	case core.VegChestnut:
+		trunk = 0.45
+	case core.VegSeaBuckthorn:
+		trunk, minSolid = 0.8, 0.6
+	}
+	if trunk <= 0 || float64(v.Scale) < minSolid {
+		return 0
+	}
+	return trunk * float64(v.Scale)
+}
+
+// [S3] Reach facts for ForageReachable: the player's body radius (player/controller.js
+// RADIUS) and the pick reach from the plant (forage/index.js: 1.2-2.1 m).
+const (
+	reachBody = 0.35
+	reachPick = 1.2
+)
+
+// ForageReachable reports whether a player can stand within pick reach of the plant:
+// some spot 0.6-1.2 m from it (or beside a bush's solid core) on dry, walkable
+// ground, outside every trunk, rock, shrub and bush. A quest only points at such a plant.
+func (w *World) ForageReachable(fp ForagePlant) bool {
+	p := fp.Veg.Pos
+	px, pz := float64(p.X), float64(p.Z)
+	self := solidRadius(&fp.Veg)
+	var solids [][3]float64
+	cx, cz := chunkOf(px), chunkOf(pz)
+	for dz := -1; dz <= 1; dz++ {
+		for dx := -1; dx <= 1; dx++ {
+			vs := w.vegetation(cx+dx, cz+dz)
+			for i := range vs.veg {
+				v := &vs.veg[i]
+				rs := solidRadius(v)
+				if rs <= 0 || (v.Pos.X == p.X && v.Pos.Z == p.Z) {
+					continue
+				}
+				if hypot(float64(v.Pos.X)-px, float64(v.Pos.Z)-pz) < rs+reachPick+self+reachBody {
+					solids = append(solids, [3]float64{float64(v.Pos.X), float64(v.Pos.Z), rs})
+				}
+			}
+		}
+	}
+	for _, s := range w.chunkStructs(cx, cz) {
+		if hypot(s.x-px, s.z-pz) < s.r+reachPick+self+1 {
+			solids = append(solids, [3]float64{s.x, s.z, s.r})
+		}
+	}
+	for _, d := range []float64{0.6, 0.9, 1.2} {
+		dd := self + reachBody + d - 0.6
+		if self == 0 {
+			dd = d
+		}
+		for a := 0; a < 16; a++ {
+			ang := float64(a) * math.Pi / 8
+			sx, sz := px+math.Sin(ang)*dd, pz-math.Cos(ang)*dd
+			free := true
+			for _, s := range solids {
+				if hypot(s[0]-sx, s[1]-sz) < s[2]+reachBody {
+					free = false
+					break
+				}
+			}
+			if !free {
+				continue
+			}
+			gr, fx, fz := w.gridAt(sx, sz)
+			v := &gr.v[gr.nearest(fx, fz)]
+			if h := gr.heightAt(fx, fz); h < 0.06 || v.flags&(vfSea|vfIce) != 0 || v.slope > 0.9 {
+				continue
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // [R5] trailsideKinds are the plants that bear in spring and grow by a path (the home
@@ -742,4 +935,15 @@ func quantRot(a float64) float32 {
 	}
 	q := math.Mod(math.Round(a/(2*math.Pi)*65535), 65535)
 	return float32(q / 65535 * 2 * math.Pi)
+}
+
+// cabinSegDist is the distance from (px, pz) to the segment (ax, az)-(bx, bz).
+func cabinSegDist(px, pz, ax, az, bx, bz float64) float64 {
+	dx, dz := bx-ax, bz-az
+	l := dx*dx + dz*dz
+	t := 0.0
+	if l > 0 {
+		t = math.Max(0, math.Min(1, ((px-ax)*dx+(pz-az)*dz)/l))
+	}
+	return hypot(px-(ax+t*dx), pz-(az+t*dz))
 }

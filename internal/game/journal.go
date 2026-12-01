@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -305,24 +306,29 @@ func (s *Session) fadeMysteries() {
 	}
 }
 
-// retitleMysteries keeps every mystery titled by its best clues; two alike are told
-// apart by a number ("The high trill in the woods (2)").
+// retitleMysteries keeps every mystery titled by its best clues. [S2] A title is
+// settled once a full voice or a look gave it (field.TitleSettled) and then stays the
+// same for as long as it is the same mystery; two alike are told apart in words
+// ("Another very high trill in the shrubs"), never by a bare number.
+var legacyNumber = regexp.MustCompile(` \(\d+\)$`)
+
 func (s *Session) retitleMysteries() {
-	var seen map[string]int
+	taken := map[string]bool{}
 	for _, m := range s.p.Journal.Mysteries {
-		if m == nil {
+		if m != nil && m.TitleSet && m.Label != "" && !legacyNumber.MatchString(m.Label) {
+			taken[m.Label] = true
+		}
+	}
+	for _, m := range s.p.Journal.Mysteries {
+		if m == nil || (m.TitleSet && m.Label != "" && !legacyNumber.MatchString(m.Label)) {
 			continue
 		}
-		t := field.MysteryTitle(m.Evidence, m.Seen > 0 || m.Level >= proto.LevelEncountered)
-		if seen == nil {
-			seen = map[string]int{}
-		}
-		seen[t]++
-		if n := seen[t]; n > 1 {
-			t += " (" + strconv.Itoa(n) + ")"
-		}
-		if m.Label != t {
-			m.Label = t
+		t := field.DistinctTitle(field.MysteryTitle(m.Evidence, m.Seen > 0 || m.Level >= proto.LevelEncountered),
+			func(x string) bool { return taken[x] })
+		taken[t] = true
+		settled := field.TitleSettled(m.Evidence)
+		if m.Label != t || m.TitleSet != settled {
+			m.Label, m.TitleSet = t, settled
 			s.changed()
 		}
 	}
