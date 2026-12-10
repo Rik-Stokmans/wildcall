@@ -19,6 +19,9 @@ const offstageR = 200
 // offstage reports whether a point is out of the observer's sight for the purpose
 // of a bird entering or leaving the world.
 func (s *Sim) offstage(x, z float32) bool {
+	if s.multi {
+		return s.nearXZ2(core.V(x, 0, z)) >= offstageR*offstageR // out of everybody's sight
+	}
 	if !s.obs.Present {
 		return true
 	}
@@ -32,6 +35,9 @@ func (s *Sim) offstage(x, z float32) bool {
 func (s *Sim) arrivalStart(b *bird) (float32, float32) {
 	a := unit(hash2(b.seed, uint64(s.env.Day))) * 2 * math.Pi
 	x, z := b.home.X+160*sin32(a), b.home.Z-160*cos32(a)
+	if s.multi {
+		s.focusNearest(b.home) // in from beyond whoever is nearest its home
+	}
 	if s.offstage(x, z) && s.offstage(lerp(x, b.home.X, 0.5), lerp(z, b.home.Z, 0.5)) || !s.obs.Present {
 		return x, z
 	}
@@ -50,6 +56,9 @@ func (s *Sim) arrivalStart(b *bird) (float32, float32) {
 func (s *Sim) leaveTarget(b *bird) (float32, float32) {
 	a := unit(hash2(b.seed, 0x4C454156)) * 2 * math.Pi
 	ux, uz := sin32(a), -cos32(a)
+	if s.multi {
+		s.focusNearest(b.pos)
+	}
 	if s.obs.Present {
 		ax, az := b.pos.X-s.obs.Pos.X, b.pos.Z-s.obs.Pos.Z
 		if l := sqrt32(ax*ax + az*az); l > 0.5 {

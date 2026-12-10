@@ -19,6 +19,10 @@ func (s *Session) msgDebug(d []byte) {
 		s.fail("Debug commands are disabled.")
 		return
 	}
+	if s.linked() {
+		s.fail(linkNoDebug) // [MP hook]
+		return
+	}
 	var m proto.DebugMsg
 	if err := decode(d, &m); err != nil {
 		s.fail("Bad debug command.")

@@ -4,7 +4,9 @@
 import { el, fill, icon, button, confirmDialog } from '../kit.js';
 import { saveSummary } from './logic.js';
 import { sfx } from './common.js';
-import { titleEntries, versionLine, newAdventureHello, parseCredits } from './shell-logic.js';
+import { titleEntries, versionLine, newAdventureHello, parseCredits, playerName } from './shell-logic.js';
+import { createJoinPanel, linkedSub } from '../../link/join-panel.js'; // [MP] Play with friends
+import { titleLinkedLine, titleWithFriends } from '../../link/logic.js';
 
 const TAGLINE = 'Listen closer. Look further. Discover more.';
 
@@ -24,6 +26,12 @@ export function createMainMenu(ctx, session) {
   const versionEl = el('div', { class: 'menu-version', title: 'Version and build: please mention it when you report a problem' });
   // One calm line when the previous save could not be opened (welcome.saveNotice).
   const noticeEl = el('p', { class: 'menu-save-notice', role: 'status', hidden: true });
+  // [MP] "Play with friends": the join panel (web/js/link/join-panel.js).
+  const joinPanel = createJoinPanel(ctx, {
+    defaultName: () => playerName(state.profile),
+    onClose: () => { toggleJoinPanel(false); list.querySelector('[data-id="friends"]')?.focus(); },
+    sfx: (name) => sfx(ctx, name),
+  });
 
   const wordmark = el('header', { class: 'menu-wordmark' },
     el('div', { class: 'menu-wordmark-mark' }, icon('bird', 30)),
@@ -31,7 +39,7 @@ export function createMainMenu(ctx, session) {
     el('div', { class: 'menu-wordmark-rule' }, el('span'), icon('feather', 16), el('span')),
     el('p', { class: 'menu-tagline' }, TAGLINE));
 
-  const column = el('div', { class: 'menu-main-column' }, wordmark, list, noticeEl, newPanel, aboutPanel);
+  const column = el('div', { class: 'menu-main-column' }, wordmark, list, noticeEl, newPanel, aboutPanel, joinPanel.root);
   const root = el('div', { class: 'menu-root menu-main' }, el('div', { class: 'menu-main-shade' }), column, versionEl);
 
   /* --------------------------------------------------------------- actions */
@@ -79,6 +87,7 @@ export function createMainMenu(ctx, session) {
     newPanel.hidden = !show;
     if (show) {
       aboutPanel.hidden = true;
+      joinPanel.hide(); // [MP]
       sfx(ctx, 'click');
       newPanel.querySelector('input')?.focus();
     }
@@ -111,6 +120,28 @@ export function createMainMenu(ctx, session) {
         button('Cancel', { variant: 'ghost', onClick: () => toggleNewPanel(false) }), beginBtn));
   }
 
+  /** [MP] The "Play with friends" panel beside the menu. */
+  function toggleJoinPanel(show) {
+    if (!show) { joinPanel.hide(); return; }
+    newPanel.hidden = true;
+    aboutPanel.hidden = true;
+    sfx(ctx, 'click');
+    joinPanel.show();
+  }
+
+  /** [MP] Leave the server from the title: back to the single-player adventure. */
+  let leaving = false;
+  async function leaveServer(btn) {
+    if (leaving) return;
+    leaving = true;
+    sfx(ctx, 'close');
+    btn?.classList.add('busy');
+    const text = btn?.querySelector('.menu-main-btn-text');
+    if (text) text.firstChild.textContent = 'Leaving the server…';
+    await ctx.link?.leave();
+    location.assign(location.pathname);
+  }
+
   /* ------------------------------------------------------------------ list */
 
   function entry(id, text, iconName, onClick, extra) {
@@ -125,6 +156,8 @@ export function createMainMenu(ctx, session) {
   const ENTRIES = {
     continue: ['Continue', 'play', () => startPlaying()],
     new: ['New Adventure', 'plus', () => { buildNewPanelIfNeeded(); toggleNewPanel(newPanel.hidden); }],
+    friends: ['Play with friends', 'npc', () => toggleJoinPanel(joinPanel.hidden)], // [MP]
+    leaveServer: ['Leave the server', 'back', (e) => leaveServer(e?.currentTarget)], // [MP]
     journal: ['Journal', 'journal', () => openOver('journal', {})],
     equipment: ['Equipment', 'backpack', () => openOver('menu', { tab: 'equipment' })],
     skills: ['Skills', 'skillpoint', () => openOver('menu', { tab: 'skills' })],
@@ -152,10 +185,12 @@ export function createMainMenu(ctx, session) {
         // The seed on its own line: it can be long, and it is a different kind of fact.
         sum.seed ? el('span', { class: 'menu-continue-seed' }, `Seed: ${sum.seed}`) : null);
     }
-    fill(list, titleEntries({ hasSave: hasSave && !!sum, desktop: !!desktop() }).map(({ id, primary }) => {
+    fill(list, titleWithFriends(titleEntries({ hasSave: hasSave && !!sum, desktop: !!desktop() }), welcome?.linked).map(({ id, primary }) => {
       const [text, iconName, onClick] = ENTRIES[id];
       return entry(id, text, iconName, onClick, { primary, sub: id === 'continue' ? summaryEl : null });
     }));
+    // [MP] With a linked adventure loaded the title says where you play and with whom.
+    if (welcome?.linked && sum) summaryEl.append(linkedSub(titleLinkedLine(ctx.link?.serverName || welcome.linked.serverName, ctx.link?.others ?? (welcome.linked.players || []).length)));
   }
 
   /* ----------------------------------------------------------------- about */
@@ -165,6 +200,7 @@ export function createMainMenu(ctx, session) {
     aboutPanel.hidden = !show;
     if (!show) return;
     newPanel.hidden = true;
+    joinPanel.hide(); // [MP]
     sfx(ctx, 'click');
     if (!aboutBuilt) { aboutBuilt = true; buildAbout(); }
     aboutPanel.querySelector('button')?.focus({ preventScroll: true });
@@ -206,7 +242,7 @@ export function createMainMenu(ctx, session) {
   // Arrow-key navigation: Tab is reserved by the game's key map, so arrows (and Home/End)
   // move between entries; Enter activates the focused one natively.
   root.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || aboutPanel.contains(e.target)) return;
+    if (e.target.tagName === 'INPUT' || aboutPanel.contains(e.target) || joinPanel.root.contains(e.target)) return;
     const btns = [...list.querySelectorAll('button')];
     if (!btns.length) return;
     const i = btns.indexOf(document.activeElement);
@@ -227,11 +263,17 @@ export function createMainMenu(ctx, session) {
       toggleNewPanel(false);
       newPanel.hidden = true;
       aboutPanel.hidden = true;
+      joinPanel.hide(); // [MP]
       render();
       off?.();
-      off = bus.on('profile', () => { if (!busy) render(); });
+      const offProfile = bus.on('profile', () => { if (!busy) render(); });
+      // [MP] the company on the server changes while the title is open
+      const offJoined = bus.on('player:joined', () => { if (!busy && state.welcome?.linked) render(); });
+      const offLeft = bus.on('player:left', () => { if (!busy && state.welcome?.linked) render(); });
+      off = () => { offProfile(); offJoined(); offLeft(); };
       queueMicrotask(() => list.querySelector('button')?.focus({ preventScroll: true }));
     },
     close() { off?.(); off = null; },
   };
 }
+

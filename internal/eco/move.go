@@ -300,7 +300,8 @@ func (s *Sim) hoverTick(b *bird, dt float32) {
 // cue reports a conspicuous movement close to the observer (take-off, landing,
 // branch hop) for the movement cues.
 func (s *Sim) cue(b *bird) {
-	if s.silent || !s.obs.Present || distXZ2(b.pos, s.obs.Pos) > moveCueRadius*moveCueRadius {
+	if s.silent || s.multi && s.nearXZ2(b.pos) > moveCueRadius*moveCueRadius ||
+		!s.multi && (!s.obs.Present || distXZ2(b.pos, s.obs.Pos) > moveCueRadius*moveCueRadius) {
 		return
 	}
 	s.events = append(s.events, core.EcoEvent{Kind: core.EvMove, Bird: b.id, Species: int(b.sp), Pos: b.pos})

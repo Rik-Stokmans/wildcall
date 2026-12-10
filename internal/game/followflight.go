@@ -47,7 +47,7 @@ func (s *Session) onFlush(ctx *field.Context, ev core.EcoEvent, eye core.Vec3) {
 	if d <= flightSendR {
 		s.send(proto.SFlight, proto.FlightMsg{Bird: ev.Bird, Phase: "flush", From: vec3(ev.From), To: vec3(ev.To), Dur: ev.Dur, Flock: ev.Repeats})
 	}
-	near := d < flushNarrateR
+	near := d < flushNarrateR && ev.By == 0 // [MP hook] a friend's flush is not the player's (By != 0)
 	if near {
 		s.p.Totals.Flushed++
 		s.minor = true

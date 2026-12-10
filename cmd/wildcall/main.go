@@ -4,6 +4,12 @@
 //	wildcall [-addr 127.0.0.1:8080] [-seed <text>] [-save <dir>] [-daylen <seconds>]
 //	         [-dev] [-open] [-parent-stdin]
 //
+// With -server it is the multiplayer world server instead (internal/worldserver):
+//
+//	wildcall -server [-listen :47800] [-state <dir>] [-seed <word>] [-name <server name>]
+//	                 [-password-file <path>] [-max-players 8] [-daylen <seconds>]
+//	wildcall -server -set-password [-state <dir>]   (reads one line from stdin)
+//
 // As soon as the engine accepts connections it prints exactly one line to stdout:
 //
 //	WILDCALL_LISTENING http://127.0.0.1:<port>
@@ -33,6 +39,7 @@ import (
 	"github.com/Rik-Stokmans/wildcall/internal/proto"
 	"github.com/Rik-Stokmans/wildcall/internal/save"
 	"github.com/Rik-Stokmans/wildcall/internal/server"
+	"github.com/Rik-Stokmans/wildcall/internal/worldserver"
 )
 
 func main() {
@@ -47,10 +54,25 @@ func main() {
 	dev := flag.Bool("dev", false, "serve web/ from disk and enable debug commands")
 	open := flag.Bool("open", false, "open the system browser (development)")
 	parentStdin := flag.Bool("parent-stdin", false, "exit (after saving) when stdin reaches EOF")
+	// The world server (docs/contract.md MP.6): the shared birds, clock and weather of
+	// a multiplayer game; players' own engines link to it.
+	serverMode := flag.Bool("server", false, "run the multiplayer world server instead of the game")
+	listen := flag.String("listen", ":"+strconv.Itoa(proto.LinkDefaultPort), "-server: listen address (host:port)")
+	stateDir := flag.String("state", "", "-server: state directory (default: <user config dir>/WildcallServer)")
+	serverName := flag.String("name", "", "-server: the server's name players see (default \"Wildcall\"; stored)")
+	passwordFile := flag.String("password-file", "", "-server: file whose first line is the password")
+	maxPlayers := flag.Int("max-players", 0, "-server: most players at once, 1-16 (default 8; stored)")
+	setPassword := flag.Bool("set-password", false, "-server: read a new password from stdin, store it and exit")
 	flag.Parse()
 	if *version {
-		fmt.Printf("wildcall wire %s build %s\n", proto.Version, proto.BuildInfo())
+		fmt.Printf("wildcall wire %s link %d build %s\n", proto.Version, proto.LinkProtocol, proto.BuildInfo())
 		return
+	}
+	if *serverMode || *setPassword {
+		os.Exit(runServer(*setPassword, worldserver.Options{
+			Listen: *listen, StateDir: *stateDir, Seed: *seed, Name: *serverName, PasswordFile: *passwordFile,
+			MaxPlayers: *maxPlayers, DayLen: float32(*dayLen),
+		}))
 	}
 
 	logger := log.New(os.Stderr, "wildcall: ", log.Ltime|log.Lmicroseconds)

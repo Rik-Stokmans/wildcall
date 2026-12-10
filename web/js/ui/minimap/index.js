@@ -123,6 +123,7 @@ export default {
     bus.on('waypoints', (d) => { waypoints = d?.list || []; selected = d?.selected ?? null; overDirty = true; });
     bus.on('resize', () => { sizeDirty = true; });
     bus.on('settings', ({ key }) => { if (key === 'minimap' || key === 'minimapRotate') { overDirty = true; sizeDirty = true; } });
+    bus.on('players', () => { overDirty = true; }); // [MP hook] friends on a server move
 
     let focusOn = false;
     bus.on('focus', ({ on }) => { focusOn = !!on; });
@@ -376,6 +377,8 @@ export default {
           if (p.label) haloText(g, shortDistance(p.dist), p.x * k, p.y * k, 8.5, INK);
         } else pin(g, p.x, p.y, p.w.color, p.w.letter, sel);
       }
+
+      ctx.players?.drawMinimap?.(g, { px, pz, yaw, rotate, scale, rim: RIM, font: font() }); // [MP hook] friends on a server
 
       // N on the rim
       g.beginPath(); g.arc(n.x, n.y, 6.5, 0, Math.PI * 2);

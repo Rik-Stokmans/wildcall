@@ -103,6 +103,7 @@ const (
 type followState struct {
 	streak   uint8  // flushes in a row
 	stage    uint8  // ffNone...
+	by       uint32 // the Observer.ID that flushed it (EcoEvent.By of the EvFlush and its EvLand)
 	burst    bool   // the current flight is an escape (burstEase)
 	announce bool   // an EvFlush went out for this flight: report the landing (EvLand)
 	peeked   bool   // a hidden skulker has already shown itself this hiding bout
@@ -164,9 +165,9 @@ func (s *Sim) flushAway(b *bird, p *profile) {
 	s.escape(b, p, to, 0)
 	mates := s.flockAway(b, to, away)
 	if !s.silent {
-		f.announce = true
+		f.announce, f.by = true, s.obs.ID
 		s.events = append(s.events, core.EcoEvent{Kind: core.EvFlush, Bird: b.id, Species: int(b.sp),
-			Pos: b.pos, From: f.from, To: b.to, Dur: b.mdur, Repeats: mates})
+			Pos: b.pos, From: f.from, To: b.to, Dur: b.mdur, Repeats: mates, By: s.obs.ID})
 	}
 }
 
@@ -264,6 +265,9 @@ func (s *Sim) pickRefugeIn(b *bird, p *profile, dirX, dirZ, lo, hi float32) core
 		}
 		if s.obs.Present && pc.Pos.DistXZ(eye) < bd+0.4*d {
 			return // it would not be getting away
+		}
+		if s.multi && s.nearOther(pc.Pos, sq(p.shy)) {
+			return // not into the arms of somebody else
 		}
 		switch pc.Kind {
 		case core.PerchShrub, core.PerchReed:
@@ -632,7 +636,7 @@ func (s *Sim) refugeLanded(b *bird, p *profile) {
 		f.announce = false
 		if !s.silent {
 			s.events = append(s.events, core.EcoEvent{Kind: core.EvLand, Bird: b.id, Species: int(b.sp),
-				Pos: b.pos, From: f.from, To: b.pos})
+				Pos: b.pos, From: f.from, To: b.pos, By: f.by})
 		}
 	}
 }
@@ -770,7 +774,7 @@ func (s *Sim) legacyFlush(b *bird, p *profile) {
 	dist := p.fleeDist * s.rnd(0.8, 1.3)
 	refuge := s.refuge(p, b.pos.X+dist*sin32(a), b.pos.Z-dist*cos32(a))
 	if !s.silent {
-		s.events = append(s.events, core.EcoEvent{Kind: core.EvFlush, Bird: b.id, Species: int(b.sp), Pos: b.pos})
+		s.events = append(s.events, core.EcoEvent{Kind: core.EvFlush, Bird: b.id, Species: int(b.sp), Pos: b.pos, By: s.obs.ID})
 	}
 	b.mode = mAway
 	b.away = s.rnd(40, 110)

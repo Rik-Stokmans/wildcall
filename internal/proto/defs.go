@@ -13,7 +13,10 @@ import "github.com/Rik-Stokmans/wildcall/internal/core"
 //	0.2.0  phase 3 "one game": Welcome.adventureId/build/saveNotice, Clue.familiar,
 //	       Toast.group, RareItemMsg.stored, Photo.apparentScale, LureMsg.radius/life
 //	       (all additive and optional)
-const Version = "0.2.0"
+//	0.3.0  multiplayer: Welcome.linked; client → engine link/unlink; engine → client
+//	       link, players, playerEvent (link.go; additive). The link between a linked
+//	       engine and the world server has its own version, LinkProtocol.
+const Version = "0.3.0"
 
 // ---------------------------------------------------------------------------
 // Static content definitions

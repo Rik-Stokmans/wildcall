@@ -738,8 +738,7 @@ func (s *Sim) comfort2(b *bird) float32 {
 
 // tooClose: (x, z) is inside the bird's comfort distance from the observer.
 func (s *Sim) tooClose(b *bird, x, z float32) bool {
-	c2 := s.comfort2(b)
-	return c2 > 0 && distXZ2(core.V(x, 0, z), s.obs.Pos) < c2
+	return s.crowded(b, core.V(x, 0, z), s.comfort2(b))
 }
 
 // pickMem picks one of the remembered perches in [lo, lo+n) at random, avoiding
@@ -752,7 +751,7 @@ func (s *Sim) pickMem(b *bird, lo, n, skip int) int {
 	comfort2 := s.comfort2(b)
 	for pass := 0; pass < 2 && k == 0; pass++ {
 		for i := lo; i < lo+n && i < maxMem; i++ {
-			if b.has(i) && i != skip && (pass == 1 || comfort2 == 0 || distXZ2(b.mem[i].Pos, s.obs.Pos) > comfort2) {
+			if b.has(i) && i != skip && (pass == 1 || comfort2 == 0 || s.clearOf(b, b.mem[i].Pos, comfort2)) {
 				idx[k] = int8(i)
 				k++
 			}

@@ -90,6 +90,25 @@ func New(seed int64) *World {
 	return w
 }
 
+// perObserverChunks is how many chunks of terrain one observer keeps busy: the
+// ecosystem simulates cells within ~520 m (retired beyond ~680 m), about 300 chunks.
+const perObserverChunks = 320
+
+// ScaleCaches lets the world hold the terrain around several far-apart observers at
+// once (the multiplayer world server). Without it the caches, sized for one player,
+// thrash when players spread out: every bird step rebuilds the grids and perch lists
+// another player's birds just evicted. It only grows the caches (about 25 KB per
+// chunk grid); one observer leaves them as they are.
+func (w *World) ScaleCaches(observers int) {
+	if observers <= 1 {
+		return
+	}
+	extra := (observers - 1) * perObserverChunks
+	w.grids.grow(capGrids + extra)
+	w.veg.grow(capVeg + extra)
+	w.perches.grow(capPerches + extra)
+}
+
 // SeedFromText turns what the player typed into a world seed: a plain integer is
 // used as is, any other text is hashed (FNV-1a, 64 bit). Surrounding spaces are
 // ignored. Choosing a random seed for empty input is the caller's job.

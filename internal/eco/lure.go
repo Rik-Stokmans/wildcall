@@ -44,6 +44,7 @@ type lure struct {
 	ttl      float32
 	feeder   bool
 	visitors int
+	owner    uint32 // core.Lure.Owner: whose seed it is (shared worlds, shared.go)
 
 	// Scattered seed only.
 	food   float32 // bird-seconds of feeding left
@@ -59,7 +60,7 @@ func (s *Sim) AddLure(l core.Lure) {
 		return
 	}
 	s.lureSeq++
-	lr := lure{id: s.lureSeq, pos: l.Pos, radius: l.Radius, ttl: l.TTL, feeder: l.Kind == "feeder"}
+	lr := lure{id: s.lureSeq, pos: l.Pos, radius: l.Radius, ttl: l.TTL, feeder: l.Kind == "feeder", owner: l.Owner}
 	if !(lr.radius > 0) {
 		lr.radius = lureDefaultR
 	}
@@ -95,7 +96,10 @@ func (s *Sim) tickLures(dt float32) {
 func (s *Sim) seedTick(l *lure, dt float32) {
 	rate := float32(1) // nobody about: the birds come in their own time
 	near := false
-	if s.obs.Present {
+	if s.multi {
+		// Several observers: the owner keeps back and so does everyone else (shared.go).
+		rate, near = s.seedRateMulti(l)
+	} else if s.obs.Present {
 		d2 := distXZ2(s.obs.Pos, l.pos)
 		near = d2 < seedKeepBack*seedKeepBack
 		switch {
@@ -110,7 +114,7 @@ func (s *Sim) seedTick(l *lure, dt float32) {
 		}
 	}
 	l.quiet = rate >= 1
-	if near && s.oMoving {
+	if s.multi && near || !s.multi && near && s.oMoving {
 		s.scareLure(l) // walked in on them: the visitors leave
 	}
 	if l.visitors > 0 {
@@ -262,6 +266,9 @@ func (s *Sim) sendToLure(b *bird, p *profile, l *lure) bool {
 	var best core.Perch
 	bestV, found := float32(-1), false
 	tries := 3
+	if s.multi {
+		s.focusLure(l) // the visitor shows itself to the seed's owner (shared.go)
+	}
 	if !l.feeder && s.obs.Present {
 		tries = 6
 	}

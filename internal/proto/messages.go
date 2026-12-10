@@ -286,7 +286,11 @@ type Welcome struct {
 	// SaveNotice is one calm sentence when the previous save could not be opened by
 	// this build and was moved aside (it names the kept file and the save folder);
 	// "" otherwise. Shown on the title screen.
-	SaveNotice   string            `json:"saveNotice,omitempty"`
+	SaveNotice string `json:"saveNotice,omitempty"`
+	// Linked [MP] is set exactly when this adventure is played on a world server
+	// (link.go): the client shows the server, the other players and the linked-mode
+	// rules (no pause, no rest). nil = single-player.
+	Linked       *LinkedInfo       `json:"linked,omitempty"`
 	Seed         int64             `json:"seed"`
 	Dev          bool              `json:"dev"`
 	HasSave      bool              `json:"hasSave"` // an existing adventure was loaded

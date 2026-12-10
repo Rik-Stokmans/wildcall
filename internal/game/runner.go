@@ -35,7 +35,7 @@ func (r *Runner) Explored(tx, tz int) bool { return r.s.Explored(tx, tz) }
 func (r *Runner) Dev() bool { return r.s.cfg.Dev }
 
 // Store path helpers for the HTTP layer.
-func (r *Runner) PhotoPath(id string) (string, bool) { return r.s.cfg.Store.PhotoPath(id) }
+func (r *Runner) PhotoPath(id string) (string, bool) { return r.s.photoStore().PhotoPath(id) } // [MP hook] the linked save's photos while linked
 
 // Do queues work on the simulation goroutine and waits for it.
 func (r *Runner) Do(fn func(*Session)) {
@@ -125,6 +125,7 @@ func (r *Runner) Run(ctx context.Context) {
 					break drain
 				}
 			}
+			r.s.linkShutdown() // [MP hook] bye to the world server
 			if err := r.s.Save(); err != nil {
 				r.s.logf("save on shutdown: %v", err)
 			}

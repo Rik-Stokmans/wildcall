@@ -1,0 +1,5 @@
+fixture-wood ddd3c9186f76af16
+extra-species fb355e876e8ba819
+circuit 1de11aa984ee54a1
+long-walk 15085b999ca23e3c
+real-cabin 6d8f72f7745435ec

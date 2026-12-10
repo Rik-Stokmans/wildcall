@@ -9,7 +9,7 @@ binoculars, work out what it is, photograph or record it, and write it into your
 field journal.
 
 **Status: playable prototype, in friend testing.** Game design: [`Wildcall Spec.md`](Wildcall%20Spec.md).
-Testers: start at [For testers](#for-testers).
+Testers: start at [For testers](#for-testers). Playing together: [Play with friends](#play-with-friends).
 
 ## For testers
 
@@ -59,7 +59,8 @@ you are done, press *Esc*: the *Field Notes* page opens with **Main menu**,
 **Quit to desktop** and **Resume** at its bottom right. Settings, waypoints and the
 tips you have seen are remembered too.
 
-**Where things live.** Everything stays on your computer; Wildcall never goes online.
+**Where things live.** Everything stays on your computer. Wildcall goes online only when
+you choose [Play with friends](#play-with-friends), and even then your progress stays here.
 
 - macOS: `~/Library/Application Support/Wildcall` (in Finder: Go → Go to Folder…)
 - Windows: `%APPDATA%\Wildcall` (paste it into the Explorer address bar)
@@ -103,6 +104,140 @@ Either way the damaged file is kept in the save folder; nothing is deleted.
 | Fullscreen | `F11` (Mac: `Ctrl-Cmd-F`) |
 
 The same list, grouped by tool, is in *Esc → Settings → Controls*.
+
+## Play with friends
+
+Friends can play together in one shared valley. Everyone sees the same birds at the same
+time of day, in the same weather. You see each other walking about, with a name tag, and
+as small named dots on the map. There is no chat and no other contact. Other players count
+as people in the woods: their footsteps, their noise and their seed scare or draw the birds
+for everyone. If a friend runs past, the wren you were stalking flies off for you too.
+
+One computer (for us, Rik's Mac mini) runs the **world server**. It keeps the shared birds,
+the clock and the weather, and passes each player's position on to the others. It shows no
+graphics and holds nobody's progress. Every player still plays the full game on their own
+computer, and their own Wildcall keeps their progress.
+
+### Joining a server (friends)
+
+1. **Get the same version as the host.** Ask the host which build to use. Wildcall checks
+   when you join: a different version says *"This server runs a different version of
+   Wildcall"*. The version line is at the bottom left of the title screen.
+2. On the title screen choose **Play with friends** and fill in:
+   - **Server address**: what the host gave you, e.g. `203.0.113.7` or
+     `myvalley.example.net` (add `:port` only if the host uses a port other than 47800).
+   - **Your name**: what the others see above your head.
+   - **Password**: the one the host told you. Tick *Remember password on this computer* to
+     keep it, encrypted with your system's keychain (it is never saved in plain text).
+3. **Join.** The first time, you start a new adventure at the cabin, just like a new
+   game, but in the server's season and time of day.
+
+While you play together:
+
+- **The clock keeps running.** It no longer stops for menus and conversations, and you
+  cannot rest to skip time: the world keeps time with your friends.
+- **Who is online**: *Esc* lists the players with their distance and direction.
+  *Settings → Playing together → Name tags* hides the name tags.
+- **If the connection drops**, Wildcall says so and reconnects by itself; play on
+  meanwhile. Nothing you have done is ever lost, because it is saved on your computer.
+  If the server is gone for good, choose *Return to the title*.
+- **To stop**, quit, choose **Leave server** at the bottom of the *Esc* menu, or **Leave the
+  server** on the title screen. Your single-player adventure is still there, untouched.
+
+**What is shared and what is yours**
+
+| Shared: the server keeps it | Yours: on your computer |
+|---|---|
+| The birds, flocks, nests and passing raptors | The landscape (every player's game builds the same one from the server's seed) |
+| Time of day, day, season, weather | What you hear and see, identifications, photos, recordings, journal |
+| Scattered seed, the hide's tray, garden feeders | Quests, levels, skills, inventory, shop, cabin, foraging, the inner voice |
+| The quest singer, while someone needs it | Your save: one separate adventure per server and name, in your save folder under `servers/` |
+| Who is connected, where they stand, what they hold | Settings and remembered servers (a remembered password only encrypted by the system keychain) |
+
+### Hosting a server (on a Mac)
+
+The host needs one Mac that stays on. The scripts are in
+[`tools/server/`](tools/server/README.md). The server runs as your user, without
+administrator rights, as a background job (a launchd *LaunchAgent*). It starts again by
+itself after a crash or a restart, as long as you are logged in.
+
+1. **Install it on the Mac.** From a checkout with Go installed:
+
+   ```sh
+   tools/server/install-macos.sh
+   ```
+
+   No Go on that Mac? Build the bundle on another Mac and copy it over (here over Tailscale
+   or the home network):
+
+   ```sh
+   tools/server/build-server.sh                         # → dist/wildcall-server-macos/
+   scp -r dist/wildcall-server-macos <mac-mini>:
+   ssh -t <mac-mini> 'cd wildcall-server-macos && ./install-macos.sh'
+   ```
+
+   The script asks for a **password** (typing is hidden). Press Enter instead and it makes
+   one up, like `heron-maple-427`, and shows it. At the end it prints this Mac's address
+   on your network and what to tell friends. Options: `--name "Rik's valley"`
+   (the name friends see), `--port`, `--max-players` (default 8), `--seed` (for a brand-new
+   world), `--dry-run` (shows every step and changes nothing).
+2. **Forward the port on your router.** In your router's admin page, find *Port forwarding*
+   (it may be called *Virtual server*, *NAT* or *Applications*). Send **TCP port 47800** to
+   the Mac's address on your network (the script prints it, e.g. `192.168.1.20`), port 47800.
+   Also give the Mac a fixed address in the router (a *DHCP reservation*), so the forward
+   keeps pointing at it.
+3. **Tell friends your public address.** Your router's status page shows its Internet
+   (WAN) address; so does any "what is my IP" website opened on that Mac. Most home
+   addresses change from time to time. A free dynamic-DNS name (many routers have one
+   built in) gives friends a name that keeps working. They type that name, plus the
+   password.
+4. **Keep the Mac awake.** A sleeping Mac cannot host. In *System Settings → Energy*, turn on
+   *Prevent automatic sleeping when the display is off* (or run `sudo pmset -a sleep 0`). Turn
+   on *Start up automatically after a power failure*. Also turn on automatic login
+   (*Users & Groups*): the server runs in your login session. The install script warns if
+   the Mac would sleep.
+5. **If the macOS firewall is on**, allow the server once. Click *Allow* when macOS asks, or
+   use the two `socketfilterfw` commands the install script prints. Do it again after each
+   update.
+
+Day to day, in the same folder as the install script:
+
+| | |
+|---|---|
+| `./status.sh` | Is it running? Who is connected (by address)? The last log lines. |
+| `./logs.sh` | Follow the server log: joins, leaves, wrong passwords. |
+| `./set-password.sh` | Choose a new password (or `--generate`). |
+| `./install-macos.sh` | Run it again to **update** after pulling a new version. The world and the password stay. Friends must update to the same version. |
+| `./uninstall-macos.sh` | Stop and remove it. The world is kept unless you add `--purge`. Remove the port forward too. |
+
+On another system, run the binary yourself:
+`wildcall -server -listen :47800 -state <folder> [-name <text>] [-max-players 8]`.
+On the first start it makes up a password and prints it. `wildcall -server -set-password
+-state <folder>` changes it (it reads the new one from standard input).
+`go run ./tools/server/botclient` connects test players, to check that a server works and
+what it costs in bandwidth.
+
+### Security notes
+
+- **The password never crosses the network.** The server sends a random challenge. The
+  game answers with a code made from the password and that challenge, and the server
+  checks it. An eavesdropper sees neither the password nor anything that can be replayed.
+  The server stores only a check value derived from the password (`auth.json`, readable
+  only by you), never the password itself. The exception is a made-up one: it is kept in
+  `password.txt` until you set your own.
+- **The game traffic is not encrypted.** Names, positions and the birds travel in the
+  clear. That is fine for a birdwatching game, but it is not secret.
+- **Only one port is open: TCP 47800.** The server answers only the game's own connection
+  there. It serves no files and no web pages, and it gives no access to the Mac.
+- **Guessing is slowed down.** After a wrong password, the next attempt from that
+  address must wait 1 s, then 2 s, 4 s and so on, up to 60 s. Ten wrong passwords in
+  15 minutes block the address for 15 minutes. Every wrong attempt is logged with its address
+  (`./logs.sh`).
+- **If the password leaks**, run `./set-password.sh` and tell your friends the new one.
+  Anyone already connected stays until they leave. To drop everyone at once, restart the
+  server: `launchctl kickstart -k gui/$(id -u)/net.wildcall.server`. Then they can only
+  come back with the new password. Use a password you use nowhere else.
+- To stop hosting for good, run `./uninstall-macos.sh` and remove the port forward.
 
 ## Build it yourself
 

@@ -299,6 +299,9 @@ func (s *Session) cabinUpgrade(id string) error {
 }
 
 func (s *Session) rest(until float32) error {
+	if s.linked() {
+		return gentleErr(linkNoRest) // [MP hook] no resting in the shared world
+	}
 	if !finite(until) || until < 0 || until >= 24 {
 		return gentleErr("Rest until when?")
 	}

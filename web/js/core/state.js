@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS = {
   flightTrails: true, // a faint streak of soft dabs behind a bird you scared off (birds/flightfx.js)
   minimap: true,      // small map in the top-left corner
   minimapRotate: true, // true = the minimap turns with you (heading up); false = north up
+  playerTags: true,   // [MP hook] names over the other players on a world server (web/js/players)
 };
 
 /** Settings as stored: an object, or {} when missing or corrupt. */

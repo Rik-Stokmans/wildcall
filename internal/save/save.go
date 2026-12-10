@@ -78,6 +78,9 @@ type File struct {
 	// "Continue" only for a started one. [P8] Additive: older files lack it and
 	// count as started.
 	Unstarted bool `json:"unstarted,omitempty"`
+	// Link marks a linked adventure: one played on a world server (multiplayer,
+	// link.go). nil for the single-player adventure. Additive: no version bump.
+	Link *Link `json:"link,omitempty"`
 }
 
 // Seq are monotonically increasing id counters.

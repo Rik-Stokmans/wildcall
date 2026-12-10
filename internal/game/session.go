@@ -91,12 +91,14 @@ type Session struct {
 	tracker *content.Tracker
 
 	// The adventure (replaced on a new game).
+	// [MP hook] sim is *eco.Sim, or the link's remote proxy; clock is *env.Clock, or
+	// the server's clock (remote.go).
 	seed     int64
 	seedText string
 	world    *world.World
-	sim      *eco.Sim
+	sim      EcoWorld
 	follow   followWatch // flushed birds the player may be following (followflight.go)
-	clock    *env.Clock
+	clock    WorldClock
 	narr     *narrator.Narrator
 	p        *proto.Profile
 	seq      save.Seq
@@ -209,6 +211,7 @@ type Session struct {
 	dev                             devStats   // -dev soak metrics (devstats.go)
 	day                             dayWatch   // [P4 hook] season and hide notices (tick.go)
 	pause                           pauseState // [R7] the world holds still behind a blocking screen (pause.go)
+	mp                              linkState  // [MP hook] multiplayer: the link and the linked adventure (link.go)
 }
 
 type birdRef struct {
@@ -359,10 +362,11 @@ func seedFor(text string) (int64, string) {
 // newAdventure throws the current adventure away and builds a fresh one.
 func (s *Session) newAdventure(name, seedText string) {
 	sd, txt := seedFor(trim(seedText, 64))
+	sd, txt = s.linkSeedOr(sd, txt) // [MP hook] a linked adventure grows the server's world
 	p := progress.NewProfile(trim(name, 40))
 	// The home valley is known: no Region Discovery card at the very start.
 	p.Flags[regionFlag(core.RegionGreenhollow)] = true
-	clock := env.New(sd, s.cfg.DayLen)
+	clock := s.linkClockOr(env.New(sd, s.cfg.DayLen)) // [MP hook] ... and runs on the server's clock
 	s.install(sd, txt, p, clock, nil, save.Seq{})
 	s.adventureID = newAdventureID() // [foundation]
 	spawn, yaw := s.world.Spawn()
@@ -389,9 +393,10 @@ func (s *Session) adopt(f *save.File) {
 	clock := env.New(f.Seed, s.cfg.DayLen)
 	clock.Restore(f.Clock)
 	clock.SetDayLen(s.cfg.DayLen)
+	wc := s.linkClockOr(clock) // [MP hook] a linked adventure runs on the server's clock
 	// Saves from before the credit ledger: open it with the balance brought forward.
-	progress.MigrateLedger(f.Profile, clock.Env().Day)
-	s.install(f.Seed, f.SeedText, f.Profile, clock, f.Narrator, f.Seq)
+	progress.MigrateLedger(f.Profile, wc.Env().Day)
+	s.install(f.Seed, f.SeedText, f.Profile, wc, f.Narrator, f.Seq)
 	// [foundation] Saves from before adventure ids get a stable one from their seed.
 	s.adventureID = f.AdventureID
 	if s.adventureID == "" {
@@ -400,7 +405,7 @@ func (s *Session) adopt(f *save.File) {
 	s.milestone = s.milestoneNow()
 }
 
-func (s *Session) install(sd int64, seedText string, p *proto.Profile, clock *env.Clock, ns *narrator.State, seq save.Seq) {
+func (s *Session) install(sd int64, seedText string, p *proto.Profile, clock WorldClock, ns *narrator.State, seq save.Seq) { // [MP hook] WorldClock
 	s.seed, s.seedText = sd, seedText
 	if s.seedText == "" {
 		s.seedText = strconv.FormatInt(sd, 10)
@@ -411,7 +416,8 @@ func (s *Session) install(sd int64, seedText string, p *proto.Profile, clock *en
 		s.world = world.New(sd)
 	}
 	s.worldPtr.Store(s.world)
-	s.sim = eco.New(s.world, s.species, sd)
+	// [MP hook] eco.New, or the remote proxy when linked (link.go).
+	s.sim = s.ecoFor(sd)
 	s.follow = followWatch{} // flushes being followed belong to the old world
 	s.clock = clock
 	s.narr = narrator.New(sd)
@@ -480,6 +486,8 @@ func (s *Session) File() *save.File {
 		// [foundation]
 		AdventureID: s.adventureID,
 		Unstarted:   !s.hasSave, // [P8]
+		// [MP hook] nil for the single-player adventure.
+		Link: s.linkSave(),
 	}
 }
 
@@ -516,10 +524,10 @@ func (s *Session) autosave() {
 func (s *Session) Profile() *proto.Profile { return s.p }
 
 // Sim returns the ecosystem (tests and tools).
-func (s *Session) Sim() *eco.Sim { return s.sim }
+func (s *Session) Sim() *eco.Sim { sim, _ := s.sim.(*eco.Sim); return sim } // [MP hook] nil while linked
 
 // Clock returns the clock (tests and tools).
-func (s *Session) Clock() *env.Clock { return s.clock }
+func (s *Session) Clock() *env.Clock { c, _ := s.clock.(*env.Clock); return c } // [MP hook] nil while linked
 
 // Seed returns the world seed.
 func (s *Session) Seed() int64 { return s.seed }
@@ -723,6 +731,9 @@ func init() {
 		proto.CCook:         (*Session).msgCook,
 		proto.CDebug:        (*Session).msgDebug,
 		proto.CPause:        (*Session).msgPause, // [R7]
+		// [MP hook] join and leave a world server (link.go).
+		proto.CLink:   (*Session).msgLink,
+		proto.CUnlink: (*Session).msgUnlink,
 	}
 }
 
@@ -736,6 +747,9 @@ func decode(d []byte, v any) error {
 // hello starts (or restarts) the conversation with the client.
 func (s *Session) hello(h proto.Hello) {
 	resumed := s.hasSave
+	if h.NewGame && s.linked() {
+		s.leaveLink("new adventure", false) // [MP hook] a new adventure is a single-player one
+	}
 	if h.NewGame {
 		s.saveNotice = "" // [foundation] the player has moved on
 		s.newAdventure(h.Name, h.Seed)
@@ -763,6 +777,7 @@ func (s *Session) hello(h proto.Hello) {
 	for _, l := range s.lures {
 		s.send(proto.SLure, l.msg(true)) // [foundation] carries radius and life
 	}
+	s.linkAfterWelcome() // [MP hook] the link's state after every welcome (link.go)
 	s.dirty = false
 	s.lastPush = s.now
 	if resumed {
@@ -809,7 +824,7 @@ func (s *Session) welcome() proto.Welcome {
 	return proto.Welcome{
 		Version: proto.Version,
 		Seed:    s.seed,
-		Dev:     s.cfg.Dev,
+		Dev:     s.cfg.Dev && !s.linked(), // [MP hook] debug is off while linked
 		HasSave: s.hasSave,
 		World: proto.WorldInfo{
 			Seed: s.seed, SeedText: s.seedText,
@@ -847,6 +862,7 @@ func (s *Session) welcome() proto.Welcome {
 		Build:       proto.BuildInfo(),
 		AdventureID: s.adventureID,
 		SaveNotice:  s.saveNotice,
+		Linked:      s.linkedInfo(), // [MP hook] set exactly for a linked adventure
 	}
 }
 

@@ -49,6 +49,15 @@ func (c *lru[K, V]) get(k K, fn func() V) V {
 	return e.val
 }
 
+// grow raises the capacity (never lowers it).
+func (c *lru[K, V]) grow(capacity int) {
+	c.mu.Lock()
+	if capacity > c.cap {
+		c.cap = capacity
+	}
+	c.mu.Unlock()
+}
+
 // len reports the number of cached entries.
 func (c *lru[K, V]) len() int {
 	c.mu.Lock()

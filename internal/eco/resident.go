@@ -260,7 +260,8 @@ func (s *Sim) stepCircuit(b *bird, idx int32, dt float32) {
 	c.songT -= dt // the song clock runs on through its flights: it sings as soon as it lands if due
 	c.heat = max32(0, c.heat-dt/circuitCool)
 
-	if c.release && (!s.obs.Present || distXZ2(b.pos, s.obs.Pos) > circuitRelease*circuitRelease) {
+	if c.release && (s.multi && s.nearXZ2(b.pos) > circuitRelease*circuitRelease ||
+		!s.multi && (!s.obs.Present || distXZ2(b.pos, s.obs.Pos) > circuitRelease*circuitRelease)) {
 		s.RemoveCircuit(c.id)
 		return
 	}
@@ -302,6 +303,9 @@ func (s *Sim) stepCircuit(b *bird, idx int32, dt float32) {
 		}
 	}
 
+	if s.multi {
+		s.focusCircuit(b, c) // whoever presses it hardest pushes it on (shared.go)
+	}
 	if s.obs.Present {
 		d := sqrt32(dist2(b.pos, s.obs.Pos))
 		fd := s.circuitFlush(c)
@@ -328,7 +332,8 @@ func (s *Sim) stepCircuit(b *bird, idx int32, dt float32) {
 		if vk >= 0 {
 			k = vk
 		}
-		if n > 1 && (!s.obs.Present || distXZ2(c.def.Posts[k].Pos, s.obs.Pos) > sq(1.3*s.circuitFlush(c))) {
+		if n > 1 && (s.multi && !s.circuitCrowded(c, c.def.Posts[k].Pos, 1.3, 0) ||
+			!s.multi && (!s.obs.Present || distXZ2(c.def.Posts[k].Pos, s.obs.Pos) > sq(1.3*s.circuitFlush(c)))) {
 			s.circuitGo(b, c, k, false)
 			s.gridUpdate(b, idx)
 			return
@@ -352,7 +357,11 @@ func (s *Sim) circuitPushed(b *bird, c *circuit, fd float32) {
 			if i == c.post {
 				continue
 			}
-			if d := distXZ2(pc.Pos, s.obs.Pos); d > bestD {
+			d := distXZ2(pc.Pos, s.obs.Pos)
+			if s.multi {
+				d = s.nearXZ2(pc.Pos) // the post farthest from everybody
+			}
+			if d > bestD {
 				best, bestD = i, d
 			}
 		}
@@ -405,7 +414,7 @@ func (s *Sim) nearestPost(b *bird, c *circuit) int {
 	best, bestD := 0, float32(math.MaxFloat32)
 	for i, pc := range c.def.Posts {
 		d := distXZ2(pc.Pos, b.pos)
-		if s.obs.Present && distXZ2(pc.Pos, s.obs.Pos) < sq(s.circuitFlush(c)+1) {
+		if s.circuitCrowded(c, pc.Pos, 1, 1) {
 			d += 1e4
 		}
 		if d < bestD {

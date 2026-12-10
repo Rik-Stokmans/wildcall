@@ -11,11 +11,12 @@
 //   WILDCALL_SMOKE_JS     an async JS body evaluated in the page once it is up (with SMOKE_DEEP:
 //                         once the game is); its JSON result is printed as "SMOKE_JS <json>" (tests only)
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, screen } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, screen, safeStorage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { Engine, tokenize } = require('./engine');
 const { KVStore } = require('./store');
+const { SecretStore } = require('./secrets'); // [MP] remembered server passwords
 const { RotatingLog } = require('./logfile');
 const windowState = require('./window-state');
 
@@ -29,6 +30,7 @@ if (process.env.WILDCALL_USER_DATA) app.setPath('userData', process.env.WILDCALL
 let engine = null;
 let win = null;
 let kv = null; // [foundation] <userData>/store.json behind window.wildcallDesktop.store
+let secrets = null; // [MP] <userData>/secrets.json behind window.wildcallDesktop.secrets (safeStorage)
 let engineOrigin = '';
 let quitting = false;
 let logDir = '';
@@ -294,6 +296,12 @@ ipcMain.on('wildcall:store-get', (e, key) => { e.returnValue = kv && fromGamePag
 ipcMain.on('wildcall:store-set', (e, key, value) => { e.returnValue = !!(kv && fromGamePage(e) && kv.set(key, value)); });
 ipcMain.on('wildcall:store-remove', (e, key) => { e.returnValue = !!(kv && fromGamePage(e) && kv.remove(key)); });
 ipcMain.on('wildcall:store-keys', (e) => { e.returnValue = kv && fromGamePage(e) ? kv.keys() : []; });
+// [MP] window.wildcallDesktop.secrets: remembered server passwords, encrypted with
+// safeStorage; synchronous, only for the game's own page, only keys 'link:<addr>'.
+ipcMain.on('wildcall:secret-available', (e) => { e.returnValue = !!(secrets && fromGamePage(e) && secrets.available); });
+ipcMain.on('wildcall:secret-get', (e, key) => { e.returnValue = secrets && fromGamePage(e) ? secrets.get(String(key)) : null; });
+ipcMain.on('wildcall:secret-set', (e, key, value) => { e.returnValue = !!(secrets && fromGamePage(e) && secrets.set(String(key), String(value))); });
+ipcMain.on('wildcall:secret-remove', (e, key) => { e.returnValue = !!(secrets && fromGamePage(e) && secrets.remove(String(key))); });
 // [P8] window.wildcallDesktop.log / openLogs: the page's errors into engine.log, and
 // "Settings -> Open log folder".
 const LOG_LEVELS = new Set(['error', 'warn', 'info']);
@@ -316,6 +324,8 @@ async function boot() {
   log = new RotatingLog({ dir: logDir, name: 'engine.log' });
   note(`Wildcall ${app.getVersion()} starting (${process.platform}-${process.arch}, Electron ${process.versions.electron})`);
   kv = new KVStore({ dir: saveDir, log: (m) => { process.stderr.write(m + '\n'); note(m); } });
+  // [MP] Smoke runs never reach the OS keychain (it could ask for access in a window).
+  secrets = new SecretStore({ dir: saveDir, crypto: SMOKE ? null : safeStorage, log: note });
   const usingOverride = process.env.WILDCALL_ENGINE_CMD || process.env.WILDCALL_ENGINE_PATH;
   engine = new Engine({
     base: engineBase(),

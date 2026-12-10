@@ -95,11 +95,30 @@ type Sim struct {
 	rate      []float32 // per species song bouts per second, before per-bird factors
 	silent    bool      // suppress movement events (placement, fast-forward)
 
-	// The observer and what is derived from it once per Step.
-	obs      core.Observer
+	// The observer and what is derived from it once per Step. With several observers
+	// (StepShared, shared.go) this is the one in focus: the bird being stepped looks
+	// at the observer that matters most to it (the most alarming, the one waiting for
+	// it, the nearest) and every rule written for one observer reads it from here.
+	obsView
 	centre   core.Vec3 // what the active cells are centred on
 	lastScan core.Vec3
 	scanned  bool
+
+	// Every present observer of this Step (at most one in single-player), and
+	// whether there are several (shared.go). With one observer views[0] is obsView.
+	views    []obsView
+	multi    bool
+	wasMulti bool
+	scanPts  []scanPt     // multi: where each observer was at the last cell scan
+	setBy    []settledFor // multi: SettledFor per observer
+	focusK   int          // multi: index into views of the observer in focus
+	obsBuf   []core.Observer
+	pendBuf  []pendingCell
+}
+
+// obsView is one observer and what the fear, watch and lure rules derive from it.
+type obsView struct {
+	obs      core.Observer
 	oMove    float32 // movement factor on flush distance
 	oPosture float32 // crouch / sit / prone bonus
 	oAware   float32 // awareness band: fear builds inside oAware x flush distance
@@ -154,8 +173,15 @@ var homeCentre = core.Vec3{}
 // Step advances the simulation by dt real seconds and returns the events that
 // occurred. The returned slice is reused by the next Step: copy what you keep.
 func (s *Sim) Step(dt float32, env core.Env, obs core.Observer) []core.EcoEvent {
+	return s.step(dt, env, obs, nil)
+}
+
+// step is Step with one observer (many nil) or StepShared with several present
+// observers (many, sorted by ID, at least two).
+func (s *Sim) step(dt float32, env core.Env, obs core.Observer, many []core.Observer) []core.EcoEvent {
 	s.events = s.events[:0]
 	s.settled = s.settled[:0]
+	s.clearSettledFor()
 	if !(dt > 0) {
 		return s.events
 	}
@@ -164,21 +190,28 @@ func (s *Sim) Step(dt float32, env core.Env, obs core.Observer) []core.EcoEvent 
 	}
 	s.tick++
 	s.syncEnv(env)
-	s.setObserver(obs)
+	if many != nil {
+		s.setObservers(many)
+	} else {
+		s.setSingle(obs)
+	}
 
 	if !s.started {
 		s.started = true
 		s.silent = true
-		s.scanCells()
+		s.scan()
 		for len(s.pending) > 0 {
 			s.activateNext()
 		}
 		s.silent = false
 	} else {
-		s.scanCells()
+		s.scan()
 		n := 1
 		if len(s.pending) > 6 {
 			n = 2
+		}
+		if s.multi && len(s.pending) > 24 {
+			n = 4 // several observers far apart: a newcomer's surroundings fill sooner
 		}
 		for ; n > 0 && len(s.pending) > 0; n-- {
 			s.activateNext()
@@ -196,13 +229,27 @@ func (s *Sim) Step(dt float32, env core.Env, obs core.Observer) []core.EcoEvent 
 			continue
 		}
 		// Far from the observer (or with nobody around) birds live at a quarter of
-		// the tick rate; staggering by slot spreads the work evenly.
-		if !obs.Present || distXZ2(b.pos, obs.Pos) > far2 {
+		// the tick rate; staggering by slot spreads the work evenly. With several
+		// observers the bird looks at the nearest one first (shared.go).
+		var near2 float32
+		nk := -1
+		if s.multi {
+			near2, nk = s.nearest(b.pos)
+		} else if obs.Present {
+			near2 = distXZ2(b.pos, obs.Pos)
+		}
+		if !s.multi && !obs.Present || near2 > far2 {
 			if uint32(i)%farEvery != sub {
 				continue
 			}
+			if nk >= 0 {
+				s.focus(nk)
+			}
 			s.stepBird(b, int32(i), dt*farEvery)
 			continue
+		}
+		if nk >= 0 {
+			s.focus(nk)
 		}
 		s.stepBird(b, int32(i), dt)
 	}
@@ -544,6 +591,22 @@ func observerStill(o core.Observer, sp float32) bool {
 		return false
 	}
 	return sp < 0.35
+}
+
+// setSingle makes o the one observer of this Step (single-player, or a shared world
+// with one present observer).
+func (s *Sim) setSingle(o core.Observer) {
+	if s.wasMulti {
+		s.scanned = false // the cells of the others go at the next scan
+	}
+	s.multi, s.wasMulti = false, false
+	s.scanPts = s.scanPts[:0]
+	s.setObserver(o)
+	s.views = s.views[:0]
+	if o.Present {
+		s.views = append(s.views, s.obsView)
+	}
+	s.focusK = 0
 }
 
 func (s *Sim) setObserver(o core.Observer) {

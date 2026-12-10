@@ -16,6 +16,7 @@ import { formatDistance, clamp } from './format.js';
 import { screenRoot, sheet, uiSound } from './widgets.js';
 // Player waypoints on the map (owned by the minimap module).
 import { createMapWaypoints } from '../minimap/map-waypoints.js';
+import { createMapPlayers } from '../../players/mapdots.js'; // [MP hook] friends on a server
 
 const PAPER = '#D9C7A0';
 let fontJournal = null;
@@ -73,6 +74,8 @@ export function createMapScreen(ctx, memory, mapWorld) {
   // [minimap module hook] waypoints: flag pins over the map, the list/edit panel and "Mark here".
   const wps = createMapWaypoints(ctx, { toScreen: (x, z) => worldToScreen(view, size.w, size.h, x, z), playerPos, centreOn: (p) => centreOn(p, null), requestDraw: () => { dirty = true; } });
   wrap.insertBefore(wps.layer, player);
+  const friends = createMapPlayers(ctx, { toScreen: (x, z) => worldToScreen(view, size.w, size.h, x, z) }); // [MP hook]
+  wrap.insertBefore(friends.layer, player); // [MP hook]
   stage.appendChild(wps.panel);
   controls.insertBefore(wps.markButton, controls.children[2] || null);
   fill(frame.body, stage);
@@ -535,6 +538,7 @@ export function createMapScreen(ctx, memory, mapWorld) {
     }
     if (dirty) { dirty = false; draw(); placeMarkers(); placeEdge(); wps.place(size.w, size.h); }
     placePlayer();
+    friends.place(size.w, size.h); // [MP hook]
     raf = requestAnimationFrame(frameLoop);
   }
 

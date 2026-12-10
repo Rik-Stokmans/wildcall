@@ -105,7 +105,12 @@ func woodHab(h core.Habitat) bool { return h == core.HabWoodland || h == core.Ha
 // player can find it), failing that around a random member-species bird anywhere
 // in the active area. It reports success.
 func (s *Sim) formMixed() bool {
-	if s.obs.Present && s.formMixedNear(s.centre, mixedSearch) {
+	if s.multi {
+		s.focus(int(s.tick % uint32(len(s.views)))) // around one of the observers, in turn
+		if s.formMixedNear(s.obs.Pos, mixedSearch) {
+			return true
+		}
+	} else if s.obs.Present && s.formMixedNear(s.centre, mixedSearch) {
 		return true
 	}
 	return s.formMixedNear(core.Vec3{}, 0) // anywhere

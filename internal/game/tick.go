@@ -5,7 +5,6 @@ import (
 
 	"github.com/Rik-Stokmans/wildcall/internal/content"
 	"github.com/Rik-Stokmans/wildcall/internal/core"
-	"github.com/Rik-Stokmans/wildcall/internal/eco"
 	"github.com/Rik-Stokmans/wildcall/internal/field"
 	"github.com/Rik-Stokmans/wildcall/internal/narrator"
 	"github.com/Rik-Stokmans/wildcall/internal/progress"
@@ -20,6 +19,7 @@ func (s *Session) Active() bool { return s.out != nil && s.greeted }
 // 0.1). Nothing happens while no greeted client is attached: the world waits for
 // the player.
 func (s *Session) Tick(dt float32) {
+	s.linkTick(dt) // [MP hook] the link's news first, also with no client attached (link.go)
 	if !s.Active() {
 		return
 	}
@@ -195,7 +195,7 @@ type dayWatch struct {
 	hideAcc float32
 	// The hide feeder: the ecosystem it was placed in, and whether this
 	// connection's client has been told to draw it.
-	feederSim  *eco.Sim
+	feederSim  EcoWorld // [MP hook]
 	feederSent bool
 }
 

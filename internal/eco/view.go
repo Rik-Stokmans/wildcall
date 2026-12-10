@@ -44,6 +44,10 @@ type trunkSight interface {
 // watchTick keeps bird.watch: the seconds a calm observer (still, sitting, or
 // creeping) has been waiting within watchR. Walking about starts it again.
 func (s *Sim) watchTick(b *bird, dt float32) {
+	if s.multi {
+		s.watchTickMulti(b, dt) // the observer who has waited longest (shared.go)
+		return
+	}
 	if !s.obs.Present {
 		b.watch = 0
 		return
@@ -51,6 +55,7 @@ func (s *Sim) watchTick(b *bird, dt float32) {
 	switch {
 	case s.oCalm && b.fear < fearAlert && distXZ2(b.pos, s.obs.Pos) <= watchR*watchR:
 		b.watch = min32(b.watch+dt, watchMax)
+		b.watchBy = s.obs.ID
 	case s.oMove > moveCrouch:
 		b.watch = 0
 	default:
@@ -59,7 +64,9 @@ func (s *Sim) watchTick(b *bird, dt float32) {
 }
 
 // watched (0..1) is how strongly the bird's next move is drawn into view. A bird
-// that is frightened, flushed, leaving or busy elsewhere is not drawn at all.
+// that is frightened, flushed, leaving or busy elsewhere is not drawn at all. With
+// several observers a watched bird puts its watcher in focus: the sight tests that
+// follow are from their eye (shared.go).
 func (s *Sim) watched(b *bird) float32 {
 	if viewOff || b.watch <= watchFrom || s.silent || !s.obs.Present || b.fled || b.fear >= fearWary || b.circ != 0 {
 		return 0
@@ -67,6 +74,13 @@ func (s *Sim) watched(b *bird) float32 {
 	switch b.mode {
 	case mAway, mLeave, mPass, mHide, mAlert, mRoost, mNest:
 		return 0
+	}
+	if s.multi {
+		k := s.viewOf(b.watchBy)
+		if k < 0 {
+			return 0 // the one it was showing itself to has gone
+		}
+		s.focus(k)
 	}
 	return smooth(watchFrom, watchFull, b.watch)
 }
@@ -177,7 +191,7 @@ func (s *Sim) viewPerch(b *bird, p *profile, centre core.Vec3, u viewUse, r, rea
 			if !ok || !s.groundFeeder(p, pc.Kind) || reach > 0 && distXZ2(pc.Pos, b.pos) > reach2 {
 				continue
 			}
-			if comfort2 > 0 && distXZ2(pc.Pos, s.obs.Pos) < comfort2 {
+			if s.crowded(b, pc.Pos, comfort2) {
 				continue
 			}
 			push(pc, s.rnd(0.8, 1.2))
@@ -188,7 +202,7 @@ func (s *Sim) viewPerch(b *bird, p *profile, centre core.Vec3, u viewUse, r, rea
 			if distXZ2(pc.Pos, centre) > r2 || distXZ2(pc.Pos, s.obs.Pos) > far2 || reach > 0 && distXZ2(pc.Pos, b.pos) > reach2 {
 				continue
 			}
-			if comfort2 > 0 && distXZ2(pc.Pos, s.obs.Pos) < comfort2 {
+			if s.crowded(b, pc.Pos, comfort2) {
 				continue
 			}
 			h := c.perchH[i]
@@ -340,6 +354,13 @@ const circuitShowHold = 6
 func (s *Sim) circuitViewPost(b *bird, c *circuit) int {
 	if !s.obs.Present || b.watch < watchFull/2 || len(c.def.Posts) < 2 || c.release {
 		return -1
+	}
+	if s.multi {
+		k := s.viewOf(b.watchBy)
+		if k < 0 {
+			return -1
+		}
+		s.focus(k) // the posts in view of whoever is waiting for it
 	}
 	p := &s.prof[b.sp]
 	if s.sightAt(p, c.def.Posts[c.post]) >= inViewAt {

@@ -502,7 +502,8 @@ func (s *Sim) serviceCell(c *cell) {
 			s.spawn(c, int16(i), !s.silent)
 		case !want && r.bird >= 0:
 			b := &s.birds[r.bird]
-			if s.silent || !s.obs.Present || distXZ2(b.pos, s.obs.Pos) > farRadius*farRadius {
+			if s.silent || s.multi && s.nearXZ2(b.pos) > farRadius*farRadius ||
+				!s.multi && (!s.obs.Present || distXZ2(b.pos, s.obs.Pos) > farRadius*farRadius) {
 				s.despawn(r.bird)
 			} else if b.mode != mLeave {
 				s.leave(b)
@@ -654,7 +655,10 @@ func (s *Sim) guaranteeVagrant() {
 		for j := range s.cellList {
 			c := s.cellList[(start+j)%len(s.cellList)]
 			x, z := c.key.centre()
-			if pass == 0 && s.obs.Present && distXZ2(core.V(x, 0, z), s.obs.Pos) < 200*200 {
+			if pass == 0 && s.multi && s.nearXZ2(core.V(x, 0, z)) < 200*200 {
+				continue
+			}
+			if pass == 0 && !s.multi && s.obs.Present && distXZ2(core.V(x, 0, z), s.obs.Pos) < 200*200 {
 				continue
 			}
 			if i := s.addVagrant(c, hash2(h, uint64(j))); i >= 0 {

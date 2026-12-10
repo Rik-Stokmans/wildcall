@@ -112,3 +112,18 @@ test('engine output and page errors are written to logs/engine.log', async () =>
   assert.match(r.seen, /\[client\] error: page says boom/);
   assert.match(r.seen, /open log folder \(smoke run: not opened\)/);
 });
+
+// [MP] The page gets window.wildcallDesktop.secrets; a smoke run never reaches the OS
+// keychain, so there it reports that nothing can be kept and keeps nothing.
+test('the secrets bridge is there and keeps nothing in a smoke run', async () => {
+  const r = await runShell({
+    WILDCALL_SMOKE_JS: `const s = window.wildcallDesktop.secrets;
+      return { types: [typeof s.get, typeof s.set, typeof s.remove], available: s.available,
+        set: s.set('link:example.net:47800', 'pw'), get: s.get('link:example.net:47800'), remove: s.remove('link:example.net:47800'),
+        bad: s.get('machine/settings') };`,
+  }, { inspect: (dir) => fs.existsSync(path.join(dir, 'secrets.json')) });
+  assert.equal(r.code, 0, `exit ${r.code}\n${r.out}\n${r.err}`);
+  const res = JSON.parse(r.out.split('SMOKE_JS ')[1].split('\n')[0]);
+  assert.deepEqual(res, { types: ['function', 'function', 'function'], available: false, set: false, get: null, remove: false, bad: null });
+  assert.equal(r.seen, false, 'no secrets file');
+});

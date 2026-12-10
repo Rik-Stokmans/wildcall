@@ -1769,3 +1769,410 @@ Replayed every "stuck" and "inconsistent" item of the round-8 friend report in t
   untracked and the HUD tracker (and its plant line) went blank.
 - **Probable at full confidence**: the result card says "(no colour or mark noted yet)" instead
   of "(100% sure)" beside "Probable identification".
+
+---
+
+# Multiplayer (world server and linked mode)
+
+The owner's request: friends play **the same game** in **one shared world**, hosted on his
+Mac mini, behind a **password**. Decided: **everyone sees the same birds.** The Mac mini
+runs the shared bird world, the clock and the weather headless (no graphics, no player
+progress) and relays the players to each other; friends reach it by **router port
+forwarding** (the owner sets that up himself). There is **no chat and no other
+interaction**: other players are seen walking about, and their presence, movement, noise
+and seed count as observers in the shared ecosystem, so they scare or settle birds for
+everyone. The Mac mini is `riks-mac-mini-3011` on the owner's Tailscale network; nothing in
+this work touches it - everything is built and tested on the dev machine, and the Mac mini
+gets an install script.
+
+Sources of truth, in order: `internal/proto/link.go` (every link message, limit and helper,
+compiled), `internal/core/sim.go` (`Observer.ID`, `EcoEvent.By`, `Lure.Owner`,
+`SharedEcosystem`, `MaxObservers`), `internal/linkauth` (the password check, with a fixed
+test vector), `internal/game/linkapi.go` (the session's two seams), then this section.
+
+## MP.1 Roles
+
+**One binary, two roles.**
+
+- `wildcall -server …` is the **world server**: the shared `core.SharedEcosystem` (all birds,
+  nests, lures and seed, flight, the quest singer's circuit), the shared `env.Clock` (time,
+  day, season, weather) and the registry of connected players. It generates the world
+  (`world.New(seed)`) only because the ecosystem needs terrain and perches. No web client,
+  no map tiles, no profiles, no quests, no saves of players. It answers exactly one HTTP
+  path, `GET /link` (WebSocket upgrade); everything else is 404.
+- `wildcall` without `-server` is the **local engine**, exactly the single-player game, until
+  the player **links** it to a server from the title screen. While linked, the local session
+  ("the linked engine") swaps its ecosystem and clock for remote proxies (`game.EcoWorld`,
+  `game.WorldClock`) fed by the link; everything else stays local and unchanged: terrain
+  (same seed ⇒ same world; checked by the probe, MP.3), perception, identification,
+  photos, recordings, quests, progression, inventory, saves.
+
+## MP.2 Transport
+
+- WebSocket at `ws://<host>:<port>/link`, default port **47800** (`proto.LinkDefaultPort`).
+  Text frames only; each is a JSON envelope `{"t","d"}` (`proto.Envelope`). Both ends enable
+  permessage-deflate (gorilla `Upgrader{EnableCompression: true}` / `Dialer{EnableCompression:
+  true}`). The server does not check `Origin` (the password is the gate).
+- **No TLS** (the owner chose a plain port forward). Document for players: positions and
+  names travel in the clear and are not secret; **the password never crosses the network**
+  (challenge-response, MP.4); the server binds only its one port and answers only `/link`.
+- Read limits: `LinkMaxHandshakeMsg` 2 KiB before `accepted`, `LinkMaxClientMsg` 8 KiB per
+  client message after; the linked engine reads at most `LinkMaxServerMsg` 2 MiB.
+- Keep-alive: the server pings every `LinkPingEvery` 15 s; a client that sends nothing for
+  `LinkIdleTimeout` 30 s is dropped (notice `idle`). The client sends `obs` at least
+  `LinkObsMinHz` (1 Hz), also on the title screen (`present: false`), and treats
+  `LinkReadTimeout` 45 s of silence as a lost link.
+- Client message rate: token bucket `LinkClientRate` 30/s, burst `LinkClientBurst` 60; an
+  empty bucket, an oversize message or bad JSON after `accepted` → notice `limit`, close.
+  Unknown message types after `accepted` are ignored (logged once per connection).
+
+## MP.3 The link protocol (`internal/proto/link.go`)
+
+`proto.LinkProtocol` = **1**. Bump it on any change to a link message, to world generation,
+or to the meaning of a bird/event field. The link's version is separate from the client
+wire version `proto.Version` (now **0.3.0**, additive: `Welcome.linked` and the messages in
+MP.8).
+
+### Handshake (server speaks only after hello; any other order → refused `malformed`)
+
+| # | dir | type | payload | notes |
+|---|---|---|---|---|
+| 1 | C→S | `hello` | `LinkHello {protocol, build, name}` | version, block, busy, full and name are checked here, **before** any challenge: a refused hello costs the server nothing |
+| 2 | S→C | `challenge` | `LinkChallenge {protocol, nonce, salt, kdf{alg,iter,len}, serverName, serverId}` | fresh 32-byte nonce per connection |
+| 3 | C→S | `auth` | `LinkAuth {clientNonce, mac, adventureKey}` | `mac = linkauth.MAC(Derive(pw, salt, kdf), nonce, clientNonce)` |
+| 4 | S→C | `accepted` | `LinkAccepted {playerId, name, serverId, serverName, build, seed, seedText, tick, tickHz, env, players[], maxPlayers, interestRadius, probe[], proof}` | or `refused` then close |
+| - | S→C | `refused` | `LinkRefused {reason, text, retryAfter}` | reasons: `version password full blocked busy name malformed shutdown` (`proto.Refuse*`, sentences in `proto.LinkRefusalText`) |
+
+The whole handshake must finish within `LinkHandshakeTimeout` 10 s. At most
+`LinkMaxPending` 16 handshakes server-wide and `LinkMaxPendingPerIP` 4 per IP (else `busy`).
+`full` = `-max-players` connected (checked at hello and again before accepted). A name is
+cleaned with `proto.LinkCleanName` (control/format characters dropped, white space folded,
+≤ 24 runes; empty → `name`) and made unique among connected players by appending " 2",
+" 3"… (`accepted.name` is the result). `adventureKey` (`proto.LinkValidAdventureKey`: 16-64
+lowercase hex) identifies the player's local adventure: a new connection with the key of a
+connected player **replaces** that connection (old one gets notice `replaced`, `left` is not
+broadcast) and keeps its `playerId`; ids start at 1 and are stable per key while the server
+runs. `accepted.probe` = the server's `world.HeightAt` at `proto.LinkProbePoints` (in
+order); the linked engine compares its own world there and, beyond `LinkProbeTol` 1 cm,
+says bye and shows "This server makes a different world - update both to the same
+version" (state `refused`, reason `version`). `accepted.proof = linkauth.Proof(...)`; the
+linked engine checks it (mismatch ⇒ treated as `password`).
+
+### After accepted, client → server
+
+| type | payload | rate / limits | server does |
+|---|---|---|---|
+| `obs` | `LinkObs {present, x,y,z (eye), fy (feet height), vx,vy,vz, speed, move, crouch, sit, prone, still, noise, stealth, crouchBonus, settle, familiarity, yaw, pitch, tool, raised}` | ≤ `LinkObsHz` 10, ≥ 1 Hz | `Clamp()` (NaN/Inf or outside `LinkWorldBound` → ignored; ranges `LinkStealthMin..Max` 0.1-2, `LinkCrouchBonus` 0.2-1.5, `LinkSettle` 0.25-6, `LinkFamiliar` 0.25-6, speed ≤ 12, noise 0-1); keeps the latest; `noise` is the **max** since its last step; `Observer(playerId)` feeds `StepShared` |
+| `lure` | `LinkLure {req, kind seed|feeder, pos, radius, ttl}` | one per `LinkLureGap` 2 s; ≤ `LinkMaxLuresEach` 6 live seed lures per player; radius 1-100; seed ttl 1-900 s; seed pos within `LinkLureReach` 60 m of the last obs | `AddLure(core.Lure{…, Owner: playerId})` → `lureAck {req, id, ok, reason}` (`rate limit far bad feeders`). A **feeder** is permanent and deduplicated: one within `LinkFeederSame` 1 m of an existing feeder IS that feeder (its id is returned, nothing added); at most `LinkMaxFeeders` 4 server-wide; no reach check (the Creek Hide's tray and the garden feeder are world-fixed, so every engine asks for the same spot) |
+| `seedAsk` | `LinkSeedAsk {req, pos, radius}` | ≤ 2/s | `eco.Sim.SeedOutlook` → `seedInfo {req, dark, species[], birds}` |
+| `circuit` | `LinkCircuit {key (uint64 as decimal string), sp, posts[≤4 LinkPerch], want}` | ≤ 1/s; ≤ 2 keys per player, ≤ 8 server-wide; posts finite, within 30 m of their centre | want: `AddCircuit` once per key (the first holder's posts), add holder → `circuitId {key, id}`; not want or holder leaves: drop holder; **no holders left → `ReleaseCircuit`** → `circuitId {key, id: 0}` to whoever still asks |
+| `bye` | `LinkBye {reason}` | - | log, broadcast `left` (reason `left`), close |
+
+### After accepted, server → client (per server tick, in this order)
+
+| type | payload | when |
+|---|---|---|
+| `events` | `LinkEvents {tick, ev[] LinkEvent, settled[]}` | only when non-empty. `ev`: the tick's `core.EcoEvent`s within `proto.LinkEventRange(kind)` of the player's eye (3D): **EvCall 400 m, EvMove 60 m, EvFlush / EvLand / EvArrive 400 m**; each carries the bird's flags (`fl`) and `by` (the flushing player's id). `settled` = `SettledFor(playerId)` |
+| `birds` | `LinkBirds {tick, key?, b[], gone[]}` | **every tick (10 Hz)**. Row = `[id, sp, act, flags, x, y, z, yaw, speed, cover, fear, perch, mixed]` (`proto.LinkBird`; cm / mrad / 1/100 rounding; trailing zeros may be dropped; `AppendLinkBirdsFrame` builds the envelope without reflection). **Key frame** (`key: true`): every bird within `LinkInterestR` 400 m (horizontal) - replace the cache. **Delta**: rows that differ on the wire from what this player was last sent (`LinkBird.Same`) or are new to its interest; rows beyond `LinkNearR` 260 m at most every `LinkFarEvery` 5 ticks; `gone` = left interest or the world. Key frame first after accepted, every `LinkKeyEvery` 20 ticks, and after any dropped message to this player |
+| `players` | `LinkPlayers {tick, list[] LinkPlayer}` | 10 Hz while some **other** present player exists. `LinkPlayer {id, x,y,z (feet), yaw, pitch, speed, stance stand|crouch|sit|prone, move, tool, raised}` - every other present player wherever they are (names come with `accepted` / `joined`) |
+| `env` | `proto.EnvMsg` (the client protocol's own; `paused` never set) | 1 Hz, and at once on a weather or season change |
+| `nests` | `LinkNests {list[] LinkNest {id, sp, site, stage, p, size, yaw, alarm, adults[]}}` | checked 1 Hz; sent on change and at least every 10 s; nests within `LinkNestR` 300 m. `adults` = birds in the player's interest whose `NestOf` is that nest; `alarm` = `NestAlarm` of its adults (some player is close - may be a friend) |
+| `lures` | `LinkLures {list[] {id, owner, kind, pos, radius, life}}` | checked 1 Hz; sent on change and at least every 5 s; lures within `LinkLureR` 500 m. A seed lure missing from the list is gone (`SeedLeft` false) |
+| `joined` / `left` | `LinkPlayerInfo {id, name}` / `LinkLeft {id, name, reason left|lost|replaced|kicked}` | to everyone else, when it happens |
+| `lureAck`, `seedInfo`, `circuitId` | answers (above) | when asked |
+| `notice` | `LinkNotice {kind, text, reconnect, retryAfter}` | kinds `shutdown` (reconnect, retryAfter 10), `kicked`, `replaced` (no reconnect), `limit`, `idle` (reconnect), `info` (stays connected). Every kind but `info` is followed by close |
+
+**Slow players.** Each player has an outbound queue (≤ 256 messages or 4 MiB). When full, a
+`birds` message is dropped (the next one is then a key frame); if the queue stays full for
+5 s the player is dropped (`left` reason `lost`). Events, players and answers are never
+dropped while the connection lives.
+
+**Bandwidth** (target: the order of the local stream, ~60 kB/s, or less): key frames of
+~300 birds every 2 s plus deltas of the moving birds, compressed; B measures it in a test
+with 8 headless players at the cabin and reports bytes/s per player (raw and on the wire).
+
+## MP.4 Authentication (`internal/linkauth`)
+
+- Password: what the host set, **trimmed** of surrounding white space (`linkauth.Clean`),
+  4-128 bytes (`CheckPassword`).
+- KDF: **PBKDF2-HMAC-SHA256**, `iter` **200 000** (`DefaultIter`), key **32 bytes**, salt **16
+  random bytes per server** (fixed in `auth.json`). Announced as `kdf {alg:"pbkdf2-sha256",
+  iter, len}`; a client refuses anything outside `Params.Validate` (alg, 100 000-2 000 000
+  iterations, len 32). Go standard library `crypto/pbkdf2` (no new dependency).
+- `MAC = HMAC-SHA256(key, nonce || clientNonce)` (server nonce first; both 32 random bytes
+  from `crypto/rand`). The server checks with `linkauth.Verify` / `Verifier.Check`
+  (`hmac.Equal`, constant time). `Proof = HMAC-SHA256(key, "wildcall-server" || nonce ||
+  clientNonce)` goes back in `accepted`. `[]byte` fields are standard padded base64.
+- The server stores only `linkauth.Verifier {kdf, salt, key}` (`auth.json`, mode 0600), never
+  the password (except a generated one, MP.6). The linked engine keeps the **derived key** in
+  memory for reconnects, never the password, and never writes either to disk.
+- **Test vector** (`TestFixedVector`, cross-checked with Python hashlib/hmac): password
+  `"  wren-oak-47  "` (cleaned `"wren-oak-47"`), salt = ASCII `"wildcall-salt-16"`, iter
+  200 000, nonce = bytes 0x00…0x1f, clientNonce = bytes 0xff…0xe0 →
+  key `fdde13fe84a491ae54ff4aa38468b461ef090d24dfe5f68d067479840d60c855`,
+  mac `b6748f6cf1ec5b40080c0a7db61af74affb3edda29a6eaefb265f4688daa83cb`,
+  proof `1536e7b79a48a3ed77fc260ef20dfda3bbfd0fe40d22c5519ae6ec205c8a9c62`.
+- **Rate limiting** (per remote IP from the TCP connection; forwarded headers are never
+  trusted; loopback is not exempt): after the n-th wrong password within 15 minutes the next
+  attempt from that IP is refused `blocked` until `min(2^(n-1), 60)` s have passed; the
+  **10th** wrong password within 15 minutes blocks the IP for **15 minutes**. A correct
+  password clears the record. Blocked IPs are refused at `hello`, before any challenge. At
+  most 1024 IPs are tracked (oldest evicted). Every wrong password, block and unblock is
+  logged with the IP; a correct one is logged with the name.
+
+## MP.5 Shared and local
+
+| shared (world server) | local (linked engine, the player's own machine) |
+|---|---|
+| birds, flocks, mixed flocks, raptor passes, nests, vagrants, migrants | terrain, trees, POIs, trails, map tiles (generated from the same seed) |
+| clock, day, season, weather, forecast, day length | perception: hearing, clues, sightings, cues, identification |
+| lures and scattered seed, the hide tray, garden feeders | photos, recordings, journal, quests, NPC dialogue, rewards |
+| the quest singer's circuit (while any player holds it) | progression, inventory, shop, cabin, foraging, buffs, narrator |
+| who is connected, where they stand, what they hold | the save: one **separate linked adventure per (server id, player name)** |
+
+## MP.6 The world server (part B)
+
+Flags (`cmd/wildcall/main.go` hands over to `worldserver` when `-server` is given):
+
+```
+wildcall -server [-listen :47800] [-state <dir>] [-seed <word>] [-name <server name>]
+                 [-password-file <path>] [-max-players 8] [-daylen <seconds>]
+wildcall -server -set-password [-state <dir>]     # reads one line from stdin, then exits
+wildcall -version
+```
+
+- `-listen` default `:47800` (all interfaces: the port forward reaches it). `-state` default
+  `<os.UserConfigDir()>/WildcallServer` (macOS `~/Library/Application Support/WildcallServer`).
+- `-seed` applies only when the state dir has no world yet; a different `-seed` later is an
+  error ("this state dir already holds the world <seedText>; use a new -state for a new
+  world"). `-name` (default `"Wildcall"`) and `-max-players` (1..`LinkMaxPlayers` 16) are
+  stored and may change between runs. `-daylen` like the engine's (0 = `env.DefaultDayLen`;
+  60..604800), stored with the world on first start.
+- Password: `-password-file` - its first line (trimmed) is the password; when `auth.json` is
+  missing or does not `Matches` it, a new verifier is written. Otherwise, with no `auth.json`,
+  the first start **generates** one (`linkauth.GeneratePassword`, e.g. `k7mq-x3tp-9rwd`),
+  writes it to `password.txt` (0600) and prints it once. `-set-password` reads a new
+  password from stdin (one line; the install script prompts with echo off), writes
+  `auth.json`, deletes `password.txt`, prints "Password set." and exits; a running server
+  notices the changed `auth.json` (mtime) at the next hello - connected players stay.
+- Stdout: exactly `WILDCALL_SERVER_LISTENING <host:port>` once serving, and
+  `WILDCALL_SERVER_PASSWORD <password>` once when one was generated. Everything else goes
+  to stderr with timestamps: start (build, seed, state dir, port), every join/leave (name,
+  id, IP), wrong passwords and blocks, refusals, notices, a status line every 10 minutes
+  while anyone is connected (players, birds, ms/tick, bytes/s out), shutdown.
+- Loop: `core.TickHz` (10 Hz): drain inputs → `clock.Advance(dt)` → `StepShared(dt, env,
+  observers sorted by id)` → per player: `events`, `birds`, `players`; then `env` / `nests` /
+  `lures` when due. With **nobody connected** the clock keeps running in real time and the
+  ecosystem may step at 2 Hz (dt 0.5) to save CPU. The server never calls `FastForward`.
+- State dir:
+
+  | file | content |
+  |---|---|
+  | `server.json` | `{version: 1, serverId (16 lowercase hex, made once), name, seed, seedText, dayLen, maxPlayers, createdAt}` |
+  | `auth.json` (0600) | `{kdf, salt, key, setAt}` (`linkauth.Verifier` + time) |
+  | `password.txt` (0600) | only a generated password, until the host sets one |
+  | `world.json` | `{version: 1, savedAt, tick, clock: env.State, lures: [{kind, pos, radius, life}]}` - written atomically (temp, fsync, rename) every `LinkSaveEvery` 60 s and on shutdown; on start the clock is restored (time does not pass while the server is off) and live lures are put back with `Owner` 0 |
+  | `logs/` | made by the install script for launchd's stdout/stderr (`server.log`) |
+
+- Shutdown (SIGINT/SIGTERM): notice `shutdown` to everyone, close, write `world.json`, exit 0
+  within 5 s. A malformed or idle connection never takes the server down; a panic in one
+  player's handler is recovered and drops that player only.
+- CPU budget on the Mac mini: < 5 % of one core with 8 players at the cabin (B measures
+  ms/tick in a test and reports it).
+
+## MP.7 The linked engine (part C)
+
+- **Joining.** Client `link {addr, name, password}` → `proto.LinkAddr(addr)` (bad address →
+  `link {state: failed, text}`) → `link {state: connecting}` → dial with
+  `LinkHandshakeTimeout` → handshake. On `accepted`: open (or create) the linked adventure
+  `<save dir>/servers/<serverId>/<nameKey>/` (`nameKey` = first 16 hex of SHA-256 of the
+  lower-cased cleaned name; its own `save.json`, `.bak`, `photos/`), with
+  `save.File.Link {serverId, serverName, addr, name, adventureKey}` (`adventureKey` = 32
+  random hex made with the adventure; on a reconnect the same key is sent); the session
+  installs `world.New(accepted.seed)` and the proxies, and sends `link {state: linked, …}`
+  followed by a fresh `welcome` with `linked` set. A new linked adventure starts like a new
+  game (spawn at the cabin facing Mara, the tutorial) **but its clock is the server's** (day,
+  season, weather). Wrong password, full, version, probe mismatch → `link {state: refused,
+  reason, text, retryAfter}`; nothing changes locally. Unreachable on the first attempt →
+  `failed`.
+- **Linked rules.** The clock never pauses for screens (`pause` is ignored; `env.paused`
+  never set); **resting is refused** with the toast "The world keeps time with your friends:
+  no resting while you play together." (the cabin's bed says the same, MP.8); `debug`
+  commands are refused (even with `-dev`); `FastForward`/`SpawnNear` do nothing. A flush
+  with `EcoEvent.By != 0` (a friend's) still gives cues and flight messages but does not
+  count to the player's `Totals.Flushed` nor narrate "you flushed it". The singer of "The
+  Unseen Singer" is requested with `circuit` (same `Key` = seed ^ singerKey, species, posts
+  from `planSinger`) - `AddCircuit` returns 0 until `circuitId` arrives (the session simply
+  retries each tick; the proxy sends at most one request per second); release sends `want:
+  false`. Seed: the seed flow asks `seedAsk` first and uses the bag only on the answer
+  (≤ 3 s; no answer → "The forest did not answer - try again", bag kept), then `lure`; the
+  client sees every lure in its range as `LureMsg` (own ones with the session's ids, others
+  from `lures` with id `1<<30 | serverId`; a server feeder at the spot of the session's own
+  hide tray or garden feeder is not shown twice).
+- **Observer.** Every engine tick (≤ 10 Hz) the proxy's `Step` sends `obs` built from exactly
+  the `core.Observer` the session would have passed (`Session.observer()`, hide/camp/noise
+  folded in) plus feet height, yaw, pitch, tool, raised; `present: false` before the first
+  pose (title). It returns the events received since the last `Step`, with the server's ids
+  mapped: `By == playerId → 0`. Bird cache from `birds` (key frame replaces, delta upserts,
+  `gone` removes); `Get` of a bird not in the cache returns false (a call's flags come in the
+  event).
+- **Reconnect.** A dropped link (read error, `LinkReadTimeout`, notice with `reconnect`)
+  sends `link {state: reconnecting, text: "Lost the connection to <server> - reconnecting…",
+  attempt, retryIn}` and retries after 1, 2, 4, 8, 15, 30, 30… s (±20 % jitter; at least the
+  notice's `retryAfter`) with the cached key, forever, until the player leaves (`unlink`).
+  Meanwhile the world holds what it last knew for 5 s, then the bird cache empties (the
+  forest goes quiet) while the clock runs on from the last `env`; the player keeps playing
+  and saving locally - **progress is never lost**. A refusal while reconnecting (`password`
+  after the host changed it, `version`) → state `refused`; the client offers "Return to the
+  title". `kicked` / `replaced` → `refused` with the notice's text.
+- **Leaving.** `unlink` (or quit): `bye`, save the linked adventure, switch back to the
+  single-player save, fresh `welcome` without `linked`, `link {state: off}`. The engine never
+  links on its own at start-up.
+- Client messages while linked: `players` (`PlayersMsg {you, list[] LinkPlayer with
+  names}`) at 10 Hz while another present player exists (one empty list when the last one
+  goes), `playerEvent {kind joined|left, id, name, reason}`, and `link` on every state change
+  plus once after every `welcome`.
+
+## MP.8 The client (part D)
+
+**`ctx.link`** (new module `web/js/link/index.js`, listed in `main.js` MODULES before the HUD):
+
+```js
+ctx.link = {
+  state,          // 'off' | 'connecting' | 'linked' | 'reconnecting' | 'refused' | 'failed'
+  linked,         // state === 'linked' || state === 'reconnecting' (a linked adventure is loaded)
+  status,         // the last LinkStatus message, as received
+  info,           // welcome.linked or null
+  serverName, addr, playerId, name,
+  players,        // the other players present: Map id → {id, name, x, y, z, yaw, pitch, speed, stance, move, tool, raised, at}
+  join({ addr, name, password, remember }) → Promise<{ ok, state, reason?, text?, retryAfter? }>,
+  leave() → Promise<void>,   // sends 'unlink', resolves on the next welcome
+  servers() → [{ addr, name, serverName, serverId, lastPlayed, hasPassword }],
+  forget(addr),
+}
+```
+
+Bus events: **`'link:status'`** `LinkStatus` (every `net:link`), **`'players'`** `{you, list}`
+(every `net:players`), **`'player:joined'`** / **`'player:left'`** `{id, name, reason?}` (from
+`net:playerEvent`; a quiet toast "Sam joined the valley" / "Sam left", never while a screen
+is open - toasts follow §16 (d)).
+
+- **Title screen** (`ui/menu/mainmenu.js`): an entry **"Play with friends"** opens a panel:
+  server address, your name (defaults to the last used), password, "Remember password on
+  this computer" (shown only when `wildcallDesktop.secrets.available`), a list of remembered
+  servers (click fills the form; "Forget"), Join. Status lines: connecting "Finding the
+  server…", refused/failed text as sent. On `linked` + `welcome` the page reloads into play
+  exactly like New Adventure (`?play=1`). With a linked adventure loaded, the title says
+  "Playing on <server> with N others" and offers Continue and **Leave the server**.
+- **In play**: a calm paper banner while `reconnecting` ("Lost the connection to <server> -
+  reconnecting…", attempt, and "Return to the title" which calls `leave()`); a card on
+  `refused` with the text and "Return to the title". No HUD element says "online".
+- **Other players** (`web/js/players/`, `ctx.players = {list, get(id), count, figures}`): a
+  simple stylised walker per present player in the game's painterly style (soft-shaded
+  capsule body in a muted field-jacket colour picked from the id, head, hat brim, the held
+  tool as a small dark shape when raised; stance poses for crouch/sit/prone; walking bob
+  from `speed`), positions interpolated ~100 ms behind, a small cream name tag above the
+  head (fades beyond 60 m, hidden beyond 150 m and through terrain; setting `playerTags`),
+  hidden in photographs between `capture:before` / `capture:after`. Their footsteps are not
+  needed. Instanced/shared materials; ≤ 16 figures.
+- **Maps**: other players are small named dots (a warm ink colour, not a quest colour) on the
+  minimap (`ui/minimap/`) and the big map (`ui/journal/map-data.js` / `map-screen.js`).
+- **Esc menu** (`ui/menu/gamemenu.js`): a "Players" list (you, then the others: name, and
+  the distance and direction from you) while linked; nothing to click.
+- **Rest**: the cabin bed (`ui/base`, station `rest`) shows the line "The world keeps time
+  with your friends: no resting while you play together." instead of the rest choices
+  while `state.welcome.linked`.
+- **Remembered servers**: `ctx.store.machine` key **`link.servers`** = `[{addr, name,
+  serverName, serverId, lastPlayed}]` (most recent first, at most 12; **never a password**);
+  key **`link.last`** = `{addr, name}`. Passwords only when the player ticks "remember", only
+  through the desktop shell: **`window.wildcallDesktop.secrets`** = `{ available: boolean,
+  get(key) → string|null, set(key, value) → boolean, remove(key) → boolean }` (synchronous
+  IPC `wildcall:secret-get|set|remove`, answered only for the game's own page), key
+  `link:<addr>`, encrypted with Electron `safeStorage` into `<userData>/secrets.json`
+  (`available` is false when `safeStorage.isEncryptionAvailable()` is false - then nothing is
+  remembered). Never in `store.json`, never in a web page's `localStorage`.
+- Settings key **`playerTags`** (default `true`) in `core/state.js` DEFAULT_SETTINGS and
+  Settings → Game.
+
+## MP.9 Mac mini setup and docs (part E)
+
+`tools/server/install-macos.sh` (run on the Mac mini, from a checkout or with a built
+binary): build (`go build -o … ./cmd/wildcall`) or copy the binary to
+`~/Library/Application Support/WildcallServer/bin/wildcall`, create the state dir, set the
+password (prompt with echo off → `-set-password`, or keep the existing one, or generate and
+show it), write `~/Library/LaunchAgents/net.wildcall.server.plist` (RunAtLoad, KeepAlive,
+`ThrottleInterval` 10, stdout/stderr → `<state>/logs/server.log`), `launchctl bootstrap
+gui/$UID` it, wait for `WILDCALL_SERVER_LISTENING` in the log, then print the Mac's LAN IP
+(`ipconfig getifaddr en0` / `en1`), the port to forward (TCP 47800 → that IP), how to find
+the public address, and the address friends type. `uninstall-macos.sh` (stop, remove the
+agent; keeps the state dir unless `--purge`), `status.sh` (running? port open? last log
+lines, players now), `logs.sh` (tail -f). A LaunchAgent (not a Daemon) because it needs no
+root and the Mac mini stays logged in; the script says so and how to switch. `README.md`
+"Play with friends": hosting (install, password, port forwarding in general router terms,
+what the password protects and what it does not - positions are not secret, the password
+never travels, only one port is open), joining (title → Play with friends → address, name,
+password), what is shared and what stays yours, and that friends need the same version.
+`tools/server/botclient` (Go `package main`): `go run ./tools/server/botclient -addr
+127.0.0.1:47800 -password … -n 8 -walk cabin -seconds 60` connects N headless players
+(proto + linkauth + gorilla only), walks them around the cabin with `obs` at 10 Hz,
+asks for seed now and then, and reports per-player bytes/s, messages/s, birds per frame and
+handshake time; `-wrong` sends a wrong password (to see the back-off).
+
+## MP.10 Ownership (multiplayer round)
+
+The rules of §15 hold: stay inside your files; a change in another part's file is only a
+few lines marked `// [MP hook]` (JS too), after re-reading the file, listed in your report;
+never revert or reformat code you did not write; no git writes; no new dependencies.
+
+| Part | Owns |
+|---|---|
+| lead (contract, done) | `internal/proto/link.go` (+ test), `internal/proto` (`Version` 0.3.0, `Welcome.Linked`), `internal/core` (`Observer.ID`, `EcoEvent.By`, `Lure.Owner`, `MaxObservers`, `SharedEcosystem`), `docs/contract.md`. Changes here go through the lead; a part that needs one writes it as an `[MP hook]` and reports it |
+| **A** shared ecosystem | `internal/eco/**` (including the placeholder `shared.go` / `shared_test.go` from the contract step, and `lure.go`), `internal/env/**` if needed |
+| **B** world server | `internal/worldserver/**` (new), `cmd/wildcall/**` (the `-server` flags and hand-over), `internal/linkauth/**` (from now; keep `TestFixedVector` as it is) |
+| **C** linked engine | `internal/game/**` linked-mode files: `linkapi.go` (the seams, from now), new `link*.go` / `remote*.go`, and `[MP hook]`s in `session.go`, `tick.go`, `pause.go`, `actions.go`, `debug.go`, `seed.go`, `singer.go`, `followflight.go`, `player.go`, `standing.go`, `nests.go`, `runner.go`; `internal/save/**`; `internal/linkclient/**` (new: dial, handshake, read/write pumps, reconnect); `internal/server/**` only if a route is needed |
+| **D** client | `web/js/link/**` (new), `web/js/players/**` (new), `web/css/players.css` (new); `web/js/ui/menu/mainmenu.js`, `gamemenu.js`, `tab-settings.js`; `[MP hook]`s in `web/js/main.js` (MODULES), `web/index.html` (stylesheet), `web/js/core/state.js` (`playerTags` default), `web/js/ui/minimap/**`, `web/js/ui/journal/map-data.js` / `map-screen.js`, `web/js/ui/base/**` (rest line); `desktop/**` (`secrets`: `src/preload.js`, `src/main.js`, new `src/secrets.js`, tests) |
+| **E** Mac mini setup and docs | `tools/server/**` (new: install / uninstall / status / logs scripts, `botclient/`), `README.md` ("Play with friends") |
+
+Integration seams (agree on nothing else): A ↔ B through `core.SharedEcosystem` and the
+`eco.Sim` methods listed in `game.EcoWorld`; B ↔ C and B ↔ E through `internal/proto/link.go`
+and `internal/linkauth`; C ↔ D through MP.7's client messages (`link`, `players`,
+`playerEvent`, `Welcome.linked`) and `link` / `unlink`. Tests: B tests the server with
+headless Go clients; C tests the linked engine against a fake link server
+(`httptest`) speaking `proto/link.go`; nobody waits for another part to land.
+
+## MP.11 What changed to keep the tree compiling (contract step)
+
+- `core.Observer.ID`, `core.EcoEvent.By`, `core.Lure.Owner` (zero values = today's
+  meaning), `core.MaxObservers`, `core.SharedEcosystem`. `core.Ecosystem` and every
+  existing `Step` caller are unchanged.
+- `internal/eco/shared.go`: `(*Sim).StepShared` (placeholder: the first present observer,
+  through `Step`, with `By` set on flush/land) and `(*Sim).SettledFor`; one field
+  `sharedObs` in `eco.Sim` (`[MP hook]`). `shared_test.go`: `Step(o) ≡ StepShared([o])`
+  (A keeps it green) and flush attribution.
+- `internal/game/linkapi.go`: `game.EcoWorld`, `game.WorldClock` with compile-time checks
+  against `*eco.Sim` / `*env.Clock`; the session does not use them yet (C switches).
+- `internal/proto`: `link.go` + `link_test.go`; `Welcome.Linked`; `Version` 0.3.0.
+- `internal/linkauth` (new) + tests with the fixed vector.
+
+## MP.12 Integration (after the five parts)
+
+Proved end to end on one machine: a world server, two local engines and two hidden game
+windows driven through the real title-screen form (wrong password and back-off, joining,
+walkers and map dots, the same birds, flushes and seed for both, the first quest on the
+shared singer, progress saved on each player's side, server crash and restart, quitting
+without ghosts) and a fresh single-player regression against the last commit. Changes:
+
+- **`LinkStatus.others`** (`[]LinkPlayerInfo`, additive): every `link` status in state
+  `linked` names the other players connected now. Player ids are per server run, so after
+  a server restart the old ids could linger in the client's roster ("You and 2 friends",
+  one of them a ghost); `web/js/link` rebuilds `ctx.link.roster` from it.
+- **Refusal wait**: the engine sends a refusal's `retryAfter` in `LinkStatus.retryIn`
+  (MP.7); the client now reads it there too (`refusalWait` in `web/js/link/logic.js`), so
+  a wrong password says "You can try again in N s".
+- **`world.(*World).ScaleCaches(observers)`**, called by the world server with its
+  `-max-players`: the terrain caches (grids, vegetation, perches) were sized for one
+  player and thrashed with players far apart (8 spread players: 9.5 ms/tick, ~10 % of a
+  core; after: 3.6-3.9 ms/tick). About 25 KB per extra chunk grid; single-player and the
+  linked engine are unchanged.
+- `tools/server/install-macos.sh` prints the other scripts' real path when run from a
+  checkout (it said `./status.sh` from the repository root).

@@ -4,6 +4,7 @@ import { el, icon, button, progressBar, stars, formatClock, label,
 import { weatherWord, weatherIconFor, forecastWord } from '../kit/format.js'; // [R6]
 import * as L from './logic.js';
 import { emptyState, sectionTitle, issueRow, priceTag } from './views.js';
+import { REST_LINKED_TEXT } from '../../link/logic.js'; // [MP hook]
 
 /* ------------------------------------------------------------------ journal display */
 
@@ -124,6 +125,7 @@ export function renderUpgrades(api) {
 
 export function renderRest(api) {
   const env = api.env || {};
+  if (api.state?.welcome?.linked) return el('div', { class: 'base-station base-rest' }, el('div', { class: 'base-station-scroll' }, el('div', { class: 'base-rest-card' }, el('div', { class: 'base-hand' }, REST_LINKED_TEXT)))); // [MP hook] no resting on a server
   const sel = L.REST_OPTIONS.find((o) => o.id === api.view.rest) || L.REST_OPTIONS[0];
   const plans = L.REST_OPTIONS.map((o) => L.restPlan(env, api.stats, o));
   const plan = plans.find((p) => p.option.id === sel.id);

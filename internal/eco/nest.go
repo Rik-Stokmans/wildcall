@@ -619,7 +619,10 @@ func (s *Sim) nestWatch(dt float32) {
 	const reach = cellSize*0.75 + 70 // cell half-diagonal plus the largest alarm radius
 	for _, c := range s.cellList {
 		near := false
-		if s.obs.Present {
+		if s.multi {
+			x, z := c.key.centre()
+			near = s.nearXZ2(core.V(x, 0, z)) < reach*reach
+		} else if s.obs.Present {
 			x, z := c.key.centre()
 			dx, dz := x-s.obs.Pos.X, z-s.obs.Pos.Z
 			near = dx*dx+dz*dz < reach*reach
@@ -633,7 +636,12 @@ func (s *Sim) nestWatch(dt float32) {
 			np := &s.prof[n.sp].nest
 			st, ok := s.stage(n)
 			active := ok && st != core.NestOld
-			d2 := distXZ2(n.pos, s.obs.Pos)
+			var d2 float32
+			if s.multi {
+				d2 = s.focusNearest(n.pos) // the nearest observer alarms it; the adults flee from them
+			} else {
+				d2 = distXZ2(n.pos, s.obs.Pos)
+			}
 			switch {
 			case !n.alarm && active && s.obs.Present && d2 < np.alarmR*np.alarmR && !s.nestAsleep(n):
 				// [R1] At night the adults sleep on (a sitting bird sits tight in the dark).

@@ -52,6 +52,9 @@ func (s *Sim) predTick(dt float32) {
 		if s.passCD -= dt; s.passCD > 0 {
 			return
 		}
+		if s.multi {
+			s.focus(int(s.tick % uint32(len(s.views)))) // over one of the observers, in turn
+		}
 		if !s.startPass() {
 			s.passCD = passRetry
 		}

@@ -139,8 +139,11 @@ type bird struct {
 	gy     float32 // ground height under the bout's anchor
 	since  float32 // seconds since its last relocation (a flight of more than lingerHop metres; linger.go)
 	watch  float32 // seconds a quiet observer has been waiting close by (view.go)
-	peek   float32 // seconds before a waited-for bird out of sight next looks for a place in view (view.go)
-	circ   uint16  // 1 + index into Sim.circuits for a circuit resident (resident.go); 0 = an ordinary bird
+	// watchBy is the Observer.ID of that observer: with several (shared.go) the
+	// one the bird shows itself to.
+	watchBy uint32
+	peek    float32 // seconds before a waited-for bird out of sight next looks for a place in view (view.go)
+	circ    uint16  // 1 + index into Sim.circuits for a circuit resident (resident.go); 0 = an ordinary bird
 
 	ff followState // escapes, refuges and flush streaks (followflight.go)
 

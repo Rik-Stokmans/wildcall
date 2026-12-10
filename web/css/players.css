@@ -1,0 +1,136 @@
+/* [MP] Playing on a world server: the other players' name tags, the quiet link chip,
+   the reconnect banner and refusal card, the map dots, the join panel on the title
+   screen and the Esc menu's Players page (web/js/link, web/js/players). */
+
+/* ------------------------------------------------------------------ name tags */
+.pl-tags { position: fixed; inset: 0; pointer-events: none; z-index: var(--z-hud); overflow: hidden; }
+.pl-tag {
+  position: absolute; left: 0; top: 0; opacity: 0; transform-origin: 50% 100%;
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px; white-space: nowrap;
+  border-radius: 999px; background: rgba(242, 235, 221, .82); color: var(--ink);
+  font: 600 12px/1.3 var(--font-ui); letter-spacing: .02em;
+  box-shadow: 0 1px 5px rgba(30, 22, 14, .22), inset 0 0 0 1px rgba(85, 69, 55, .18);
+  transition: opacity .25s linear; will-change: transform, opacity;
+}
+.pl-tag-dot { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(40, 28, 18, .35); }
+
+/* ------------------------------------------------------------------ link chip (under the minimap) */
+.pl-chip {
+  position: fixed; left: 20px; top: 16px; z-index: var(--z-hud); max-width: 200px;
+  display: flex; align-items: center; gap: 8px; padding: 5px 11px 5px 9px;
+  border-radius: 999px; background: var(--hud-paper, rgba(242, 235, 221, .86)); color: var(--ink);
+  box-shadow: 0 2px 8px rgba(30, 22, 14, .18), inset 0 0 0 1px rgba(85, 69, 55, .2);
+  font: 12px/1.25 var(--font-ui); pointer-events: auto; cursor: default;
+  animation: pl-fade-in .4s var(--ease) both;
+}
+.pl-chip[hidden] { display: none; }
+.pl-chip-text { display: flex; flex-direction: column; min-width: 0; }
+.pl-chip-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-chip-sub { color: var(--ink-soft); font-size: 11px; white-space: nowrap; }
+.pl-chip-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; flex: none; }
+.pl-chip-bars i { width: 3px; border-radius: 1px; background: var(--forest); opacity: .9; }
+.pl-chip-bars i:nth-child(1) { height: 5px; }
+.pl-chip-bars i:nth-child(2) { height: 8px; }
+.pl-chip-bars i:nth-child(3) { height: 11px; }
+.pl-chip[data-q="patchy"] .pl-chip-bars i { background: var(--amber); }
+.pl-chip[data-q="patchy"] .pl-chip-bars i:nth-child(3) { opacity: .25; }
+.pl-chip[data-q="poor"] .pl-chip-bars i { background: var(--amber-deep); }
+.pl-chip[data-q="poor"] .pl-chip-bars i:nth-child(n+2) { opacity: .25; }
+.pl-chip[data-q="lost"] .pl-chip-bars i { background: var(--bark-soft); opacity: .3; }
+.pl-chip.warn .pl-chip-sub { color: var(--amber-deep); font-style: italic; }
+
+/* ------------------------------------------------------------------ reconnect banner */
+.pl-banner {
+  position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: calc(var(--z-screen) + 1);
+  display: flex; align-items: center; gap: 12px; max-width: min(560px, 86vw); padding: 10px 12px 10px 14px;
+  border-radius: var(--r-md); background: var(--cream); color: var(--ink);
+  box-shadow: var(--shadow-lift); border-left: 3px solid var(--amber);
+  animation: pl-drop .45s var(--ease) both;
+}
+.pl-banner[hidden] { display: none; }
+.pl-banner-icon { color: var(--amber-deep); flex: none; display: grid; place-items: center; }
+.pl-banner-text { flex: 1; min-width: 0; }
+.pl-banner-title { font: 600 15px/1.3 var(--font-journal); }
+.pl-banner-detail { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+
+/* ------------------------------------------------------------------ refused mid-game */
+.pl-card-wrap {
+  position: fixed; inset: 0; z-index: calc(var(--z-toast) + 1); display: grid; place-items: center;
+  background: rgba(24, 18, 12, .45); backdrop-filter: blur(3px);
+}
+.pl-card-wrap[hidden] { display: none; }
+.pl-card {
+  width: min(420px, 86vw); padding: 22px 24px 18px; border-radius: var(--r-lg);
+  background: var(--cream); color: var(--ink); box-shadow: var(--shadow-lift); animation: pl-drop .35s var(--ease) both;
+}
+.pl-card-title { font: 600 21px/1.25 var(--font-journal); margin-bottom: 8px; }
+.pl-card-text { font-size: 15px; line-height: 1.45; }
+.pl-card-note { margin-top: 10px; font: italic 14px/1.45 var(--font-journal); color: var(--bark); }
+.pl-card-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+
+/* ------------------------------------------------------------------ big map dots */
+.pl-map-layer { position: absolute; inset: 0; pointer-events: none; }
+.pl-map-dot { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.pl-map-dot-mark {
+  position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%;
+  background: #5A3A28; box-shadow: 0 0 0 2.5px var(--pl-hat, #C2703D), 0 0 0 4px rgba(242, 235, 221, .95), 0 1px 4px rgba(30, 22, 14, .4);
+}
+.pl-map-dot-name {
+  position: absolute; left: 0; top: -26px; transform: translateX(-50%); white-space: nowrap;
+  font: 600 12px/1 var(--font-ui); color: #5A3A28;
+  text-shadow: 0 0 3px rgba(242, 235, 221, .95), 0 0 2px rgba(242, 235, 221, .95), 0 0 1px rgba(242, 235, 221, 1);
+}
+
+/* ------------------------------------------------------------------ Esc menu */
+.kit-tab[hidden] { display: none; }
+.pl-list { display: flex; flex-direction: column; gap: 2px; padding: 6px 4px; }
+.pl-list-row { display: grid; grid-template-columns: 14px auto 1fr; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--r-sm); }
+.pl-list-row.you { background: rgba(124, 154, 112, .14); }
+.pl-list-hat { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(40, 28, 18, .3); }
+.pl-list-name { font-weight: 600; }
+.pl-list-name small { font-weight: 400; color: var(--ink-soft); }
+.pl-list-sub { justify-self: end; color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; }
+.pl-about p { margin: 0 0 10px; line-height: 1.5; }
+.pl-about .pl-about-addr { font-size: 12.5px; color: var(--ink-soft); }
+
+/* ------------------------------------------------------------------ title screen */
+.pl-join { max-height: min(80vh, 640px); overflow: auto; overscroll-behavior: contain; }
+.pl-join-pwrow { display: flex; gap: 6px; }
+.pl-join-pwrow .menu-seed { flex: 1; min-width: 0; }
+.pl-join-show {
+  flex: none; padding: 0 10px; border-radius: var(--r-sm); border: 1.5px solid rgba(85, 69, 55, .3);
+  background: #fff9ec; color: var(--ink-soft); font: 600 12px/1 var(--font-ui); cursor: pointer;
+}
+.pl-join-show:hover, .pl-join-show:focus-visible { color: var(--ink); border-color: var(--forest); outline: none; }
+.pl-join-remember { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--ink-soft); cursor: pointer; }
+.pl-join-remember[hidden] { display: none; }
+.pl-join-check { width: 15px; height: 15px; accent-color: var(--forest); margin: 0; }
+.pl-join .menu-seed[aria-invalid="true"] { border-color: var(--danger); }
+.pl-join-status.error { color: var(--danger); }
+.pl-join-servers { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.pl-join-servers[hidden] { display: none; }
+.pl-join-server { display: flex; align-items: stretch; gap: 4px; }
+.pl-join-server-pick {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 9px;
+  border: 0; border-radius: var(--r-sm); background: rgba(85, 69, 55, .07); color: var(--ink); text-align: left; cursor: pointer; font: inherit;
+}
+.pl-join-server-pick:hover, .pl-join-server-pick:focus-visible { background: rgba(124, 154, 112, .22); outline: none; }
+.pl-join-server-name { font-weight: 600; font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-join-server-sub { font-size: 11.5px; color: var(--ink-soft); }
+.pl-join-forget {
+  flex: none; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-soft);
+  font: 12px/1 var(--font-ui); cursor: pointer;
+}
+.pl-join-forget:hover, .pl-join-forget:focus-visible { color: var(--danger); background: rgba(168, 85, 63, .08); outline: none; }
+.pl-title-linked { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.menu-continue-sub > .pl-title-linked::before, .pl-title-linked span::before { content: none; }
+.menu-main-btn.busy { opacity: .7; pointer-events: none; }
+
+@keyframes pl-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pl-drop { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.pl-card { animation-name: pl-rise; }
+@keyframes pl-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .pl-chip, .pl-banner, .pl-card { animation: none; }
+  .pl-tag { transition: none; }
+}

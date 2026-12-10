@@ -107,6 +107,9 @@ export function renderSettings(ctx, st) {
       toggle('minimap', 'Minimap', 'A small map in the top-left corner'),
       toggle('minimapRotate', 'Turns with you', 'Off: north stays up'),
       ctx.minimap ? minimapRange(ctx) : null)),
+    // [MP] other players on a server: their names over their hats
+    section('Playing together', el('div', { class: 'menu-card menu-settings-card' },
+      toggle('playerTags', 'Name tags', 'Names over your friends when you play on a server'))),
     // Leaving the game lives in the menu's footer (Main menu, Quit to desktop).
     section('Game', el('div', { class: 'menu-card menu-settings-card' },
       el('div', { class: 'menu-setting' },

@@ -43,6 +43,9 @@ func (s *Session) seedSpot() core.Vec3 {
 // when birds can come.
 func (s *Session) scatterSeed(item string) {
 	pos := s.seedSpot()
+	if s.linkSeedWait(item, &pos) {
+		return // [MP hook] linked: the server is asked first; the answer comes back here (link.go)
+	}
 	o := s.sim.SeedOutlook(pos, seedRadius)
 	switch {
 	case o.Dark:

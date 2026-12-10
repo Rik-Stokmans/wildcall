@@ -200,6 +200,10 @@ func PerchHabitat(perch uint8, land Habitat) Habitat {
 
 // Observer is what the ecosystem needs to know about the player (spec §6.4, §12.4).
 type Observer struct {
+	// ID tells observers apart when several share one ecosystem (SharedEcosystem,
+	// the world server: the link's player id, >= 1). The single-player engine's one
+	// observer is ID 0. [MP]
+	ID      uint32
 	Present bool
 	Pos     Vec3
 	Vel     Vec3    // m/s; lets birds tell a direct approach from an indirect one
@@ -245,6 +249,12 @@ type EcoEvent struct {
 	// EvFlush / EvLand: the two ends of the escape flight - where it took off and the
 	// perch it is heading for (EvFlush) or has just landed on (EvLand).
 	From, To Vec3
+	// By is the Observer.ID of the observer who flushed the bird (EvFlush, and the
+	// EvLand that ends that flight); 0 otherwise. In single-player that is the one
+	// observer (ID 0), so By is always 0 there. A linked engine rewrites the world
+	// server's ids: its own player's flushes become 0, a friend's keep the friend's
+	// id (>= 1) - "By != 0" means "somebody else did it". [MP]
+	By uint32
 }
 
 // Nest stages.
@@ -273,6 +283,10 @@ type Lure struct {
 	Radius float32 // metres over which birds are drawn in
 	TTL    float32 // seconds remaining
 	Kind   string  // "seed" | "feeder"
+	// Owner is the Observer.ID of whoever put it down (0 = the local player, or the
+	// world itself for the hide's tray and the garden feeder). Scattered seed waits
+	// for its owner to keep back and quiet. [MP]
+	Owner uint32
 }
 
 // Ecosystem is the living-world simulation, implemented by internal/eco.
@@ -292,6 +306,41 @@ type Ecosystem interface {
 	// FastForward advances the world by a number of in-game hours in coarse steps
 	// (used when the player rests); birds end up where their routine puts them.
 	FastForward(hours float32, env Env)
+}
+
+// MaxObservers is the most observers a SharedEcosystem steps with at once (the world
+// server's player cap can never exceed it). [MP]
+const MaxObservers = 16
+
+// SharedEcosystem is an Ecosystem that several observers share: the world server
+// steps it with every connected player (docs/contract.md "Multiplayer"). [MP]
+//
+// Rules every implementation keeps:
+//   - Step(dt, env, o) behaves exactly as StepShared(dt, env, []Observer{o}) when
+//     o.Present, and as StepShared(dt, env, nil) when not: the single-player engine
+//     keeps calling Step and sees no change at all (same events, same determinism).
+//   - obs holds at most MaxObservers entries, each with a distinct ID; entries with
+//     Present false are ignored. Callers pass them sorted by ID so a run is
+//     deterministic for (seed, sequence of calls).
+//   - Every observer counts on its own: each one frightens, settles, habituates and
+//     draws into view the birds around it (fear builds from whichever observer is
+//     most alarming, not from a sum that a crowd could never escape); a flush picks
+//     its refuge out of the flushing observer's line of sight and sets
+//     EcoEvent.By to that observer; cells are active around every observer; EvMove
+//     is reported within its radius of any observer; scattered seed waits for its
+//     Lure.Owner (and is spoiled by anyone walking onto it); circuit residents are
+//     pushed on by any observer.
+//   - Near, Get, Count, Nests, AddLure are unchanged. FastForward is not called on a
+//     shared world while observers are present.
+type SharedEcosystem interface {
+	Ecosystem
+	// StepShared advances the simulation by dt seconds with these observers and
+	// returns the events that occurred (the slice is reused by the next step).
+	StepShared(dt float32, env Env, obs []Observer) []EcoEvent
+	// SettledFor returns the ids of the birds that, during the last step, visibly
+	// settled thanks to the patience of the observer with this id (the per-observer
+	// form of eco.Sim.Settled). Reused by the next step: copy what you keep.
+	SettledFor(id uint32) []uint32
 }
 
 // Stats are the player's derived capabilities: base values modified by equipped

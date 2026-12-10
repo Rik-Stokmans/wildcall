@@ -23,6 +23,7 @@ const MODULES = [
   './sky/index.js',          // ctx.sky     sky dome, sun/moon, fog, lighting, weather FX
   './fx/index.js',           // ctx.post    post-processing (bloom, grading, light shafts); owns the final render
   './props/index.js',        // ctx.props   structures, NPCs, collectibles, lures, trail markers
+  './players/index.js',      // ctx.players the other players on a world server // [MP hook]
   './birds/index.js',        // ctx.birds   procedural bird models + animation
   './nests/index.js',        // ctx.nests   nests in trees, shrubs, reeds, banks and ledges
   './songsight/index.js',    // soft ripples from a singing bird, so a voice can be traced to its singer
@@ -33,6 +34,7 @@ const MODULES = [
   './narrator/index.js',     // ctx.narrator  spoken narration + captions
   './voices/index.js',       // ctx.voices  the people's recorded voices in dialogue // [voices hook]
   './ui/kit.js',             // ctx.kit     shared UI kit (icons, bird illustrations, widgets)
+  './link/index.js',         // ctx.link    playing on a world server: join, status, reconnect // [MP hook]
   './ui/hud/index.js',       // HUD, clue panel, toasts, prompts, quest tracker
   './ui/toolkeys/index.js',  // key hints for the equipment in hand
   './ui/soundring/index.js', // the ring around the crosshair that shows where calls come from

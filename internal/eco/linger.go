@@ -67,7 +67,11 @@ func (s *Sim) lingerApplies(b *bird, p *profile, act core.BirdAct, th then) bool
 	if s.silent || !s.obs.Present || act != core.ActFlying || b.circ != 0 || b.moving || b.airborne() {
 		return false
 	}
-	if p.flock || b.mixed != 0 || b.fled || b.lure != 0 || s.oMove > moveWalk {
+	if s.multi {
+		if p.flock || b.mixed != 0 || b.fled || b.lure != 0 || !s.lingerMulti(b) {
+			return false
+		}
+	} else if p.flock || b.mixed != 0 || b.fled || b.lure != 0 || s.oMove > moveWalk {
 		return false
 	}
 	switch b.mode {
@@ -80,7 +84,7 @@ func (s *Sim) lingerApplies(b *bird, p *profile, act core.BirdAct, th then) bool
 	default:
 		return false
 	}
-	return distXZ2(b.pos, s.obs.Pos) <= lingerNear*lingerNear
+	return s.multi || distXZ2(b.pos, s.obs.Pos) <= lingerNear*lingerNear
 }
 
 // stayPut settles the bird where it is and starts what the cancelled flight was

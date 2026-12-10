@@ -154,7 +154,7 @@ func (s *Sim) exposedNear(b *bird, p *profile, r float32) (core.Perch, bool) {
 		if fit < suitFit {
 			continue
 		}
-		if comfort2 > 0 && distXZ2(pc.Pos, s.obs.Pos) < comfort2 {
+		if s.crowded(b, pc.Pos, comfort2) {
 			continue
 		}
 		// Weighted random choice: the smallest exponential key wins.

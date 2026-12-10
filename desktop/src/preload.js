@@ -29,4 +29,14 @@ contextBridge.exposeInMainWorld('wildcallDesktop', {
     remove: (key) => ipcRenderer.sendSync('wildcall:store-remove', String(key)),
     keys: () => ipcRenderer.sendSync('wildcall:store-keys'),
   },
+  // [MP] Remembered server passwords, only when the player ticks "Remember password on
+  // this computer": encrypted with the OS keychain (safeStorage) into
+  // <userData>/secrets.json (desktop/src/secrets.js). Keys 'link:<host:port>'.
+  // available is false when this computer cannot keep them safely: then nothing is kept.
+  secrets: {
+    available: ipcRenderer.sendSync('wildcall:secret-available') === true,
+    get: (key) => ipcRenderer.sendSync('wildcall:secret-get', String(key)),
+    set: (key, value) => ipcRenderer.sendSync('wildcall:secret-set', String(key), String(value)) === true,
+    remove: (key) => ipcRenderer.sendSync('wildcall:secret-remove', String(key)) === true,
+  },
 });

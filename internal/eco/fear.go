@@ -60,6 +60,10 @@ func (s *Sim) flushDist(b *bird, p *profile) float32 {
 
 // disturb updates a bird's fear, habituation and reaction for this tick.
 func (s *Sim) disturb(b *bird, p *profile, dt float32) {
+	if s.multi {
+		s.disturbMulti(b, p, dt) // several observers (shared.go)
+		return
+	}
 	if !s.obs.Present {
 		if b.fear > 0 {
 			b.fear = max32(0, b.fear-2*fearDecay*dt)
@@ -326,7 +330,7 @@ func (s *Sim) comeHome(b *bird, p *profile) {
 	} else {
 		to = core.Perch{Pos: b.home}
 	}
-	if s.obs.Present && s.oMoving && distXZ2(to.Pos, s.obs.Pos) < sq(p.shy*1.5) {
+	if s.multi && s.movingNear(to.Pos, sq(p.shy*1.5)) || !s.multi && s.obs.Present && s.oMoving && distXZ2(to.Pos, s.obs.Pos) < sq(p.shy*1.5) {
 		b.away = s.rnd(10, 20)
 		return
 	}
@@ -342,6 +346,10 @@ const settleR = 60
 
 // noteSettled records that the bird has visibly settled this Step (Settled).
 func (s *Sim) noteSettled(b *bird) {
+	if s.multi {
+		s.noteSettledMulti(b) // credited per observer (shared.go)
+		return
+	}
 	if s.silent || !s.obs.Present || distXZ2(b.pos, s.obs.Pos) > settleR*settleR {
 		return
 	}

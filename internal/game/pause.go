@@ -36,6 +36,9 @@ func (s *Session) msgPause(d []byte) {
 		s.fail("That could not be read.")
 		return
 	}
+	if s.linked() {
+		return // [MP hook] the shared world keeps time with friends: no pause
+	}
 	s.setPaused(m.Paused, trim(m.Screen, 32))
 }
 
