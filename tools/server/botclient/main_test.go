@@ -309,7 +309,7 @@ func TestParseFlags(t *testing.T) {
 		}
 		return ""
 	}
-	cfg, err := parseFlags([]string{"-addr", "example.net", "-n", "3", "-walk", "spread", "-seconds", "5"}, env)
+	cfg, err := parseFlags([]string{"-addr", "example.net:47800", "-n", "3", "-walk", "spread", "-seconds", "5"}, env)
 	if err != nil {
 		t.Fatal(err)
 	}
