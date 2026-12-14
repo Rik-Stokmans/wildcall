@@ -13,7 +13,7 @@ const row = (name, sub, you = false) => el('div', { class: 'pl-list-row' + (you 
 
 export function renderPlayers(ctx) {
   const link = ctx.link;
-  if (!link?.linked) return emptyState('npc', 'Not on a server', 'Play with friends from the title screen.');
+  if (!link?.linked) return emptyState('npc', 'Not on a server', 'Choose Multiplayer on the title screen.');
   const me = ctx.player?.pos || null;
   const others = [];
   for (const [id, name] of link.roster) {

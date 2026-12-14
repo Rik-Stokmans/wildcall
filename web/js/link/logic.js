@@ -21,7 +21,7 @@ export const STATES = Object.freeze(['off', 'connecting', 'linked', 'reconnectin
 /** The server's sentence per refusal (proto.LinkRefusalText); used when a status has no text. */
 export const REFUSAL_TEXT = Object.freeze({
   version: 'This server runs a different version of Wildcall. Update both to the same version.',
-  password: 'Wrong password.',
+  password: 'Onjuist wachtwoord.',
   full: 'The server is full. Try again a little later.',
   blocked: 'Too many wrong passwords. Wait a while before trying again.',
   busy: 'The server is busy. Try again in a moment.',
@@ -35,33 +35,55 @@ export const REFUSAL_TEXT = Object.freeze({
 /** The secrets key of a remembered password (window.wildcallDesktop.secrets). */
 export function secretKey(addr) { return 'link:' + String(addr || ''); }
 
+/** The address the multiplayer screen starts with (Rik's server, behind a Cloudflare Tunnel). */
+export const DEFAULT_ADDR = 'wildcall.rikstokmans.com';
+/** The port of a wss:// address that names none (proto.LinkTLSPort). */
+export const TLS_PORT = 443;
+
+/** A public DNS name: not an IP, not "localhost", not single-label or .local/.lan (proto.linkPublicName). */
+function isPublicName(host) {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  if (!h.includes('.') || h.includes(':') || /^\d+(\.\d+){3}$/.test(h)) return false;
+  return !/\.(local|lan|home|internal|localdomain|test|localhost)$/.test(h);
+}
+
 /**
  * Normalise an address as typed, like proto.LinkAddr: "host", "host:port",
- * "[v6]:port", optionally with "ws://" in front and "/link" behind.
+ * "[v6]:port" (plain ws://, port 47800 when none), "wss://host[:port][/link]" or
+ * "https://..." (TLS, "wss://host:port", port 443 when none), "ws://"/"http://" (plain),
+ * and a public DNS name without scheme or port (TLS on 443).
  * @returns {{ok: true, addr: string} | {ok: false, error: string}}
  */
 export function normalizeAddr(text) {
   let s = String(text ?? '').trim();
-  if (s.startsWith('ws://')) s = s.slice(5);
+  let tls = false;
+  let scheme = false;
+  const m = /^(wss|https|ws|http):\/\//i.exec(s);
+  if (m) { tls = /^(wss|https)$/i.test(m[1]); scheme = true; s = s.slice(m[0].length); }
   if (s.endsWith('/')) s = s.slice(0, -1);
   if (s.endsWith('/link')) s = s.slice(0, -5);
   if (s.endsWith('/')) s = s.slice(0, -1);
   if (!s) return { ok: false, error: "Enter the server's address." };
   if (/[/?#@ \t]/.test(s) || s.includes('://')) {
-    return { ok: false, error: 'The address should look like 203.0.113.7:47800 or myhost.example.net.' };
+    return { ok: false, error: 'The address should look like wildcall.example.com, wss://wildcall.example.com or 192.168.1.20:47800.' };
   }
   let host, port;
   const v6 = /^\[([^\]]*)\](?::(.*))?$/.exec(s);
-  if (v6) { host = v6[1]; port = v6[2] ?? String(DEFAULT_PORT); }
+  if (v6) { host = v6[1]; port = v6[2]; }
   else {
     const colons = (s.match(/:/g) || []).length;
     if (colons === 1) { const i = s.indexOf(':'); host = s.slice(0, i); port = s.slice(i + 1); }
-    else { host = s; port = String(DEFAULT_PORT); } // no port, or a bare IPv6 address
+    else { host = s; port = undefined; } // no port, or a bare IPv6 address
   }
   if (!host) return { ok: false, error: "Enter the server's address." };
+  if (port === undefined) {
+    if (!scheme && isPublicName(host)) tls = true;
+    port = String(tls ? TLS_PORT : DEFAULT_PORT);
+  }
   const p = /^\d{1,5}$/.test(port) ? Number(port) : NaN;
   if (!(p >= 1 && p <= 65535)) return { ok: false, error: 'The port must be a number from 1 to 65535.' };
-  return { ok: true, addr: host.includes(':') ? `[${host}]:${p}` : `${host}:${p}` };
+  const hp = host.includes(':') ? `[${host}]:${p}` : `${host}:${p}`;
+  return { ok: true, addr: tls ? `wss://${hp}` : hp };
 }
 
 /** A player name as the server will see it (proto.LinkCleanName, near enough). */

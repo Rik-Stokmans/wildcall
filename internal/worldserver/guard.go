@@ -17,6 +17,12 @@ const (
 	guardBlockFor = 15 * time.Minute
 	guardMaxIPs   = 1024
 	guardMaxBack  = 60 * time.Second
+
+	// The burst rule: guardBurstAt wrong passwords within guardBurstWindow block the
+	// IP for guardBurstBlock (brute force from one address: at most ~5 tries a minute).
+	guardBurstAt     = 5
+	guardBurstWindow = time.Minute
+	guardBurstBlock  = 5 * time.Minute
 )
 
 type ipRecord struct {
@@ -82,6 +88,17 @@ func (g *guard) fail(ip string) (wait time.Duration, nowBlocked bool) {
 		r.until, r.block = now.Add(guardBlockFor), true
 		r.fails = r.fails[:0]
 		return guardBlockFor, true
+	}
+	recent := 0
+	for _, t := range r.fails {
+		if now.Sub(t) < guardBurstWindow {
+			recent++
+		}
+	}
+	if recent >= guardBurstAt {
+		r.until, r.block = now.Add(guardBurstBlock), true
+		r.fails = r.fails[:0]
+		return guardBurstBlock, true
 	}
 	back := time.Duration(math.Pow(2, float64(n-1))) * time.Second
 	if back > guardMaxBack {

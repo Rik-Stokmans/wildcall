@@ -10,6 +10,12 @@
 //	                 [-password-file <path>] [-max-players 8] [-daylen <seconds>]
 //	wildcall -server -set-password [-state <dir>]   (reads one line from stdin)
 //
+// The server also reads WILDCALL_SERVER_PASSWORD (the password, held in memory only),
+// _BIND (default all interfaces; use 127.0.0.1 behind a tunnel), _PORT (47800),
+// _LISTEN (host:port, instead of BIND+PORT), _STATE, _NAME, _SEED, _MAX_PLAYERS,
+// _PASSWORD_FILE and WILDCALL_LOG_FORMAT=json. It answers GET /healthz and the
+// WebSocket /link; behind a TLS-terminating proxy players connect with wss://.
+//
 // As soon as the engine accepts connections it prints exactly one line to stdout:
 //
 //	WILDCALL_LISTENING http://127.0.0.1:<port>
@@ -45,7 +51,7 @@ import (
 func main() {
 	start := time.Now()
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (host:port; port 0 picks a free one)")
-	seed := flag.String("seed", "", "world seed used when no save exists yet (text or number; empty = random)")
+	seed := flag.String("seed", os.Getenv("WILDCALL_SERVER_SEED"), "world seed used when no save exists yet (text or number; empty = random; env WILDCALL_SERVER_SEED for -server)")
 	saveDir := flag.String("save", "", "save directory (default: <user config dir>/Wildcall)")
 	// 0 = the engine's default day (env.DefaultDayLen), so the flag never pins an
 	// older length when the default changes.
@@ -57,11 +63,15 @@ func main() {
 	// The world server (docs/contract.md MP.6): the shared birds, clock and weather of
 	// a multiplayer game; players' own engines link to it.
 	serverMode := flag.Bool("server", false, "run the multiplayer world server instead of the game")
-	listen := flag.String("listen", ":"+strconv.Itoa(proto.LinkDefaultPort), "-server: listen address (host:port)")
-	stateDir := flag.String("state", "", "-server: state directory (default: <user config dir>/WildcallServer)")
-	serverName := flag.String("name", "", "-server: the server's name players see (default \"Wildcall\"; stored)")
-	passwordFile := flag.String("password-file", "", "-server: file whose first line is the password")
-	maxPlayers := flag.Int("max-players", 0, "-server: most players at once, 1-16 (default 8; stored)")
+	// Every -server option also reads an environment variable (WILDCALL_SERVER_*, see
+	// serverEnv); a flag on the command line wins over the variable.
+	env := serverEnv(os.Getenv)
+	listen := flag.String("listen", env.listen, "-server: listen address (host:port); env WILDCALL_SERVER_LISTEN, or _BIND + _PORT")
+	stateDir := flag.String("state", env.state, "-server: state directory (default: <user config dir>/WildcallServer); env WILDCALL_SERVER_STATE")
+	serverName := flag.String("name", env.name, "-server: the server's name players see (default \"Wildcall\"; stored); env WILDCALL_SERVER_NAME")
+	passwordFile := flag.String("password-file", env.passwordFile, "-server: file whose first line is the password; env WILDCALL_SERVER_PASSWORD_FILE")
+	maxPlayers := flag.Int("max-players", env.maxPlayers, "-server: most players at once, 1-16 (default 8; stored); env WILDCALL_SERVER_MAX_PLAYERS")
+	logFormat := flag.String("log-format", env.logFormat, "-server: log format, text or json; env WILDCALL_LOG_FORMAT")
 	setPassword := flag.Bool("set-password", false, "-server: read a new password from stdin, store it and exit")
 	flag.Parse()
 	if *version {
@@ -69,8 +79,9 @@ func main() {
 		return
 	}
 	if *serverMode || *setPassword {
-		os.Exit(runServer(*setPassword, worldserver.Options{
+		os.Exit(runServer(*setPassword, *logFormat, worldserver.Options{
 			Listen: *listen, StateDir: *stateDir, Seed: *seed, Name: *serverName, PasswordFile: *passwordFile,
+			Password:   os.Getenv("WILDCALL_SERVER_PASSWORD"),
 			MaxPlayers: *maxPlayers, DayLen: float32(*dayLen),
 		}))
 	}

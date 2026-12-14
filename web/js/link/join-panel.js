@@ -1,11 +1,11 @@
-// [MP] The title screen's "Play with friends" panel (docs/contract.md MP.8): the server
+// [MP] The title screen's "Multiplayer" panel ("Play with friends") (docs/contract.md MP.8): the server
 // address with the servers played before, your name, the password (show/hide),
 // "Remember password on this computer" (unticked by default; only when the desktop
 // shell can keep it encrypted) and Join. Calm lines for every outcome. On success the
 // page reloads into play exactly like New Adventure.
 
 import { el, fill, button, icon } from '../ui/kit.js';
-import { validateJoin, statusText, lastPlayedText, normalizeAddr, cleanName, MAX_NAME } from './logic.js';
+import { validateJoin, statusText, lastPlayedText, normalizeAddr, cleanName, MAX_NAME, DEFAULT_ADDR } from './logic.js';
 
 /**
  * @param ctx
@@ -17,7 +17,7 @@ export function createJoinPanel(ctx, { defaultName, onClose, sfx }) {
   const link = () => ctx.link;
 
   const addrInput = el('input', {
-    class: 'menu-seed', type: 'text', maxlength: 120, placeholder: 'e.g. 203.0.113.7:47800',
+    class: 'menu-seed', type: 'text', maxlength: 120, placeholder: 'wildcall.rikstokmans.com, wss://… or 192.168.1.20:47800',
     'aria-label': 'Server address', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off',
   });
   const nameInput = el('input', {
@@ -25,7 +25,7 @@ export function createJoinPanel(ctx, { defaultName, onClose, sfx }) {
     'aria-label': 'Your name', spellcheck: 'false', autocomplete: 'off',
   });
   const pwInput = el('input', {
-    class: 'menu-seed pl-join-pw', type: 'password', maxlength: 160, placeholder: 'From your host',
+    class: 'menu-seed pl-join-pw', type: 'password', maxlength: 160, placeholder: 'Wachtwoord',
     'aria-label': 'Password', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off',
   });
   const showBtn = el('button', { class: 'pl-join-show', type: 'button', title: 'Show the password', 'aria-pressed': 'false',
@@ -44,8 +44,8 @@ export function createJoinPanel(ctx, { defaultName, onClose, sfx }) {
   const joinBtn = button('Join', { variant: 'primary', icon: 'forward', onClick: () => submit() });
   const cancelBtn = button('Cancel', { variant: 'ghost', onClick: () => { if (!busy) onClose(); } });
 
-  const root = el('div', { class: 'menu-newgame pl-join', hidden: true, role: 'dialog', 'aria-label': 'Play with friends' },
-    el('h2', { class: 'menu-newgame-title' }, 'Play with friends'),
+  const root = el('div', { class: 'menu-newgame pl-join', hidden: true, role: 'dialog', 'aria-label': 'Multiplayer' },
+    el('h2', { class: 'menu-newgame-title' }, 'Multiplayer'),
     el('label', { class: 'menu-newgame-field' }, el('span', 'Server address'), addrInput),
     serversEl,
     el('label', { class: 'menu-newgame-field menu-newgame-field-gap' }, el('span', 'Your name'), nameInput),
@@ -153,7 +153,7 @@ export function createJoinPanel(ctx, { defaultName, onClose, sfx }) {
       if (!busy) {
         const last = link()?.last() || null;
         const servers = link()?.servers() || [];
-        const addr = normalizeAddr(last?.addr).ok ? last.addr : servers[0]?.addr || '';
+        const addr = normalizeAddr(last?.addr).ok ? last.addr : servers[0]?.addr || DEFAULT_ADDR;
         if (!addrInput.value) addrInput.value = addr;
         if (!nameInput.value) nameInput.value = cleanName(last?.name || servers[0]?.name || defaultName() || '');
         if (!pwInput.value && addrInput.value) {

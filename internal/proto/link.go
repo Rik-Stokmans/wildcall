@@ -246,7 +246,7 @@ const (
 // shows LinkRefused.Text, or this when Text is empty).
 var LinkRefusalText = map[string]string{
 	RefuseVersion:   "This server runs a different version of Wildcall. Update both to the same version.",
-	RefusePassword:  "Wrong password.",
+	RefusePassword:  "Onjuist wachtwoord.",
 	RefuseFull:      "The server is full. Try again a little later.",
 	RefuseBlocked:   "Too many wrong passwords. Wait a while before trying again.",
 	RefuseBusy:      "The server is busy. Try again in a moment.",
@@ -785,37 +785,96 @@ func LinkValidAdventureKey(k string) bool {
 	return true
 }
 
-// LinkAddr normalises what a player typed as the server address: "host",
-// "host:port", "[v6]:port", optionally with "ws://" in front and "/link" behind,
-// into "host:port" (port LinkDefaultPort when none is given).
+// LinkTLSPrefix starts a normalised address that is reached over TLS (wss://),
+// for instance through a Cloudflare Tunnel or another reverse proxy.
+const LinkTLSPrefix = "wss://"
+
+// LinkTLSPort is the port of a wss:// address that names none.
+const LinkTLSPort = 443
+
+// linkPublicName reports whether host looks like a public DNS name (not an IP, not
+// "localhost", not a single-label or .local/.lan/.home name): such a name typed
+// without a port is reached over wss:// on 443, the way a browser would.
+func linkPublicName(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	if net.ParseIP(strings.Trim(h, "[]")) != nil || !strings.Contains(h, ".") {
+		return false
+	}
+	for _, suf := range []string{".local", ".lan", ".home", ".internal", ".localdomain", ".test", ".localhost"} {
+		if strings.HasSuffix(h, suf) {
+			return false
+		}
+	}
+	return true
+}
+
+// LinkAddr normalises what a player typed as the server address:
+//
+//   - "host:port", "[v6]:port" and "ip": a plain ws:// connection (LAN or direct);
+//     the port is LinkDefaultPort when none is given. Result "host:port".
+//   - "wss://host[:port][/link]" or "https://...": TLS; port 443 when none is given.
+//     Result "wss://host:port".
+//   - "ws://host[:port][/link]" or "http://...": plain, as above.
+//   - a public DNS name with no scheme and no port ("wildcall.example.com"):
+//     TLS on 443, like a browser. Result "wss://host:443".
 func LinkAddr(s string) (string, error) {
 	s = strings.TrimSpace(s)
-	s = strings.TrimPrefix(s, "ws://")
-	s = strings.TrimSuffix(strings.TrimSuffix(s, "/"), LinkPath)
+	tls, scheme := false, false
+	for _, p := range []struct {
+		prefix string
+		tls    bool
+	}{{"wss://", true}, {"https://", true}, {"ws://", false}, {"http://", false}} {
+		if len(s) >= len(p.prefix) && strings.EqualFold(s[:len(p.prefix)], p.prefix) {
+			s, tls, scheme = s[len(p.prefix):], p.tls, true
+			break
+		}
+	}
+	s = strings.TrimSuffix(s, "/")
+	s = strings.TrimSuffix(s, LinkPath)
 	s = strings.TrimSuffix(s, "/")
 	if s == "" {
 		return "", errors.New("Enter the server's address.")
 	}
 	if strings.ContainsAny(s, "/?#@ \t") || strings.Contains(s, "://") {
-		return "", errors.New("The address should look like 203.0.113.7:47800 or myhost.example.net.")
+		return "", errors.New("The address should look like wildcall.example.com, wss://wildcall.example.com or 192.168.1.20:47800.")
 	}
 	host, port, err := net.SplitHostPort(s)
-	if err != nil {
+	hasPort := err == nil
+	if !hasPort {
 		// No port (or a bare IPv6 address).
-		host, port = strings.Trim(s, "[]"), strconv.Itoa(LinkDefaultPort)
+		host = strings.Trim(s, "[]")
 	}
 	if host == "" {
 		return "", errors.New("Enter the server's address.")
+	}
+	if !hasPort {
+		if !scheme && linkPublicName(host) {
+			tls = true
+		}
+		if tls {
+			port = strconv.Itoa(LinkTLSPort)
+		} else {
+			port = strconv.Itoa(LinkDefaultPort)
+		}
 	}
 	p, err := strconv.Atoi(port)
 	if err != nil || p < 1 || p > 65535 {
 		return "", errors.New("The port must be a number from 1 to 65535.")
 	}
-	return net.JoinHostPort(host, strconv.Itoa(p)), nil
+	out := net.JoinHostPort(host, strconv.Itoa(p))
+	if tls {
+		out = LinkTLSPrefix + out
+	}
+	return out, nil
 }
 
 // LinkURL is the WebSocket URL of a normalised address.
-func LinkURL(hostPort string) string { return "ws://" + hostPort + LinkPath }
+func LinkURL(addr string) string {
+	if strings.HasPrefix(addr, LinkTLSPrefix) {
+		return addr + LinkPath
+	}
+	return "ws://" + addr + LinkPath
+}
 
 // ---------------------------------------------------------------------------
 // Local engine ↔ web client: joining, status and the other players
