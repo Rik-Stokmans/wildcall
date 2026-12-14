@@ -50,6 +50,7 @@ type Options struct {
 	Seed         string  // -seed: only when the state dir has no world yet
 	Name         string  // -name (stored; may change between runs)
 	PasswordFile string  // -password-file
+	Password     string  // env WILDCALL_SERVER_PASSWORD: held in memory only, wins over -password-file and auth.json
 	MaxPlayers   int     // -max-players (0 = stored or proto.LinkDefaultPlayers)
 	DayLen       float32 // -daylen (0 = stored or env.DefaultDayLen)
 
@@ -73,6 +74,8 @@ type Server struct {
 	nSpecies int
 	clock    *env.Clock
 	probe    []float32
+
+	envPassword bool // the password came from WILDCALL_SERVER_PASSWORD: auth.json is ignored
 
 	authMu    sync.Mutex
 	verifier  linkauth.Verifier
@@ -146,8 +149,24 @@ func New(opt Options) (*Server, error) {
 		return nil, err
 	}
 	s.cfg = cfg
-	v, generated, err := setupPassword(dir, opt.PasswordFile, now, s.logf)
-	if err != nil {
+	var (
+		v         linkauth.Verifier
+		generated string
+	)
+	if opt.Password != "" {
+		// The password comes from the environment: derive the verifier in memory and
+		// never write it (or the password) to the state dir.
+		pw := strings.TrimSpace(opt.Password)
+		if err := linkauth.CheckPassword(pw); err != nil {
+			return nil, fmt.Errorf("WILDCALL_SERVER_PASSWORD: the password must be %d to %d characters", linkauth.MinPassword, linkauth.MaxPassword)
+		}
+		v, err = linkauth.NewVerifier(pw)
+		if err != nil {
+			return nil, err
+		}
+		s.envPassword = true
+		s.logf("password taken from the environment (WILDCALL_SERVER_PASSWORD)")
+	} else if v, generated, err = setupPassword(dir, opt.PasswordFile, now, s.logf); err != nil {
 		return nil, err
 	}
 	s.verifier, s.authStamp = v, statAuth(dir)
@@ -211,6 +230,7 @@ func (s *Server) Start(ln net.Listener) {
 	go s.loop(ctx)
 	mux := http.NewServeMux()
 	mux.HandleFunc(proto.LinkPath, s.serveLink)
+	mux.HandleFunc("/healthz", s.serveHealth)
 	s.httpSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	go func() {
 		if err := s.httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -299,12 +319,57 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(*http.Request) bool { return true },
 }
 
+// remoteIP is the address of the player, for the password back-off and the logs.
+// Behind a reverse proxy or a Cloudflare Tunnel the TCP peer is the proxy on this
+// machine (loopback or private): then the proxy's own header names the player
+// (CF-Connecting-IP, else the last X-Forwarded-For entry the proxy added). A peer
+// that is not local is never trusted for these headers, so they cannot be spoofed
+// from outside.
 func remoteIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(v) != nil {
+			return net.ParseIP(v).String()
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			if v := strings.TrimSpace(parts[len(parts)-1]); net.ParseIP(v) != nil {
+				return net.ParseIP(v).String()
+			}
+		}
 	}
 	return host
+}
+
+// serveHealth is GET /healthz for monitoring (and the tunnel's health check). It
+// reveals no player names or secrets.
+func (s *Server) serveHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.Lock()
+	closing, n := s.closing, len(s.players)
+	s.mu.Unlock()
+	status, code := "ok", http.StatusOK
+	if closing {
+		status, code = "shutting-down", http.StatusServiceUnavailable
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	if r.Method == http.MethodHead {
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status": status, "players": n, "maxPlayers": s.cfg.MaxPlayers,
+		"build": proto.BuildInfo(), "linkProtocol": proto.LinkProtocol,
+		"uptimeSeconds": int(time.Since(s.started).Seconds()),
+	})
 }
 
 // serveLink upgrades a connection and runs it to the end.
@@ -493,6 +558,9 @@ func (s *Server) handshake(ws *websocket.Conn, ip string) (*player, bool) {
 func (s *Server) currentVerifier() linkauth.Verifier {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
+	if s.envPassword {
+		return s.verifier
+	}
 	if st := statAuth(s.dir); st != s.authStamp && !st.mod.IsZero() {
 		v, ok, err := readVerifier(s.dir)
 		switch {

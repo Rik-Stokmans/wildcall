@@ -14,9 +14,18 @@ test('addresses are normalised like proto.LinkAddr', () => {
   assert.deepEqual(normalizeAddr('[2001:db8::1]:47800'), { ok: true, addr: '[2001:db8::1]:47800' });
   assert.deepEqual(normalizeAddr('2001:db8::1'), { ok: true, addr: '[2001:db8::1]:47800' });
   assert.deepEqual(normalizeAddr('[::1]'), { ok: true, addr: '[::1]:47800' });
+  assert.deepEqual(normalizeAddr('wildcall.rikstokmans.com'), { ok: true, addr: 'wss://wildcall.rikstokmans.com:443' });
+  assert.deepEqual(normalizeAddr('wss://wildcall.example.com/link'), { ok: true, addr: 'wss://wildcall.example.com:443' });
+  assert.deepEqual(normalizeAddr('https://Wildcall.example.com/'), { ok: true, addr: 'wss://Wildcall.example.com:443' });
+  assert.deepEqual(normalizeAddr('wss://example.com:8443'), { ok: true, addr: 'wss://example.com:8443' });
+  assert.deepEqual(normalizeAddr('wildcall.example.com:8080'), { ok: true, addr: 'wildcall.example.com:8080' });
+  assert.deepEqual(normalizeAddr('wss://wildcall.rikstokmans.com:443'), { ok: true, addr: 'wss://wildcall.rikstokmans.com:443' });
+  assert.deepEqual(normalizeAddr('192.168.1.20'), { ok: true, addr: '192.168.1.20:47800' });
+  assert.deepEqual(normalizeAddr('mini.local'), { ok: true, addr: 'mini.local:47800' });
+  assert.deepEqual(normalizeAddr('localhost'), { ok: true, addr: 'localhost:47800' });
   assert.equal(normalizeAddr('').ok, false);
   assert.equal(normalizeAddr('   ').error, "Enter the server's address.");
-  assert.match(normalizeAddr('http://x.net').error, /should look like/);
+  assert.match(normalizeAddr('ftp://x.net').error, /should look like/);
   assert.match(normalizeAddr('user@x.net').error, /should look like/);
   assert.match(normalizeAddr('my host').error, /should look like/);
   assert.match(normalizeAddr('x.net:0').error, /port/);
@@ -37,7 +46,7 @@ test('names are cleaned like the server does: no control characters, folded spac
 test('the join form says the first thing to fix, in form order', () => {
   const ok = validateJoin({ addr: 'riks.example.net', name: ' Sam ', password: 'wren-oak-47' });
   assert.equal(ok.ok, true);
-  assert.equal(ok.addr, 'riks.example.net:47800');
+  assert.equal(ok.addr, 'wss://riks.example.net:443');
   assert.equal(ok.name, 'Sam');
   assert.equal(ok.password, 'wren-oak-47');
   assert.equal(ok.first, '');
@@ -57,8 +66,8 @@ test('status lines are calm and say what happened', () => {
   assert.equal(statusText(null), '');
   assert.equal(statusText({ state: 'connecting' }), 'Finding the server…');
   assert.equal(statusText({ state: 'linked', serverName: "Rik's valley" }), "Joined Rik's valley. Walking into the valley…");
-  assert.equal(statusText({ state: 'refused', reason: 'password' }), 'Wrong password.');
-  assert.equal(statusText({ state: 'refused', reason: 'password', text: 'Wrong password.', retryAfter: 4 }), 'Wrong password. You can try again in 4 s.');
+  assert.equal(statusText({ state: 'refused', reason: 'password' }), 'Onjuist wachtwoord.');
+  assert.equal(statusText({ state: 'refused', reason: 'password', text: 'Onjuist wachtwoord.', retryAfter: 4 }), 'Onjuist wachtwoord. You can try again in 4 s.');
   assert.equal(statusText({ state: 'refused', reason: 'blocked', retryAfter: 900 }), `${REFUSAL_TEXT.blocked} You can try again in about 15 min.`);
   assert.equal(statusText({ state: 'refused', reason: 'version' }), REFUSAL_TEXT.version);
   assert.equal(statusText({ state: 'refused', reason: 'version', retryAfter: 3 }), REFUSAL_TEXT.version); // no wait for a version
@@ -113,23 +122,23 @@ test('connection quality reads the cadence of the others, and is good when alone
 
 test('remembered servers: most recent first, one per address, at most twelve, never a password', () => {
   let list = [];
-  list = rememberServer(list, { addr: 'a.net', name: 'Sam', serverName: 'A', serverId: 'aa11', password: 'secret' }, '2026-12-01T10:00:00Z');
-  assert.deepEqual(list, [{ addr: 'a.net:47800', name: 'Sam', serverName: 'A', serverId: 'aa11', lastPlayed: '2026-12-01T10:00:00Z' }]);
+  list = rememberServer(list, { addr: 'a.lan', name: 'Sam', serverName: 'A', serverId: 'aa11', password: 'secret' }, '2026-12-01T10:00:00Z');
+  assert.deepEqual(list, [{ addr: 'a.lan:47800', name: 'Sam', serverName: 'A', serverId: 'aa11', lastPlayed: '2026-12-01T10:00:00Z' }]);
   assert.doesNotMatch(JSON.stringify(list), /secret|password/);
   list = rememberServer(list, { addr: 'b.net:9000', name: 'Sam' }, '2026-12-02T10:00:00Z');
-  list = rememberServer(list, { addr: 'a.net:47800', name: '' }, '2026-12-03T10:00:00Z');
-  assert.deepEqual(list.map((s) => s.addr), ['a.net:47800', 'b.net:9000']);
+  list = rememberServer(list, { addr: 'a.lan:47800', name: '' }, '2026-12-03T10:00:00Z');
+  assert.deepEqual(list.map((s) => s.addr), ['a.lan:47800', 'b.net:9000']);
   assert.equal(list[0].serverName, 'A'); // kept from before
   assert.equal(list[0].name, 'Sam');
-  for (let i = 0; i < 20; i++) list = rememberServer(list, { addr: `h${i}.net` });
+  for (let i = 0; i < 20; i++) list = rememberServer(list, { addr: `h${i}.lan` });
   assert.equal(list.length, MAX_SERVERS);
-  assert.equal(list[0].addr, 'h19.net:47800');
+  assert.equal(list[0].addr, 'h19.lan:47800');
   assert.deepEqual(sanitizeServers('junk'), []);
-  assert.deepEqual(sanitizeServers([null, { addr: 'bad addr' }, { addr: 'x.net', serverId: 'NOT-HEX', password: 'p' }]),
-    [{ addr: 'x.net:47800', name: '', serverName: '', serverId: '', lastPlayed: '' }]);
-  assert.deepEqual(forgetServer(list, 'h19.net').map((s) => s.addr).includes('h19.net:47800'), false);
-  assert.equal(forgetServer(list, 'h19.net').length, MAX_SERVERS - 1);
-  assert.equal(secretKey('a.net:47800'), 'link:a.net:47800');
+  assert.deepEqual(sanitizeServers([null, { addr: 'bad addr' }, { addr: 'x.lan', serverId: 'NOT-HEX', password: 'p' }]),
+    [{ addr: 'x.lan:47800', name: '', serverName: '', serverId: '', lastPlayed: '' }]);
+  assert.deepEqual(forgetServer(list, 'h19.lan').map((s) => s.addr).includes('h19.lan:47800'), false);
+  assert.equal(forgetServer(list, 'h19.lan').length, MAX_SERVERS - 1);
+  assert.equal(secretKey('a.lan:47800'), 'link:a.lan:47800');
 });
 
 test('last played reads as a day, not a timestamp', () => {
@@ -171,7 +180,7 @@ test('the title offers Play with friends after New Adventure, and Leave the serv
 
 test('a refusal from the engine carries its wait in retryIn (integration)', () => {
   // what the linked engine really sends after a wrong password (LinkStatus has no retryAfter)
-  const st = { state: 'refused', reason: 'password', text: 'Wrong password.', retryIn: 2 };
-  assert.equal(statusText(st), 'Wrong password. You can try again in 2 s.');
+  const st = { state: 'refused', reason: 'password', text: 'Onjuist wachtwoord.', retryIn: 2 };
+  assert.equal(statusText(st), 'Onjuist wachtwoord. You can try again in 2 s.');
   assert.equal(joinOutcome(st, true).retryAfter, 2);
 });

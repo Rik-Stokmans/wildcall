@@ -156,7 +156,7 @@ export function createMainMenu(ctx, session) {
   const ENTRIES = {
     continue: ['Continue', 'play', () => startPlaying()],
     new: ['New Adventure', 'plus', () => { buildNewPanelIfNeeded(); toggleNewPanel(newPanel.hidden); }],
-    friends: ['Play with friends', 'npc', () => toggleJoinPanel(joinPanel.hidden)], // [MP]
+    friends: ['Multiplayer', 'npc', () => toggleJoinPanel(joinPanel.hidden)], // [MP]
     leaveServer: ['Leave the server', 'back', (e) => leaveServer(e?.currentTarget)], // [MP]
     journal: ['Journal', 'journal', () => openOver('journal', {})],
     equipment: ['Equipment', 'backpack', () => openOver('menu', { tab: 'equipment' })],

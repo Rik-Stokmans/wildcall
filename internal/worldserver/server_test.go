@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -144,7 +145,7 @@ func TestBruteForceBackoff(t *testing.T) {
 		return r.refused
 	}
 	// The n-th wrong password: back off min(2^(n-1), 60) s.
-	for n := 1; n <= 9; n++ {
+	for n := 1; n <= 4; n++ {
 		ref := try("guess-" + string(rune('a'+n)))
 		want := float32(math.Min(math.Pow(2, float64(n-1)), 60))
 		if ref == nil || ref.Reason != proto.RefusePassword || ref.RetryAfter != want {
@@ -156,15 +157,15 @@ func TestBruteForceBackoff(t *testing.T) {
 		}
 		clk.add(time.Duration(want) * time.Second)
 	}
-	// The tenth blocks the IP for 15 minutes.
-	if ref := try("guess-10"); ref == nil || ref.Reason != proto.RefusePassword || ref.RetryAfter != 900 {
-		t.Fatalf("tenth: %+v", ref)
+	// The fifth wrong password within a minute blocks the IP for 5 minutes.
+	if ref := try("guess-5"); ref == nil || ref.Reason != proto.RefusePassword || ref.RetryAfter != 300 {
+		t.Fatalf("fifth: %+v", ref)
 	}
-	clk.add(14 * time.Minute)
+	clk.add(4 * time.Minute)
 	if ref := try(testPassword); ref == nil || ref.Reason != proto.RefuseBlocked || ref.RetryAfter != 60 {
 		t.Fatalf("still blocked: %+v", ref)
 	}
-	if !strings.Contains(ts.log.String(), "blocked for 15m0s") || strings.Contains(ts.log.String(), "unblocked") {
+	if !strings.Contains(ts.log.String(), "blocked for 5m0s") || strings.Contains(ts.log.String(), "unblocked") {
 		t.Fatalf("block not logged:\n%s", ts.log.String())
 	}
 	clk.add(61 * time.Second)
@@ -180,6 +181,25 @@ func TestBruteForceBackoff(t *testing.T) {
 	}
 	if ts.guard.tracked() != 0 {
 		t.Fatal("a correct password did not clear the record")
+	}
+}
+
+// A slow guesser (one try a minute, under the burst rule) is still blocked for
+// 15 minutes at the tenth wrong password within 15 minutes.
+func TestGuardSlowGuesser(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1e9, 0)}
+	g := newGuard(clk.now)
+	var wait time.Duration
+	var blocked bool
+	for i := 1; i <= 10; i++ {
+		wait, blocked = g.fail("slow")
+		if i < 10 && blocked {
+			t.Fatalf("blocked at %d", i)
+		}
+		clk.add(61 * time.Second)
+	}
+	if !blocked || wait != guardBlockFor {
+		t.Fatalf("tenth: %v %v", wait, blocked)
 	}
 }
 
@@ -837,5 +857,92 @@ func TestOnlyLinkPath(t *testing.T) {
 	_, resp, err := websocket.DefaultDialer.Dial("ws://"+ts.Addr()+"/other", nil)
 	if err == nil || resp == nil || resp.StatusCode != 404 {
 		t.Fatalf("/other: %v %v", err, resp)
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	ts := startServer(t, "", nil)
+	resp, err := http.Get("http://" + ts.Addr() + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var h struct {
+		Status     string `json:"status"`
+		Players    int    `json:"players"`
+		MaxPlayers int    `json:"maxPlayers"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil || resp.StatusCode != 200 || h.Status != "ok" || h.Players != 0 || h.MaxPlayers < 1 {
+		t.Fatalf("healthz: %v %d %+v", err, resp.StatusCode, h)
+	}
+	c := dial(t, ts.Addr())
+	defer c.close()
+	if r, err := c.join("Ann", testPassword, newAdventureKey(), 0); err != nil || r.accepted == nil {
+		t.Fatal(err)
+	}
+	resp2, err := http.Get("http://" + ts.Addr() + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	if err := json.NewDecoder(resp2.Body).Decode(&h); err != nil || h.Players != 1 {
+		t.Fatalf("healthz with a player: %v %+v", err, h)
+	}
+	req, _ := http.NewRequest(http.MethodPost, "http://"+ts.Addr()+"/healthz", nil)
+	if r3, err := http.DefaultClient.Do(req); err != nil || r3.StatusCode != 405 {
+		t.Fatalf("POST /healthz: %v %v", err, r3)
+	}
+}
+
+func TestEnvPassword(t *testing.T) {
+	dir := t.TempDir()
+	ts := startServer(t, dir, func(o *Options) { o.PasswordFile, o.Password = "", "Kaassaus-test" })
+	if _, err := os.Stat(filepath.Join(dir, authFile)); !os.IsNotExist(err) {
+		t.Fatal("auth.json written for an environment password")
+	}
+	if _, err := os.Stat(filepath.Join(dir, passwordFile)); !os.IsNotExist(err) {
+		t.Fatal("a password was generated")
+	}
+	if strings.Contains(ts.out.String(), "WILDCALL_SERVER_PASSWORD") || strings.Contains(ts.log.String(), "Kaassaus") {
+		t.Fatalf("password leaked: %q %q", ts.out.String(), ts.log.String())
+	}
+	c := dial(t, ts.Addr())
+	if r, _ := c.join("Ann", testPassword, newAdventureKey(), 0); r.refused == nil || r.refused.Reason != proto.RefusePassword || r.refused.Text != "Onjuist wachtwoord." {
+		t.Fatalf("wrong password: %+v", r)
+	}
+	c.close()
+	ts.guard.ok("127.0.0.1")
+	c = dial(t, ts.Addr())
+	defer c.close()
+	if r, _ := c.join("Ann", "Kaassaus-test", newAdventureKey(), 0); r.accepted == nil {
+		t.Fatalf("env password refused: %+v", r.refused)
+	}
+	if _, err := New(Options{StateDir: t.TempDir(), Password: "abc", Worlds: cachedWorld}); err == nil {
+		t.Fatal("a 3-character env password was accepted")
+	}
+}
+
+func TestRemoteIPBehindProxy(t *testing.T) {
+	mk := func(peer string, hdr map[string]string) *http.Request {
+		r := &http.Request{RemoteAddr: peer, Header: http.Header{}}
+		for k, v := range hdr {
+			r.Header.Set(k, v)
+		}
+		return r
+	}
+	for _, c := range []struct {
+		peer string
+		hdr  map[string]string
+		want string
+	}{
+		{"127.0.0.1:5000", map[string]string{"CF-Connecting-IP": "203.0.113.9"}, "203.0.113.9"},
+		{"127.0.0.1:5000", map[string]string{"X-Forwarded-For": "1.1.1.1, 203.0.113.9"}, "203.0.113.9"},
+		{"127.0.0.1:5000", map[string]string{"CF-Connecting-IP": "garbage"}, "127.0.0.1"},
+		{"198.51.100.4:5000", map[string]string{"CF-Connecting-IP": "203.0.113.9"}, "198.51.100.4"},
+		{"[::1]:5000", nil, "::1"},
+	} {
+		if got := remoteIP(mk(c.peer, c.hdr)); got != c.want {
+			t.Errorf("remoteIP(%s, %v) = %s, want %s", c.peer, c.hdr, got, c.want)
+		}
 	}
 }

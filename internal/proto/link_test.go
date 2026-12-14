@@ -179,26 +179,37 @@ func TestLinkCleanName(t *testing.T) {
 
 func TestLinkAddr(t *testing.T) {
 	for in, want := range map[string]string{
-		"203.0.113.7":                  "203.0.113.7:47800",
-		" 203.0.113.7:5000 ":           "203.0.113.7:5000",
-		"ws://myhost.example.net/link": "myhost.example.net:47800",
-		"myhost:47801/":                "myhost:47801",
-		"[2001:db8::1]:47800":          "[2001:db8::1]:47800",
-		"2001:db8::1":                  "[2001:db8::1]:47800",
-		"riks-mac-mini-3011":           "riks-mac-mini-3011:47800",
+		"203.0.113.7":                     "203.0.113.7:47800",
+		" 203.0.113.7:5000 ":              "203.0.113.7:5000",
+		"ws://myhost.example.net/link":    "myhost.example.net:47800",
+		"wildcall.rikstokmans.com":        "wss://wildcall.rikstokmans.com:443",
+		"wss://wildcall.example.com/link": "wss://wildcall.example.com:443",
+		"https://Wildcall.example.com/":   "wss://Wildcall.example.com:443",
+		"wss://example.com:8443":          "wss://example.com:8443",
+		"wildcall.example.com:8080":       "wildcall.example.com:8080",
+		"192.168.1.20":                    "192.168.1.20:47800",
+		"mini.local":                      "mini.local:47800",
+		"localhost":                       "localhost:47800",
+		"myhost:47801/":                   "myhost:47801",
+		"[2001:db8::1]:47800":             "[2001:db8::1]:47800",
+		"2001:db8::1":                     "[2001:db8::1]:47800",
+		"riks-mac-mini-3011":              "riks-mac-mini-3011:47800",
 	} {
 		got, err := LinkAddr(in)
 		if err != nil || got != want {
 			t.Errorf("LinkAddr(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "  ", "http://x.org", "host:0", "host:99999", "host:abc", "a b", "user@host", "host/path"} {
+	for _, in := range []string{"", "  ", "ftp://x.org", "host:0", "host:99999", "host:abc", "a b", "user@host", "host/path"} {
 		if got, err := LinkAddr(in); err == nil {
 			t.Errorf("LinkAddr(%q) = %q, want an error", in, got)
 		}
 	}
 	if LinkURL("h:1") != "ws://h:1/link" {
 		t.Fatal(LinkURL("h:1"))
+	}
+	if LinkURL("wss://h:443") != "wss://h:443/link" {
+		t.Fatal(LinkURL("wss://h:443"))
 	}
 }
 
