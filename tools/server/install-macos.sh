@@ -10,6 +10,8 @@
 # Options:
 #   --binary PATH          the wildcall binary to install (else: build, or the bundle's)
 #   --port N               TCP port to listen on (default 47800, or what the last install used)
+#   --bind ADDR            address to listen on (default: all interfaces). Use 127.0.0.1 when
+#                          the server sits behind a Cloudflare Tunnel or another reverse proxy
 #   --name TEXT            the server's name friends see (default "Wildcall")
 #   --seed WORD            world seed for a new server (only before the first start: the
 #                          world is kept after that; --purge an old one for a new world)
@@ -36,11 +38,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib.sh
 . "$here/lib.sh"
 
-opt_bin='' opt_port='' opt_name='' opt_seed='' opt_max='' opt_pwfile=''
+opt_bind='' opt_bin='' opt_port='' opt_name='' opt_seed='' opt_max='' opt_pwfile=''
 opt_gen=0 opt_keep=0 opt_start=1
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--binary) opt_bin=${2:?--binary needs a path}; shift ;;
+	--bind) opt_bind=${2:?--bind needs an address}; shift ;;
 	--port) opt_port=${2:?--port needs a number}; shift ;;
 	--name) opt_name=${2?--name needs text}; shift ;;
 	--seed) opt_seed=${2:?--seed needs a word}; shift ;;
@@ -175,7 +178,11 @@ if [ -n "$new_pw" ]; then
 fi
 
 # --- 5. The LaunchAgent ----------------------------------------------------------------
-args=(-server -listen ":$port" -state "$WC_DIR" -max-players "$maxp")
+listen=":$port"
+if [ -n "$opt_bind" ]; then
+	case "$opt_bind" in *:*) listen="[$opt_bind]:$port" ;; *) listen="$opt_bind:$port" ;; esac
+fi
+args=(-server -listen "$listen" -state "$WC_DIR" -max-players "$maxp")
 [ -n "$name" ] && args+=(-name "$name")
 [ -n "$seed" ] && args+=(-seed "$seed")
 plist_args=$(printf '\t\t<string>%s</string>\n' "$(xml "$WC_BIN")")

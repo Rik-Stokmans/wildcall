@@ -217,6 +217,26 @@ On the first start it makes up a password and prints it. `wildcall -server -set-
 `go run ./tools/server/botclient` connects test players, to check that a server works and
 what it costs in bandwidth.
 
+### Behind a Cloudflare Tunnel (no port forwarding)
+
+The link is a WebSocket over HTTP, so it passes through a Cloudflare Tunnel. Run the
+server bound to loopback and let `cloudflared` publish it:
+
+```sh
+WILDCALL_SERVER_BIND=127.0.0.1 WILDCALL_SERVER_PORT=47800 \
+WILDCALL_SERVER_PASSWORD='...' WILDCALL_LOG_FORMAT=json wildcall -server
+# cloudflared ingress:  hostname: wildcall.example.com  ->  service: http://127.0.0.1:47800
+```
+
+Friends type `wildcall.example.com` (or `wss://wildcall.example.com`) under **Multiplayer**:
+a public hostname without a port is reached over `wss://` on 443; `ip:port` stays a plain
+`ws://` connection for the LAN. `GET /healthz` answers `{"status":"ok","players":N,...}`.
+Environment: `WILDCALL_SERVER_PASSWORD` (held in memory, never written to disk),
+`_BIND`, `_PORT`, `_LISTEN`, `_STATE`, `_NAME`, `_SEED`, `_MAX_PLAYERS`, `_PASSWORD_FILE`,
+`WILDCALL_LOG_FORMAT=json`. Behind the tunnel the player's address comes from
+`CF-Connecting-IP`, so the wrong-password limits (5 a minute, then a 5 minute block) count
+per player. Wrong passwords answer "Onjuist wachtwoord.".
+
 ### Security notes
 
 - **The password never crosses the network.** The server sends a random challenge. The
